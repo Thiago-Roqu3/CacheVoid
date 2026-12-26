@@ -1,0 +1,833 @@
+//! The catalog contains only the address pairs provided in the INI.
+use crate::{
+    egui::{self, RichText, Ui},
+    library, localized,
+    ui::{CARD, CYAN, bold, button, frame},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    io,
+    net::{IpAddr, SocketAddr, UdpSocket},
+    sync::mpsc,
+    time::{Duration, Instant},
+};
+use windows_sys::{Win32::NetworkManagement::IpHelper::*, core::GUID};
+struct Provider {
+    name: &'static str,
+    group: usize,
+    ips: Vec<IpAddr>,
+}
+fn catalog() -> Vec<Provider> {
+    include_str!("resolvers.txt")
+        .lines()
+        .map(|line| {
+            let mut parts = line.split('|');
+            let section = parts.next().unwrap();
+            let group = match section.split_once('_').unwrap().1 {
+                "Default" => 0,
+                "Family" => 1,
+                "Secure" => 2,
+                _ => unreachable!(),
+            };
+            let name = parts.next().unwrap();
+            let ips = parts
+                .filter(|ip| !ip.is_empty())
+                .map(|ip| ip.parse().unwrap())
+                .collect();
+            Provider { name, group, ips }
+        })
+        .collect()
+}
+#[derive(Default, Clone)]
+struct ResultRow {
+    ms: Vec<f32>,
+    attempts: usize,
+}
+impl ResultRow {
+    fn median(&self) -> Option<f32> {
+        let n = self.ms.len();
+        if n == 0 {
+            return None;
+        }
+        Some((self.ms[(n - 1) / 2] + self.ms[n / 2]) / 2.)
+    }
+    fn ready(&self) -> bool {
+        self.attempts == SAMPLES && self.ms.len() >= SAMPLES * 9 / 10
+    }
+    fn record(&mut self, time: Option<f32>) {
+        self.attempts += 1;
+        let Some(time) = time else { return };
+        let i = self.ms.partition_point(|&v| v < time);
+        self.ms.insert(i, time);
+    }
+}
+// Query a fixed public name. The connected socket only receives from this endpoint.
+const QUESTION: &[u8] = b"\x07example\x03com\x00\x00\x01\x00\x01";
+fn valid(reply: &[u8], id: &[u8]) -> bool {
+    let offset = 12 + QUESTION.len();
+    if reply.len() < offset + 16
+        || &reply[..2] != id
+        || reply[2] & 0xfa != 0x80
+        || reply[3] & 15 != 0
+        || reply[4..6] != [0, 1]
+        || reply[6..8] == [0, 0]
+        || &reply[12..offset] != QUESTION
+    {
+        return false;
+    }
+    let answer = &reply[offset..];
+    let name = if answer.starts_with(&[0xc0, 12]) {
+        2
+    } else if answer.starts_with(&QUESTION[..13]) {
+        13
+    } else {
+        return false;
+    };
+    answer.len() >= name + 14
+        && answer[name..name + 4] == [0, 1, 0, 1]
+        && answer[name + 8..name + 10] == [0, 4]
+}
+fn probe(addr: SocketAddr, index: u32) -> io::Result<f32> {
+    let socket = UdpSocket::bind(if addr.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    })?;
+    if index != 0 {
+        use std::os::windows::io::AsRawSocket;
+        use windows_sys::Win32::Networking::WinSock::{
+            IP_UNICAST_IF, IPPROTO_IP, IPPROTO_IPV6, IPV6_UNICAST_IF, SOCKET_ERROR,
+            WSAGetLastError, setsockopt,
+        };
+        let (level, option, value) = if addr.is_ipv4() {
+            (IPPROTO_IP, IP_UNICAST_IF, index.to_be_bytes())
+        } else {
+            (IPPROTO_IPV6, IPV6_UNICAST_IF, index.to_ne_bytes())
+        };
+        if unsafe {
+            setsockopt(
+                socket.as_raw_socket() as usize,
+                level,
+                option,
+                value.as_ptr(),
+                4,
+            )
+        } == SOCKET_ERROR
+        {
+            return Err(io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+        }
+    }
+    socket.connect(addr)?;
+    socket.set_read_timeout(Some(Duration::from_millis(1300)))?;
+    let mut id = [0; 2];
+    getrandom::fill(&mut id).map_err(|_| io::Error::other("RNG"))?;
+    let mut packet = vec![id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    packet.extend_from_slice(QUESTION);
+    let mut buf = [0u8; 512];
+    let start = Instant::now();
+    socket.send(&packet)?;
+    let n = socket.recv(&mut buf)?;
+    if !valid(&buf[..n], &id) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(start.elapsed().as_secs_f32() * 1000.)
+}
+const SAMPLES: usize = 5000;
+struct Run {
+    rx: mpsc::Receiver<(IpAddr, Option<f32>)>,
+    _stop: mpsc::Sender<()>,
+    total: usize,
+    done: usize,
+}
+fn start(ips: Vec<IpAddr>, index: u32) -> Run {
+    schedule(ips, Duration::from_secs(1), move |ip| {
+        probe(SocketAddr::new(ip, 53), index).ok()
+    })
+}
+fn schedule(
+    ips: Vec<IpAddr>,
+    interval: Duration,
+    measure: impl Fn(IpAddr) -> Option<f32> + Send + 'static,
+) -> Run {
+    let total = ips.len() * SAMPLES;
+    let (tx, rx) = mpsc::channel();
+    let (stop, cancel) = mpsc::channel();
+    std::thread::spawn(move || {
+        for ip in ips.into_iter().cycle().take(total) {
+            if cancel.try_recv() != Err(mpsc::TryRecvError::Empty) {
+                break;
+            }
+            let now = Instant::now();
+            let time = measure(ip);
+            if tx.send((ip, time)).is_err() {
+                break;
+            }
+            if cancel.recv_timeout(interval.saturating_sub(now.elapsed()))
+                != Err(mpsc::RecvTimeoutError::Timeout)
+            {
+                break;
+            }
+        }
+    });
+    Run {
+        rx,
+        _stop: stop,
+        total,
+        done: 0,
+    }
+}
+
+struct Adapter {
+    index: u32,
+    guid: GUID,
+    label: String,
+}
+fn adapters() -> io::Result<Vec<Adapter>> {
+    let mut table = std::ptr::null_mut();
+    let mut list = Vec::new();
+    unsafe {
+        check(GetIfTable2(&mut table))?;
+        let rows =
+            std::slice::from_raw_parts((*table).Table.as_ptr(), (*table).NumEntries as usize);
+        let mut best = 0;
+        GetBestInterface(u32::from_ne_bytes([1, 1, 1, 1]), &mut best);
+        for row in rows.iter().filter(|r| r.Type != 24 && r.OperStatus == 1) {
+            let end = row
+                .Alias
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(row.Alias.len());
+            list.push(Adapter {
+                index: row.InterfaceIndex,
+                guid: row.InterfaceGuid,
+                label: String::from_utf16_lossy(&row.Alias[..end]),
+            });
+        }
+        FreeMibTable(table.cast());
+        list.sort_by_key(|a| a.index != best);
+    }
+    Ok(list)
+}
+fn check(status: u32) -> io::Result<()> {
+    if status == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(status as i32))
+    }
+}
+fn settings(v6: bool) -> DNS_INTERFACE_SETTINGS {
+    DNS_INTERFACE_SETTINGS {
+        Version: DNS_INTERFACE_SETTINGS_VERSION1,
+        Flags: if v6 { u64::from(DNS_SETTING_IPV6) } else { 0 },
+        ..Default::default()
+    }
+}
+fn parse_servers(s: &str, v6: bool) -> io::Result<Vec<IpAddr>> {
+    s.split([',', ' ', ';'])
+        .filter(|s| !s.is_empty())
+        .map(|s| {
+            s.parse::<IpAddr>()
+                .ok()
+                .filter(|ip| ip.is_ipv6() == v6)
+                .ok_or_else(|| io::ErrorKind::InvalidData.into())
+        })
+        .collect()
+}
+impl Adapter {
+    fn key(&self, v6: bool) -> String {
+        let g = self.guid;
+        format!(
+            "dns-{:08x}-{:04x}-{:04x}-{:016x}-{}.json",
+            g.data1,
+            g.data2,
+            g.data3,
+            u64::from_be_bytes(g.data4),
+            if v6 { 6 } else { 4 }
+        )
+    }
+    fn current(&self, v6: bool) -> io::Result<Vec<IpAddr>> {
+        let mut s = settings(v6);
+        unsafe {
+            check(GetInterfaceDnsSettings(self.guid, &mut s))?;
+            let mut n = 0;
+            if !s.NameServer.is_null() {
+                while *s.NameServer.add(n) != 0 {
+                    n += 1
+                }
+            }
+            let text = if n == 0 {
+                String::new()
+            } else {
+                String::from_utf16_lossy(std::slice::from_raw_parts(s.NameServer, n))
+            };
+            FreeInterfaceDnsSettings(&mut s);
+            parse_servers(&text, v6)
+        }
+    }
+    fn change(&self, v6: bool, old: &[IpAddr], dest: &[IpAddr], restore: bool) -> io::Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _lock = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(library::data("dns.lock")?)?;
+        let file = self.key(v6);
+        if dest.iter().any(|a| a.is_ipv6() != v6) || self.current(v6)? != old {
+            return Err(io::Error::other("DNS alterado. Atualize a lista."));
+        }
+        let saved: Option<Backup> = library::load(&file)?;
+        if restore {
+            if !saved.is_some_and(|b| b.old == dest && (b.new == old || b.old == old)) {
+                return Err(io::Error::other("Backup incompatível"));
+            }
+        } else {
+            if saved.is_some() || dest.is_empty() {
+                return Err(io::Error::other("Restaure o backup primeiro."));
+            }
+            library::save(
+                &file,
+                &Backup {
+                    old: old.to_vec(),
+                    new: dest.to_vec(),
+                },
+            )?;
+        }
+        if restore && old == dest {
+            return std::fs::remove_file(library::data(&file)?);
+        }
+        let mut s = settings(v6);
+        let mut value: Vec<u16> = addresses(dest).encode_utf16().chain([0]).collect();
+        s.Flags |= u64::from(DNS_SETTING_NAMESERVER);
+        s.NameServer = value.as_mut_ptr();
+        let result = check(unsafe { SetInterfaceDnsSettings(self.guid, &s) });
+        if let Err(err) = result {
+            if !restore && self.current(v6).is_ok_and(|v| v == old) {
+                std::fs::remove_file(library::data(&file)?)?
+            }
+            return Err(err);
+        }
+        if self.current(v6)? != dest {
+            return Err(io::Error::other(
+                "Confira o DNS no Windows. Backup preservado.",
+            ));
+        }
+        if restore {
+            std::fs::remove_file(library::data(&file)?)?
+        }
+        Ok(())
+    }
+}
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Backup {
+    old: Vec<IpAddr>,
+    new: Vec<IpAddr>,
+}
+fn addresses(ips: &[IpAddr]) -> String {
+    ips.iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+fn label(ips: &[IpAddr]) -> String {
+    if ips.is_empty() {
+        localized!("Automático", "Automatic", "Automático")
+    } else {
+        addresses(ips)
+    }
+}
+#[derive(Default)]
+pub struct Panel {
+    providers: Vec<Provider>,
+    v6: bool,
+    group: usize,
+    filter: String,
+    results: HashMap<IpAddr, ResultRow>,
+    run: Option<Run>,
+    adapters: Vec<Adapter>,
+    adapter: usize,
+    current: Option<Vec<IpAddr>>,
+    backup: Option<Backup>,
+    confirm: Option<(Vec<IpAddr>, bool)>,
+    message: String,
+}
+
+impl Panel {
+    fn read(&mut self) {
+        self.confirm = None;
+        self.current = None;
+        self.backup = None;
+        self.message.clear();
+        if let Some(a) = self.adapters.get(self.adapter) {
+            match a
+                .current(self.v6)
+                .and_then(|ips| Ok((ips, library::load::<Option<Backup>>(&a.key(self.v6))?)))
+            {
+                Ok((ips, backup)) => {
+                    self.current = Some(ips);
+                    self.backup = backup;
+                }
+                Err(e) => self.message = e.to_string(),
+            }
+        }
+    }
+    fn refresh(&mut self) {
+        self.run = None;
+        self.results.clear();
+        self.confirm = None;
+        self.current = None;
+        self.backup = None;
+        self.adapter = 0;
+        match adapters() {
+            Ok(list) => {
+                self.adapters = list;
+                self.read()
+            }
+            Err(e) => {
+                self.adapters.clear();
+                self.message = e.to_string()
+            }
+        }
+    }
+    fn poll(&mut self, ui: &Ui) {
+        if let Some(run) = &mut self.run {
+            ui.ctx().request_repaint_after(Duration::from_millis(100));
+            loop {
+                match run.rx.try_recv() {
+                    Ok((ip, row)) => {
+                        let result = self.results.entry(ip).or_default();
+                        result.record(row);
+                        run.done += 1
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        self.run = None;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    fn score(&self, i: usize) -> (usize, u32) {
+        let first = self.results.get(&self.providers[i].ips[0]);
+        let loss = first.map_or(SAMPLES + 1, |r| SAMPLES - r.ms.len());
+        (
+            loss,
+            first
+                .and_then(ResultRow::median)
+                .map_or(u32::MAX, |n| (n * 1000.) as u32),
+        )
+    }
+    fn launch(&mut self, ids: &[usize]) {
+        let mut seen = HashSet::new();
+        let ips: Vec<_> = ids
+            .iter()
+            .flat_map(|&i| self.providers[i].ips.iter().copied())
+            .filter(|ip| seen.insert(*ip))
+            .collect();
+        self.results.retain(|ip, _| !seen.contains(ip));
+        if let Some(adapter) = self.adapters.get(self.adapter) {
+            self.run = Some(start(ips, adapter.index));
+        }
+    }
+    pub fn show(&mut self, ui: &mut Ui) {
+        if self.providers.is_empty() {
+            self.providers = catalog();
+            self.refresh();
+        }
+        self.poll(ui);
+        let busy = self.run.is_some() || self.adapters.is_empty();
+        frame(CARD, 14).corner_radius(18.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(localized!("Conexão", "Connection", "Conexión")).font(bold(16.)),
+                );
+                let old = self.adapter;
+                egui::ComboBox::from_id_salt("dns-adapter")
+                    .selected_text(
+                        self.adapters
+                            .get(self.adapter)
+                            .map_or("—", |a| a.label.as_str()),
+                    )
+                    .show_ui(ui, |ui| {
+                        for (i, a) in self.adapters.iter().enumerate() {
+                            ui.selectable_value(&mut self.adapter, i, &a.label);
+                        }
+                    });
+                let was = self.v6;
+                crate::ui::motion::choice(ui, &mut self.v6, false, "IPv4");
+                crate::ui::motion::choice(ui, &mut self.v6, true, "IPv6");
+                if old != self.adapter || was != self.v6 {
+                    self.run = None;
+                    self.results.clear();
+                    self.read();
+                }
+                if ui
+                    .small_button(localized!("Atualizar", "Refresh", "Actualizar"))
+                    .clicked()
+                {
+                    self.refresh()
+                }
+            });
+            if let Some(current) = &self.current {
+                ui.horizontal_wrapped(|ui| {
+                    ui.weak(localized!(
+                        "DNS configurado",
+                        "Configured DNS",
+                        "DNS configurado"
+                    ));
+                    ui.colored_label(CYAN, label(current));
+                    if let Some(b) = &self.backup {
+                        if current == &b.new || current == &b.old {
+                            if ui
+                                .button(localized!("Restaurar", "Restore", "Restaurar"))
+                                .clicked()
+                            {
+                                self.confirm = Some((b.old.clone(), true))
+                            }
+                        } else {
+                            ui.label(localized!(
+                                "Configuração diferente do backup.",
+                                "Settings changed outside CacheVoid.",
+                                "Configuración distinta de la copia."
+                            ));
+                        }
+                    }
+                });
+            }
+        });
+        if self.adapters.is_empty() {
+            ui.label(localized!(
+                "Nenhuma conexão ativa. Clique em Atualizar.",
+                "No active connection. Click Refresh.",
+                "Sin conexión activa. Pulsa Actualizar."
+            ));
+        }
+        if !self.message.is_empty() {
+            ui.label(&self.message);
+        }
+        if let Some((dest, restore)) = self.confirm.clone() {
+            if let (Some(a), Some(current)) = (self.adapters.get(self.adapter), &self.current) {
+                ui.add_space(8.);
+                ui.heading(localized!(
+                    "Revisar alteração de DNS",
+                    "Review DNS change",
+                    "Revisar cambio de DNS"
+                ));
+                ui.label(format!(
+                    "{}   •   {} → {}",
+                    a.label,
+                    label(current),
+                    label(&dest)
+                ));
+                ui.label(localized!("O provedor receberá suas consultas. Isso pode interromper o acesso à rede e exigir administrador. Confira se confia nos endereços.","The provider will receive your queries. This may disrupt network access and require admin. Verify these addresses.","El proveedor recibirá tus consultas. Puede interrumpir la conexión y requerir administrador. Verifica las direcciones."));
+                let apply = ui
+                    .add(button(
+                        &localized!("Confirmar alteração", "Confirm change", "Confirmar cambio"),
+                        true,
+                    ))
+                    .clicked();
+                if ui.button(crate::l10n::t("Cancelar")).clicked() {
+                    self.confirm = None;
+                }
+                if apply {
+                    let result = a.change(self.v6, current, &dest, restore);
+                    self.read();
+                    self.message = match result {
+                        Ok(()) => localized!("DNS verificado", "DNS verified", "DNS verificado"),
+                        Err(e) => e.to_string(),
+                    };
+                }
+            }
+            return;
+        }
+        ui.add_space(8.);
+        ui.horizontal_wrapped(|ui| {
+            for (i, name) in [
+                localized!("Padrão", "Default", "Estándar"),
+                localized!("Família", "Family", "Familia"),
+                localized!("Seguro", "Secure", "Seguro"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                crate::ui::motion::choice(ui, &mut self.group, i, name);
+            }
+            ui.add(
+                egui::TextEdit::singleline(&mut self.filter)
+                    .desired_width(185.)
+                    .hint_text(localized!(
+                        "Provedor ou IP",
+                        "Provider or IP",
+                        "Proveedor o IP"
+                    )),
+            );
+        });
+        let query = self.filter.trim().to_lowercase();
+        let mut ids: Vec<_> = self
+            .providers
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| {
+                p.group == self.group
+                    && p.ips[0].is_ipv6() == self.v6
+                    && (query.is_empty()
+                        || p.name.to_lowercase().contains(&query)
+                        || addresses(&p.ips).contains(&query))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        if self.run.is_none() {
+            ids.sort_by_key(|&i| self.score(i));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if let Some(run) = &self.run {
+                ui.add(
+                    egui::ProgressBar::new(run.done as f32 / run.total as f32)
+                        .desired_width(210.)
+                        .text(format!("{} / {}", run.done, run.total)),
+                );
+                if ui.button(crate::l10n::t("Cancelar")).clicked() {
+                    self.run = None
+                }
+            } else {
+                let n = ids.len();
+                if ui
+                    .add_enabled(
+                        n > 0 && !busy,
+                        button(
+                            &localized!(
+                                "Testar visíveis ({n})",
+                                "Test visible ({n})",
+                                "Probar visibles ({n})"
+                            ),
+                            true,
+                        ),
+                    )
+                    .clicked()
+                {
+                    self.launch(&ids)
+                }
+            }
+            ui.weak(localized!(
+                "5.000 consultas por IP • 1/s no total • example.com • UDP 53",
+                "5,000 queries per IP • 1/s overall • example.com • UDP 53",
+                "5.000 consultas por IP • 1/s en total • example.com • UDP 53"
+            ));
+        });
+        ui.weak(localized!("Catálogo de 2023 • Confira o provedor antes de aplicar. Ordem por respostas e mediana do primário.","2023 catalog • Verify provider before applying. Ranked by primary replies and median.","Catálogo de 2023 • Verifica el proveedor. Orden por respuestas y mediana del primario."));
+        ui.add_space(5.);
+        let mut test = None;
+        if ids.is_empty() {
+            ui.label(localized!(
+                "Nenhum provedor encontrado.",
+                "No providers found.",
+                "No se encontraron proveedores."
+            ));
+        }
+        crate::ui::motion::reveal(ui, "dns-group", (self.v6, self.group));
+        for i in ids {
+            let p = &self.providers[i];
+            let ready = p
+                .ips
+                .iter()
+                .all(|ip| self.results.get(ip).is_some_and(ResultRow::ready));
+            let enabled = !busy
+                && self.current.as_ref().is_some_and(|cur| *cur != p.ips)
+                && self.backup.is_none()
+                && ready;
+            let hint = localized!(
+                "Requer 5.000 tentativas e 90% de respostas por IP e nenhum backup pendente.",
+                "Needs 5,000 attempts and 90% replies per IP and no pending backup.",
+                "Requiere 5.000 intentos y 90% de respuestas por IP y ninguna copia pendiente."
+            );
+            frame(CARD, 14).corner_radius(16.).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().interact_size.y = 20.;
+                ui.spacing_mut().item_spacing.y = 5.;
+                ui.spacing_mut().button_padding = egui::vec2(13., 5.);
+                ui.horizontal_wrapped(|ui| {
+                    ui.allocate_ui_with_layout(
+                        egui::vec2((ui.available_width() - 200.).max(100.), 28.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(
+                                egui::Label::new(RichText::new(p.name).font(bold(15.))).truncate(),
+                            )
+                            .on_hover_text(p.name);
+                        },
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let apply = localized!("Aplicar", "Apply", "Aplicar");
+                        if ui
+                            .add_enabled(enabled, button(&apply, enabled))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            self.confirm = Some((p.ips.clone(), false));
+                        }
+                        if ui
+                            .add_enabled(
+                                !busy,
+                                egui::Button::new(localized!("Testar", "Test", "Probar")),
+                            )
+                            .clicked()
+                        {
+                            test = Some(i)
+                        }
+                    });
+                });
+                for (k, ip) in p.ips.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(crate::DIM, if k == 0 { "01" } else { "02" });
+                        ui.monospace(ip.to_string());
+                        if let Some(r) = self.results.get(ip) {
+                            if let Some(ms) = r.median() {
+                                ui.colored_label(
+                                    CYAN,
+                                    format!("{ms:.1} ms   •   {}/{SAMPLES}", r.ms.len()),
+                                );
+                            } else {
+                                ui.colored_label(
+                                    crate::RED,
+                                    localized!("Sem resposta", "No response", "Sin respuesta"),
+                                );
+                            }
+                        }
+                    });
+                }
+            });
+        }
+        if let Some(i) = test {
+            self.launch(&[i])
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn six_groups_and_all_addresses() {
+        let c = catalog();
+        let mut counts = [0; 6];
+        let mut unique = HashSet::new();
+        for p in c {
+            assert!((1..=2).contains(&p.ips.len()));
+            let v6 = p.ips[0].is_ipv6();
+            assert!(
+                p.ips
+                    .iter()
+                    .all(|ip| ip.is_ipv6() == v6 && !ip.is_loopback() && !ip.is_unspecified())
+            );
+            counts[usize::from(v6) * 3 + p.group] += 1;
+            unique.extend(p.ips);
+        }
+        assert_eq!(counts, [35, 9, 6, 14, 7, 4]);
+        assert_eq!(unique.len(), 146);
+    }
+    #[test]
+    fn validate_replies_and_measure_locally() {
+        for bind in ["127.0.0.1:0", "[::1]:0"] {
+            let socket = UdpSocket::bind(bind).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let addr = socket.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let mut input = [0; 512];
+                for _ in 0..SAMPLES {
+                    let (n, client) = socket.recv_from(&mut input).unwrap();
+                    assert_eq!(&input[12..n], QUESTION);
+                    let mut reply = input[..n].to_vec();
+                    reply[2] = 0x81;
+                    reply[3] = 0x80;
+                    reply[7] = 1;
+                    reply
+                        .extend_from_slice(&[192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1]);
+                    assert!(valid(&reply, &input[..2]));
+                    assert!(!valid(&reply[..n], &input[..2]));
+                    assert!(!valid(&reply, &[input[0] ^ 1, input[1]]));
+                    socket.send_to(&reply, client).unwrap();
+                    reply[3] = 0x83;
+                    assert!(!valid(&reply, &input[..2]));
+                }
+            });
+            for _ in 0..SAMPLES {
+                assert!(probe(addr, 0).unwrap() >= 0.);
+            }
+            server.join().unwrap();
+        }
+    }
+    #[test]
+    fn backup_and_protocol() {
+        let ips = parse_servers("8.8.8.8, 8.8.4.4", false).unwrap();
+        assert_eq!(parse_servers(&addresses(&ips), false).unwrap(), ips);
+        assert!(parse_servers("1.1.1.1", true).is_err());
+        assert!(parse_servers("::1", false).is_err());
+        assert!(parse_servers("", false).unwrap().is_empty());
+        let backup = Backup {
+            old: vec![],
+            new: ips.clone(),
+        };
+        let decoded: Backup =
+            serde_json::from_slice(&serde_json::to_vec(&backup).unwrap()).unwrap();
+        assert_eq!(decoded.new, ips);
+        assert!(decoded.old.is_empty());
+    }
+    #[test]
+    fn scheduling_and_cancel() {
+        let ips: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
+        let run = schedule(ips.clone(), Duration::ZERO, |_| Some(1.));
+        let rows: Vec<_> = run.rx.iter().collect();
+        assert_eq!(rows.len(), SAMPLES * 2);
+        assert!(rows.iter().enumerate().all(|(i, x)| x.0 == ips[i % 2]));
+        let run = schedule(ips, Duration::from_secs(60), |_| None);
+        run.rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        drop(run._stop);
+        assert_eq!(
+            run.rx.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
+    }
+    #[test]
+    fn completed_sample_required() {
+        let mut r = ResultRow::default();
+        r.record(Some(8.));
+        r.record(Some(1.));
+        r.record(Some(3.));
+        r.record(Some(5.));
+        assert_eq!(r.median(), Some(4.));
+        for _ in 4..4500 {
+            r.record(Some(9.))
+        }
+        assert!(!r.ready());
+        for _ in 4500..SAMPLES {
+            r.record(None)
+        }
+        assert!(r.ready());
+        r.ms.pop();
+        assert!(!r.ready());
+    }
+    #[test]
+    fn reliable_first() {
+        let mut panel = Panel {
+            providers: catalog(),
+            ..Default::default()
+        };
+        for (i, ms) in [vec![3., 6., 7.], vec![1., 2.], vec![]]
+            .into_iter()
+            .enumerate()
+        {
+            panel.results.insert(
+                panel.providers[i].ips[0],
+                ResultRow {
+                    ms,
+                    attempts: SAMPLES,
+                },
+            );
+        }
+        assert!(panel.score(0) < panel.score(1) && panel.score(1) < panel.score(2));
+        assert_eq!(panel.score(0), (SAMPLES - 3, 6000));
+    }
+}

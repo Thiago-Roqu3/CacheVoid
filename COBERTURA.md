@@ -9,22 +9,14 @@ Análise estática da [revisão ae6ddb7](https://github.com/Raultrinask/painelra
 | Início | CPU, RAM, volumes, estimativa de limpeza | Sem pontuação de desempenho |
 | FPS Boost | Perfis de ajustes por usuário, energia, entrada e efeitos | Não promete aumento de FPS |
 | Limpeza | Discos, apps, caches, temporários, IDEs, shaders, revisão | Sem esvaziar Lixeira automaticamente |
-| Memória | Percentual e 30 processos por RAM, Monitor de Recursos | Sem esvaziar memória em espera ou encerrar apps |
-| Rede | Adaptadores, ping, DNS e limpeza do cache DNS | Sem impor DNS, rotas de jogo ou propriedades do adaptador |
-| Jogos | Inventário, capturas e preferência de GPU por executável | Sem editar arquivos de jogos ou trocar prioridade durante partidas |
-| Benchmark | CSV do PresentMon, comparação A e B | Sem captura ao vivo ou instalação do PresentMon |
-| Componentes | Painéis de recursos opcionais e DirectX | Sem baixar redistribuíveis de terceiros |
+| Memória | Percentual e uso de memória | Sem esvaziar memória em espera ou encerrar apps |
+| Rede | Adaptadores, TCP, RSS, Task Offload e DNS por conexão com restauração | Sem alterar rotas de jogo |
+| Jogos | Modo de jogo e capturas | Sem editar arquivos de jogos ou trocar prioridade durante partidas |
 | Apps | Caches por app, inicialização e processos | Sem ajustes específicos de cada programa |
-| Atualizações | Atalhos para Store e Windows Update | Sem atualização coletiva por WinGet |
-| Desinstalação | Painel de aplicativos instalados e análise de espaço | Sem executar desinstaladores silenciosos |
-| Apps pré-instalados | Painel de aplicativos e análise de resíduos | Sem remoção em massa de pacotes |
-| Discos | Mapa, espaço, consulta TRIM e otimização nativa | Sem modificar reserva ou diagnosticar SMART |
-| Drivers | Inventário, dispositivos e atualizações opcionais | Sem instalação direta ou edição de MSI |
-| Hardware | Informações do Windows e BIOS | Sem editar firmware ou perfis de RAM |
-| Serviços | Lista de serviços ativos e console do Windows | Sem desativação em lote |
-| Reparo | SFC e DISM com verificação e reparos separados | Reparos dependem de privilégios e não têm desfazer |
+| Discos | Mapa e espaço disponível | Sem modificar reserva ou diagnosticar SMART |
+| Reparo | Reparos SFC e DISM, análise e limpeza do repositório de componentes | Reparos dependem de privilégios e não têm desfazer |
 | Registro | Leitura, revisão e backup das preferências suportadas | Sem remoção genérica de entradas |
-| Recuperação | Restauração por ajuste, GPU e plano, painéis de proteção e recuperação | Sem backup do sistema inteiro |
+| Recuperação | Restauração por ajuste, plano de energia, TCP e DNS | Sem backup do sistema inteiro |
 
 ## Os 37 itens do catálogo
 
@@ -34,10 +26,10 @@ Cada linha descreve o tratamento no CacheVoid. Um painel nativo abre a interface
 |---|---|
 | `disable_hpet` | Sem alteração de relógio ou boot |
 | `system_profile_responsiveness` | Sem mudança global de prioridade multimídia |
-| `disable_nagle` | Diagnóstico de rede disponível, TCP preservado |
+| `disable_nagle` | Teste DNS disponível, TCP preservado |
 | `optimize_keyboard_response` | Atraso e repetição do teclado |
 | `disable_mouse_acceleration` | Aceleração do mouse |
-| `disable_sticky_keys` | Painel de acessibilidade, escolha manual |
+| `disable_sticky_keys` | Sem alteração pelo CacheVoid |
 | `disable_nic_interrupt_moderation` | Sem gravação em drivers de rede |
 | `disable_nic_eee` | Sem mudança de economia do adaptador |
 | `system_profile_games` | Sem alteração de prioridade global de jogos |
@@ -50,8 +42,8 @@ Cada linha descreve o tratamento no CacheVoid. Um painel nativo abre a interface
 | `disable_windows_ai` | Integração legada do Copilot e Cocreator, conforme edição |
 | `disable_start_recommendations` | Preferência de recomendações do Iniciar |
 | `disable_wpbt` | Sem alteração da tabela de firmware |
-| `disable_wu_p2p` | Painel de Otimização de Entrega |
-| `disable_telemetry` | Painel de diagnóstico e privacidade do Windows |
+| `disable_wu_p2p` | Sem alteração pelo CacheVoid |
+| `disable_telemetry` | Sem alteração pelo CacheVoid |
 | `disable_advertising_id` | Preferência do ID de publicidade |
 | `disable_suggested_content` | Sugestões e instalação de apps sugeridos |
 | `disable_bing_websearch` | Sugestões online da busca |
@@ -60,16 +52,16 @@ Cada linha descreve o tratamento no CacheVoid. Um painel nativo abre a interface
 | `disable_animations` | Animações de barra e janela |
 | `visualfx_performance` | Preferência de efeitos visuais |
 | `disable_office_telemetry` | Preferências de registro e feedback do Office 16 |
-| `disable_sysmain` | Consulta de serviços e painel nativo |
-| `disable_wsearch` | Consulta de serviços e painel nativo |
+| `disable_sysmain` | Sem alteração pelo CacheVoid |
+| `disable_wsearch` | Sem alteração pelo CacheVoid |
 | `disable_usb_selective_suspend` | Planos de energia, sem mudar suspensão USB individual |
-| `disable_reserved_storage` | Painel de armazenamento, reserva preservada |
-| `dxgi_flip_model` | Painel gráfico do Windows, sem forçar DXGI |
+| `disable_reserved_storage` | Sem alteração pelo CacheVoid |
+| `dxgi_flip_model` | Sem alteração pelo CacheVoid |
 | `disable_telemetry_tasks` | Tarefas agendadas preservadas |
 | `detailed_bsod` | Sem mudar o comportamento da tela azul |
 | `powershell_telemetry_optout` | Preferência do PowerShell 7 para o usuário |
-| `disable_cross_device_sync` | Painel da área de transferência, sem política global |
+| `disable_cross_device_sync` | Sem alteração pelo CacheVoid |
 
 ## Verificação local
 
-O teste de Registro usa uma chave temporária exclusiva, grava tipos texto e inteiro, verifica restauração e remove a chave. A leitura dos planos valida a identificação do plano atual. Os cálculos de FPS usam dados sintéticos. Os testes não executam reparos, trocas de plano, alterações reais de GPU, consultas DNS externas ou mudanças permanentes nas preferências do usuário.
+O teste de Registro usa uma chave temporária exclusiva, grava tipos texto e inteiro, verifica restauração e remove a chave. A leitura dos planos valida a identificação do plano atual. As medições DNS usam 5.000 consultas em cada servidor local de teste, IPv4 e IPv6. Os testes não executam reparos, trocas de plano, consultas DNS externas ou mudanças permanentes nas preferências do usuário.

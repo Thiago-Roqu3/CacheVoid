@@ -45,6 +45,7 @@ pub struct Prefs {
     pub on_close: String,
     pub language: u8,
     pub updates: bool,
+    pub reduced_motion: bool,
 }
 pub fn data(name: &str) -> io::Result<PathBuf> {
     let root = std::env::var_os("LOCALAPPDATA")

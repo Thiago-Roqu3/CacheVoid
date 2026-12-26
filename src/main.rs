@@ -3,7 +3,9 @@ mod analyzer;
 mod app_icons;
 mod cache;
 mod diagnostics;
+mod dns;
 mod guard;
+mod internet;
 mod l10n;
 mod library;
 mod locks;
@@ -26,7 +28,7 @@ use std::{
 
 const RED: C = C::from_rgb(255, 116, 114);
 const DIM: C = C::from_rgb(158, 171, 196);
-#[derive(Default, Clone, PartialEq)]
+#[derive(Default, Clone, PartialEq, Hash)]
 enum Scope {
     Temp,
     Quick,
@@ -54,7 +56,7 @@ struct App {
     ide_path: String,
     custom: bool,
     editing_ide: bool,
-    icons: Option<Icons>,
+    logo: Option<egui::TextureHandle>,
     started: Option<std::time::Instant>,
     search_keys: Vec<String>,
     disks: Vec<PathBuf>,
@@ -217,54 +219,22 @@ impl App {
     }
 }
 fn amount(n: u64) -> String {
-    if n < 1024 {
+    let value = if n < 1024 {
         format!("{n} B")
     } else if n >= 1 << 30 {
-        format!("{:.2} GiB", n as f64 / 1073741824.).replace(".", ",")
+        format!("{:.2} GiB", n as f64 / 1073741824.)
     } else if n >= 1 << 20 {
-        format!("{:.1} MiB", n as f64 / 1048576.).replace(".", ",")
+        format!("{:.1} MiB", n as f64 / 1048576.)
     } else {
-        format!("{:.1} KiB", n as f64 / 1024.).replace(".", ",")
+        format!("{:.1} KiB", n as f64 / 1024.)
+    };
+    if l10n::language() == 1 {
+        value
+    } else {
+        value.replace('.', ",")
     }
 }
 
-struct Icons {
-    logo: egui::TextureHandle,
-    temp: egui::TextureHandle,
-    browser: egui::TextureHandle,
-    development: egui::TextureHandle,
-}
-impl Icons {
-    fn load(ctx: &egui::Context, logo: &[u8]) -> Self {
-        let load = |name: &str, rgba: &[u8]| {
-            ctx.load_texture(
-                name,
-                egui::ColorImage::from_rgba_unmultiplied([128, 128], rgba),
-                egui::TextureOptions::LINEAR,
-            )
-        };
-        Self {
-            logo: load("CacheVoid", logo),
-            temp: load(
-                "Temp",
-                include_bytes!(concat!(env!("OUT_DIR"), "/Temp.rgba")),
-            ),
-            browser: load(
-                "Browser",
-                include_bytes!(concat!(env!("OUT_DIR"), "/Browser.rgba")),
-            ),
-            development: load("dev", include_bytes!(concat!(env!("OUT_DIR"), "/dev.rgba"))),
-        }
-    }
-    fn tab(&self, scope: &Scope) -> Option<&egui::TextureHandle> {
-        match scope {
-            Scope::Temp => Some(&self.temp),
-            Scope::Browser => Some(&self.browser),
-            Scope::Dev => Some(&self.development),
-            Scope::Quick | Scope::Home | Scope::Disk(_) | Scope::All => None,
-        }
-    }
-}
 fn main() -> eframe::Result {
     let mut app = App::default();
     match library::load("settings.json") {
@@ -296,7 +266,11 @@ fn main() -> eframe::Result {
         Box::new(move |cc| {
             ui::theme(&cc.egui_ctx);
             tray::install(cc);
-            app.icons = Some(Icons::load(&cc.egui_ctx, rgba));
+            app.logo = Some(cc.egui_ctx.load_texture(
+                "CacheVoid",
+                egui::ColorImage::from_rgba_unmultiplied([128, 128], rgba),
+                egui::TextureOptions::LINEAR,
+            ));
             app.records = library::load("reports.json").unwrap_or_default();
             app.overview.load();
             if !app.guard.running() {

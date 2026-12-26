@@ -1,8 +1,9 @@
 use crate::{
     amount, cache, egui,
     l10n::t,
-    ui::{CARD, CYAN, bold, frame},
+    ui::{CARD, CYAN, IRIS, bold, frame, icon},
 };
+use egui::{Color32 as Color, RichText, Stroke, pos2, vec2};
 use std::{
     path::PathBuf,
     time::{Duration, Instant},
@@ -22,10 +23,11 @@ pub struct Monitor {
     cpu: Option<f32>,
     memory: Option<(u64, u64)>,
     volumes: Vec<(PathBuf, u64, u64)>,
+    history: std::collections::VecDeque<[Option<f32>; 2]>,
     failed: bool,
     tab: usize,
+    internet: crate::internet::Panel,
     energy: crate::diagnostics::Energy,
-    game: crate::preferences::Game,
     prefs: crate::preferences::Preferences,
     diag: crate::diagnostics::Diagnostics,
 }
@@ -38,27 +40,77 @@ fn usage(total: u64, idle: u64) -> Option<f32> {
     }
     Some((total - idle) as f32 / total as f32)
 }
-fn meter(ui: &mut egui::Ui, name: &str, value: Option<f32>, detail: &str) {
-    frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
+const MUTED: Color = Color::from_rgb(163, 169, 181);
+const WINDOW: usize = 60;
+fn chart(
+    ui: &mut egui::Ui,
+    name: &str,
+    detail: String,
+    history: &std::collections::VecDeque<[Option<f32>; 2]>,
+    channel: usize,
+    color: Color,
+) {
+    frame(CARD, 18).corner_radius(22.).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(name).font(bold(17.)));
-            ui.label(detail);
+            ui.label(RichText::new(name).font(bold(16.)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.colored_label(
-                    CYAN,
-                    value.map_or_else(|| "—".into(), |v| format!("{:.0}%", 100. * v)),
-                );
+                ui.label(RichText::new(detail).size(13.).color(MUTED));
             });
         });
-        ui.add_space(6.);
-        ui.add(
-            egui::ProgressBar::new(value.unwrap_or_default())
-                .fill(CYAN)
-                .desired_width(ui.available_width())
-                .desired_height(9.),
+        let value = history.back().and_then(|row| row[channel]);
+        ui.label(
+            RichText::new(value.map_or_else(|| "—".into(), |v| format!("{:.0}%", 100. * v)))
+                .font(bold(36.))
+                .color(color),
         );
+        let (rect, response) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 58.), egui::Sense::hover());
+        let p = ui.painter();
+        for f in [0., 0.5, 1.] {
+            let y = rect.top() + rect.height() * f;
+            p.hline(rect.x_range(), y, Stroke::new(1_f32, Color::from_gray(47)));
+        }
+        let dx = rect.width() / history.len().saturating_sub(1).max(1) as f32;
+        let mut previous: Option<egui::Pos2> = None;
+        for (i, row) in history.iter().enumerate() {
+            let Some(v) = row[channel] else {
+                previous = None;
+                continue;
+            };
+            let point = pos2(
+                rect.right() - dx * (history.len() - 1 - i) as f32,
+                rect.bottom() - v * rect.height(),
+            );
+            if let Some(a) = previous {
+                let mut mesh = egui::Mesh::default();
+                for pt in [a, point] {
+                    mesh.colored_vertex(pt, color.gamma_multiply(0.28));
+                    mesh.colored_vertex(pos2(pt.x, rect.bottom()), Color::TRANSPARENT);
+                }
+                mesh.add_triangle(0, 1, 2);
+                mesh.add_triangle(1, 2, 3);
+                p.add(mesh);
+                p.line_segment([a, point], Stroke::new(2_f32, color));
+            }
+            previous = Some(point);
+        }
+        if let Some(end) = previous {
+            p.circle_filled(end, 4., color);
+        }
+        if let Some(pointer) = response.hover_pos() {
+            let offset = ((rect.right() - pointer.x) / dx).round() as usize;
+            if let Some(Some(v)) = history.iter().rev().nth(offset).map(|row| row[channel]) {
+                let x = rect.right() - offset as f32 * dx;
+                p.vline(x, rect.y_range(), Stroke::new(1_f32, MUTED));
+                response.on_hover_text(format!("-{offset} s   ·   {:.1}%", v * 100.));
+            }
+        }
     });
+}
+pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(8.);
+    ui.label(RichText::new(title).font(bold(18.)));
 }
 impl Monitor {
     fn sample(&mut self, disks: &[PathBuf]) {
@@ -97,6 +149,14 @@ impl Monitor {
         };
         self.memory = (unsafe { GlobalMemoryStatusEx(&mut m) } != 0)
             .then_some((m.ullAvailPhys, m.ullTotalPhys));
+        if self.last.is_none() || self.cpu.is_none() {
+            self.history.clear();
+        }
+        if self.history.len() == WINDOW {
+            self.history.pop_front();
+        }
+        self.history
+            .push_back([self.cpu, self.memory.and_then(|(f, t)| usage(t, f))]);
         self.volumes = disks
             .iter()
             .filter_map(|p| cache::space(p).map(|(free, total)| (p.clone(), free, total)))
@@ -104,80 +164,167 @@ impl Monitor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         ui.horizontal_wrapped(|ui| {
-            for (i, label) in [
+            ui.spacing_mut().item_spacing = vec2(18., 4.);
+            let labels = [
                 crate::localized!("Visão geral", "Overview", "Resumen"),
-                crate::localized!(
-                    "Ajustes reversíveis",
-                    "Reversible settings",
-                    "Ajustes reversibles"
-                ),
-                crate::localized!("Diagnósticos", "Diagnostics", "Diagnósticos"),
-                "Windows".into(),
-                "Benchmark FPS".into(),
-                "GPU".into(),
+                crate::localized!("Ajustes", "Settings", "Ajustes"),
                 crate::localized!("Energia", "Power", "Energía"),
                 crate::localized!("Manutenção", "Maintenance", "Mantenimiento"),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                ui.selectable_value(&mut self.tab, i, label);
+                "Internet".into(),
+            ];
+            for i in [0, 4, 1, 2, 3] {
+                let active = self.tab == i;
+                let hit = ui.add(
+                    egui::Button::new(RichText::new(&labels[i]).font(bold(15.)).color(if active {
+                        CYAN
+                    } else {
+                        MUTED
+                    }))
+                    .frame(false)
+                    .min_size(vec2(0., 40.)),
+                );
+                if hit.clicked() {
+                    self.tab = i;
+                }
+                let t = crate::ui::motion::ease(ui, hit.id.with("line"), active || hit.hovered());
+                if t > 0. {
+                    ui.painter().hline(
+                        hit.rect
+                            .shrink2(vec2(hit.rect.width() * (1. - t) * 0.5, 0.))
+                            .x_range(),
+                        hit.rect.bottom(),
+                        Stroke::new(2.5_f32, if active { CYAN } else { MUTED }),
+                    );
+                }
             }
         });
-        ui.separator();
+        ui.add_space(8.);
+        egui::ScrollArea::vertical()
+            .id_salt(("performance", self.tab))
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                ui.add_space(4.);
+                crate::ui::motion::reveal(ui, "performance", self.tab);
+                self.content(ui, disks)
+            });
+    }
+    fn content(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         match self.tab {
+            4 => return self.internet.show(ui),
             1 => return self.prefs.show(ui),
-            2 => return self.diag.show(ui),
-            3 => return self.diag.panels(ui),
-            4 => return self.diag.fps(ui),
-            5 => return self.game.show(ui),
-            6 => return self.energy.show(ui),
-            7 => return self.diag.maintenance(ui),
+            2 => return self.energy.show(ui),
+            3 => return self.diag.maintenance(ui),
             _ => {}
         }
         self.sample(disks);
         ui.ctx().request_repaint_after(Duration::from_secs(1));
-        ui.add_space(8.);
-        meter(ui, "CPU", self.cpu, "");
-        if let Some((free, total)) = self.memory {
-            meter(
-                ui,
-                t("Memória"),
-                usage(total, free),
-                &format!("{} / {}", amount(total.saturating_sub(free)), amount(total)),
+        let memory = self.memory.map_or_else(String::new, |(free, total)| {
+            format!("{} / {}", amount(total.saturating_sub(free)), amount(total))
+        });
+        let n = self.history.len();
+        ui.columns(2, |cols| {
+            chart(
+                &mut cols[0],
+                "CPU",
+                if self.cpu.is_none() {
+                    crate::localized!("Medindo…", "Measuring…", "Midiendo…")
+                } else {
+                    crate::localized!("Últimos {n} s", "Last {n} s", "Últimos {n} s")
+                },
+                &self.history,
+                0,
+                CYAN,
             );
-        }
-        for (p, free, total) in &self.volumes {
-            meter(
-                ui,
-                &p.display().to_string(),
-                usage(*total, *free),
-                &format!(
-                    "{} / {}",
-                    amount(total.saturating_sub(*free)),
-                    amount(*total)
-                ),
-            );
-        }
-        ui.add_space(12.);
-        ui.label(crate::localized!("Confira os processos que mais consomem CPU e memória. Desative na inicialização apenas aplicativos que você reconhece.","Review CPU and memory use. Only disable startup apps you recognize.","Revisa el uso de CPU y memoria. Desactiva al inicio solo las aplicaciones que reconozcas."));
-        ui.add_space(8.);
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .add(crate::ui::button(t("Gerenciador de Tarefas"), false))
-                .clicked()
-            {
-                self.failed = system_file("Taskmgr.exe")
-                    .is_none_or(|path| std::process::Command::new(path).spawn().is_err());
+            chart(&mut cols[1], t("Memória"), memory, &self.history, 1, IRIS);
+        });
+        section(
+            ui,
+            &crate::localized!("Armazenamento", "Storage", "Almacenamiento"),
+        );
+        frame(CARD, 18).corner_radius(20.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if self.volumes.is_empty() {
+                ui.weak(crate::localized!(
+                    "Sem discos disponíveis",
+                    "No drives available",
+                    "Sin discos disponibles"
+                ));
             }
-            for (label, target) in [
+            for (i, (path, free, total)) in self.volumes.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(6.);
+                }
+                let used = usage(*total, *free).unwrap_or_default();
+                let accent = if used >= 0.9 {
+                    Color::from_rgb(255, 182, 106)
+                } else {
+                    CYAN
+                };
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("\u{eda2}").font(icon(18.)).color(accent));
+                    ui.label(RichText::new(path.display().to_string()).font(bold(16.)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let f = amount(*free);
+                        let t = amount(*total);
+                        ui.colored_label(
+                            MUTED,
+                            crate::localized!(
+                                "{f} livres de {t}",
+                                "{f} free of {t}",
+                                "{f} libres de {t}"
+                            ),
+                        );
+                    });
+                });
+                let (r, hit) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 7.), egui::Sense::hover());
+                let fill = crate::ui::motion::value(ui, hit.id.with("capacity"), used);
+                ui.painter().rect_filled(r, 4., Color::from_gray(56));
+                ui.painter().rect_filled(
+                    egui::Rect::from_min_size(r.min, vec2(fill * r.width(), r.height())),
+                    4.,
+                    accent,
+                );
+                hit.on_hover_text(format!("{:.1}%", 100. * used));
+            }
+        });
+        section(ui, "Windows");
+        ui.columns(3, |cols| {
+            for (col, (glyph, label, target)) in cols.iter_mut().zip([
+                ("\u{e9d9}", "Gerenciador de Tarefas", std::ptr::null()),
                 (
+                    "\u{e768}",
                     "Aplicativos de inicialização",
                     windows_sys::w!("ms-settings:startupapps"),
                 ),
-                ("Modo de energia", windows_sys::w!("ms-settings:powersleep")),
-            ] {
-                if ui.add(crate::ui::button(t(label), false)).clicked() {
+                (
+                    "\u{e945}",
+                    "Modo de energia",
+                    windows_sys::w!("ms-settings:powersleep"),
+                ),
+            ]) {
+                let mut job = egui::text::LayoutJob::default();
+                job.append(glyph, 0., egui::TextFormat::simple(icon(19.), CYAN));
+                job.append("\n", 0., egui::TextFormat::simple(bold(6.), CYAN));
+                job.append(
+                    t(label),
+                    0.,
+                    egui::TextFormat::simple(bold(14.), Color::from_gray(235)),
+                );
+                if col
+                    .add(
+                        egui::Button::new(job)
+                            .min_size(vec2(col.available_width(), 82.))
+                            .corner_radius(18.),
+                    )
+                    .clicked()
+                {
+                    if target.is_null() {
+                        self.failed = system_file("Taskmgr.exe")
+                            .is_none_or(|path| std::process::Command::new(path).spawn().is_err());
+                        continue;
+                    }
+
                     self.failed = unsafe {
                         ShellExecuteW(
                             std::ptr::null_mut(),
@@ -244,7 +391,7 @@ fn performance_tabs_render() {
     let mut m = Monitor::default();
     let ctx = egui::Context::default();
     crate::ui::theme(&ctx);
-    for i in 1..=7 {
+    for i in 1..=4 {
         m.tab = i;
         let out = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| m.show(ui, &[]));

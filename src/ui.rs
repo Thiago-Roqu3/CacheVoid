@@ -68,7 +68,7 @@ pub fn theme(ctx: &egui::Context) {
 pub(crate) fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
 }
-fn icon(size: f32) -> FontId {
+pub(crate) fn icon(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("icons".into()))
 }
 fn tint(c: C) -> C {
@@ -119,21 +119,26 @@ fn nav(
         "\u{e943}" => IRIS,
         _ => BLUE,
     };
-    let anim = ui
-        .ctx()
-        .animate_bool_with_time(response.id.with("active"), active, 0.18);
-    if active || response.hovered() || response.has_focus() || anim > 0. {
+    let anim = motion::ease(ui, response.id.with("active"), active);
+    let hover = motion::ease(
+        ui,
+        response.id.with("hot"),
+        response.hovered() || response.has_focus(),
+    );
+    if anim + hover > 0. {
         paint.rect_filled(
             r,
-            18.,
-            if anim > 0. {
-                C::from_rgb(37, 45, 63).gamma_multiply(anim)
-            } else {
-                CARD
-            },
+            14.,
+            motion::mix(
+                motion::mix(C::from_rgb(14, 15, 18), CARD, hover),
+                C::from_rgb(29, 39, 52),
+                anim,
+            ),
         );
+        let bar = Rect::from_center_size(r.left_center() + vec2(2., 0.), vec2(3., 24. * anim));
+        paint.rect_filled(bar, 2., CYAN);
     }
-    let mark = r.left_center() + vec2(23., 0.);
+    let mark = r.left_center() + vec2(23. + hover * 2., 0.);
     if let Some(texture) = image {
         let size = 40. + 3. * anim;
         paint.image(
@@ -143,7 +148,7 @@ fn nav(
             C::WHITE,
         );
     } else {
-        paint.circle_filled(mark, 14., tint(accent));
+        paint.circle_filled(mark, 14. + hover, tint(accent));
         paint.text(mark, Align2::CENTER_CENTER, glyph, icon(15.), accent);
     }
     paint.text(
@@ -214,10 +219,13 @@ impl eframe::App for App {
             .exact_width(232.)
             .frame(frame(C::from_rgb(14, 15, 18), 14).stroke(Stroke::new(1_f32, LINE)))
             .show(ctx, |ui| {
+                if self.prefs.reduced_motion {
+                    ui.style_mut().animation_time = 0.;
+                }
                 ui.add_space(7.);
                 ui.horizontal(|ui| {
                     ui.add_space(3.);
-                    ui.image((self.icons.as_ref().unwrap().logo.id(), vec2(44., 44.)));
+                    ui.image((self.logo.as_ref().unwrap().id(), vec2(44., 44.)));
                     ui.label(T::new("CacheVoid").font(bold(23.)).color(FG));
                 });
                 ui.add_space(10.);
@@ -280,43 +288,15 @@ impl eframe::App for App {
                                 }
                             }
                             category(ui, crate::l10n::t("Acesso rápido"));
-                            for (target, glyph) in [
-                                (Scope::Temp, "\u{e8b7}"),
-                                (Scope::Browser, "\u{e774}"),
-                                (Scope::Dev, "\u{e943}"),
-                            ] {
-                                if nav(
-                                    ui,
-                                    &target.title(),
-                                    glyph,
-                                    self.center.page == tools::Page::None && scope == target,
-                                    None,
-                                    self.icons.as_ref().unwrap().tab(&target),
-                                ) {
-                                    self.center.page = tools::Page::None;
-                                    scope = target
-                                }
-                            }
-
-                            for (page, glyph) in [
-                                (Page::Apps, "\u{e71d}"),
-                                (Page::Analysis, "\u{e9d2}"),
-                                (Page::Developer, "\u{e943}"),
-                                (Page::Gamer, "\u{e7fc}"),
-                                (Page::History, "\u{e81c}"),
-                                (Page::Guard, "\u{ea18}"),
-                                (Page::Settings, "\u{e713}"),
-                            ] {
-                                if nav(
-                                    ui,
-                                    page.label(),
-                                    glyph,
-                                    self.center.page == page,
-                                    None,
-                                    None,
-                                ) {
-                                    self.open_page(page);
-                                }
+                            if nav(
+                                ui,
+                                Page::Settings.label(),
+                                "\u{e713}",
+                                self.center.page == Page::Settings,
+                                None,
+                                None,
+                            ) {
+                                self.open_page(Page::Settings);
                             }
                         });
                     });
@@ -353,12 +333,25 @@ impl eframe::App for App {
         egui::CentralPanel::default()
             .frame(frame(BASE, 24))
             .show(ctx, |ui| {
+                if self.prefs.reduced_motion {
+                    ui.style_mut().animation_time = 0.;
+                }
+                let progress = motion::reveal(
+                    ui,
+                    "main",
+                    (
+                        &self.scope,
+                        self.confirm,
+                        self.center.page as u8,
+                        self.cleaning,
+                    ),
+                );
                 if self.confirm {
                     self.review(ui)
                 } else if self.center.page != tools::Page::None {
                     self.page_ui(ui);
                 } else if self.scope == Scope::Home && !self.cleaning {
-                    self.home(ui)
+                    self.home(ui, progress)
                 } else {
                     self.dashboard(ui)
                 }
@@ -390,7 +383,11 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     paint.rect_filled(r, 26., CARD);
     let center = r.left_center() + vec2(65., 0.);
     let total = totals[0].0 + totals[1].0;
-    let ratio = totals[0].0 as f32 / total.max(1) as f32;
+    let ratio = motion::value(
+        ui,
+        ui.id().with("recognized-ratio"),
+        totals[0].0 as f32 / total.max(1) as f32,
+    );
     let turn = std::f32::consts::TAU;
     let top = -turn / 4.;
     paint.circle_stroke(center, 39., Stroke::new(9_f32, LINE));
@@ -420,10 +417,10 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
         left + vec2(0., 13.),
         Align2::LEFT_CENTER,
         amount(total),
-        bold(32.),
+        bold(if r.width() < 720. { 24. } else { 30. }),
         FG,
     );
-    let x = r.left() + r.width() * 0.48;
+    let x = r.left() + r.width() * 0.49;
     for (i, (name, color)) in [
         (crate::l10n::t("Reconhecidos"), CYAN),
         (crate::l10n::t("Revisão manual"), IRIS),
@@ -450,12 +447,14 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     }
 }
 fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: bool) {
+    let moving = motion::enabled(ui);
+    let phase_time = if moving { seconds } else { 0. };
     ui.add_space((ui.available_height() * 0.20).max(0.));
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(182., 182.), Sense::hover());
         let p = ui.painter();
         let center = r.center();
-        if cleaning {
+        if cleaning && moving {
             for i in 0..22 {
                 let phase = (seconds * 0.7 + i as f32 * 0.37).fract();
                 let angle = i as f32 * 2.4 + seconds;
@@ -475,7 +474,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
                 p,
                 center,
                 78.,
-                seconds * 1.7 + i as f32 * 2.0944,
+                phase_time * 1.7 + i as f32 * 2.0944,
                 1.95,
                 4.,
                 color,
@@ -507,7 +506,11 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
         );
     });
     ui.ctx()
-        .request_repaint_after(std::time::Duration::from_millis(24));
+        .request_repaint_after(std::time::Duration::from_millis(if moving {
+            24
+        } else {
+            500
+        }));
 }
 fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
     let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 58.), Sense::click());
@@ -523,8 +526,14 @@ fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
         *on = !*on
     }
     let p = ui.painter();
-    if hit.hovered() || hit.has_focus() || *on {
-        p.rect_filled(r, 14., if *on { tint(BLUE) } else { LINE });
+    let hover = motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
+    let selected = motion::ease(ui, hit.id.with("selected"), *on);
+    if hover + selected > 0. {
+        p.rect_filled(
+            r,
+            14.,
+            motion::mix(motion::mix(CARD, LINE, hover), tint(BLUE), selected),
+        );
     }
     let left = r.left_center();
     let check = Rect::from_center_size(left + vec2(21., 0.), vec2(20., 20.));
@@ -637,10 +646,15 @@ impl App {
     fn dashboard(&mut self, ui: &mut Ui) {
         let busy = self.job.is_some();
         ui.horizontal(|ui| {
-            if let Some(tab) = self.icons.as_ref().unwrap().tab(&self.scope) {
-                ui.image((tab.id(), vec2(50., 50.)));
-            }
-            ui.label(T::new(self.scope.title()).font(bold(30.)));
+            let glyph = match self.scope {
+                Scope::Temp => "\u{e74d}",
+                Scope::Browser => "\u{e774}",
+                Scope::Dev => "\u{e943}",
+                Scope::Disk(_) | Scope::All => "\u{eda2}",
+                _ => "\u{e945}",
+            };
+            ui.label(T::new(glyph).font(icon(22.)).color(CYAN));
+            ui.label(T::new(self.scope.title()).font(bold(25.)));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     if !self.cleaning
@@ -735,10 +749,10 @@ impl App {
             }
         }
         if self.job.is_some() {
-            let icons = self.icons.as_ref().unwrap();
+            let logo = self.logo.as_ref().unwrap();
             scanning(
                 ui,
-                icons.tab(&self.scope).unwrap_or(&icons.logo),
+                logo,
                 self.started.unwrap().elapsed().as_secs_f32(),
                 self.cleaning,
             );
@@ -1142,3 +1156,4 @@ fn confirm_only_selected_fixture() {
 }
 
 mod home;
+pub(crate) mod motion;

@@ -53,6 +53,26 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        path: r"Control Panel\Desktop",
+        name: "MenuShowDelay",
+        target: "s0",
+        labels: [
+            "Abrir submenus sem atraso (0 ms)",
+            "Open submenus without delay (0 ms)",
+            "Abrir submenús sin demora (0 ms)",
+        ],
+    },
+    Setting {
+        path: r"Control Panel\Desktop",
+        name: "DragFullWindows",
+        target: "s0",
+        labels: [
+            "Mostrar só o contorno ao arrastar janelas",
+            "Show only outlines while dragging windows",
+            "Mostrar solo el contorno al arrastrar ventanas",
+        ],
+    },
+    Setting {
         path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects",
         name: "VisualFXSetting",
         target: "2",
@@ -103,6 +123,16 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        path: r"Software\Microsoft\GameBar",
+        name: "ShowStartupPanel",
+        target: "0",
+        labels: [
+            "Ocultar painel inicial da Game Bar",
+            "Hide Game Bar startup panel",
+            "Ocultar panel inicial de Game Bar",
+        ],
+    },
+    Setting {
         path: r"Control Panel\Mouse",
         name: "MouseSpeed",
         target: "s0",
@@ -130,6 +160,16 @@ const SETTINGS: &[Setting] = &[
             "Usar repetição rápida de teclas",
             "Fast key repeat",
             "Repetición rápida de teclas",
+        ],
+    },
+    Setting {
+        path: r"Software\Microsoft\Windows\CurrentVersion\Privacy",
+        name: "TailoredExperiencesWithDiagnosticDataEnabled",
+        target: "0",
+        labels: [
+            "Desativar personalização com dados de diagnóstico",
+            "Disable personalization using diagnostic data",
+            "Desactivar personalización con datos de diagnóstico",
         ],
     },
     Setting {
@@ -359,9 +399,14 @@ struct Backup {
 }
 impl Backup {
     fn validate(&self, s: &Setting, current: &State) -> io::Result<()> {
+        // Permit restoring the previous release's delay only for this setting.
+        let legacy_delay = s.path == r"Control Panel\Desktop"
+            && s.name == "MenuShowDelay"
+            && matches!(&self.applied, Value::Text(t) if t == "200");
         if self.path != s.path
-            || self.name.to_lowercase() != s.name.to_lowercase()
-            || self.applied != s.target()
+            || !self.name.eq_ignore_ascii_case(s.name)
+            || (!legacy_delay && self.applied != s.target())
+            || matches!(&self.old, Some(Value::Text(t)) if t.contains('\0') || t.encode_utf16().count() >= 256)
         {
             return Err(io::Error::other("Backup incompatível"));
         }
@@ -379,8 +424,15 @@ struct Row {
 fn read_row(s: &Setting) -> io::Result<Row> {
     let current = s.read()?;
     let file = library::data(&s.file())?;
-    let restore = match std::fs::read(file) {
-        Ok(bytes) => {
+    let restore = match std::fs::File::open(file) {
+        Ok(file) => {
+            use std::io::Read;
+            const LIMIT: u64 = 8192;
+            let mut bytes = Vec::new();
+            file.take(LIMIT + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > LIMIT {
+                return Err(io::Error::other("Backup excede o tamanho permitido"));
+            }
             let b: Backup = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
             b.validate(s, &current)?;
             Some(b.old)
@@ -432,7 +484,10 @@ pub struct Preferences {
     report: Vec<String>,
 }
 fn display(v: &State) -> String {
-    v.as_ref().map_or_else(|| "∅".into(), ToString::to_string)
+    v.as_ref().map_or_else(
+        || localized!("Ausente", "Missing", "Ausente"),
+        ToString::to_string,
+    )
 }
 impl Preferences {
     fn load(&mut self) {
@@ -444,7 +499,7 @@ impl Preferences {
         if self.rows.is_empty() {
             self.load()
         }
-        ui.label(localized!("Apenas seu usuário • ∅ indica valor ausente. Algumas opções dependem da edição do Windows e de entrar novamente na conta.","Current user only • ∅ means missing. Some settings require a supported edition or signing in again.","Solo tu usuario • ∅ indica ausencia. Algunas opciones requieren una edición compatible o volver a iniciar sesión."));
+        ui.label(egui::RichText::new(localized!("Só para sua conta. Alguns ajustes dependem da edição do Windows e podem exigir novo login.","For your account only. Some settings depend on your Windows edition and may require signing in again.","Solo para tu cuenta. Algunos ajustes dependen de la edición de Windows y pueden requerir iniciar sesión de nuevo.")).color(crate::DIM));
         if !self.review {
             ui.horizontal_wrapped(|ui| {
                 if ui
@@ -455,9 +510,9 @@ impl Preferences {
                     self.report.clear();
                 }
                 for (label, range) in [
-                    (localized!("Interface", "Interface", "Interfaz"), 0..3),
-                    (localized!("Jogos", "Games", "Juegos"), 5..8),
-                    (localized!("Privacidade", "Privacy", "Privacidad"), 11..16),
+                    (localized!("Interface", "Interface", "Interfaz"), 0..5),
+                    (localized!("Jogos", "Games", "Juegos"), 7..11),
+                    (localized!("Privacidade", "Privacy", "Privacidad"), 14..20),
                     (
                         localized!("Selecionar tudo", "Select all", "Seleccionar todo"),
                         0..SETTINGS.len(),
@@ -549,8 +604,22 @@ impl Preferences {
             if self.review && !self.selected[i] {
                 continue;
             }
-            if !self.review && [0, 5, 8, 11].contains(&i) {
-                ui.separator();
+            if !self.review {
+                let title = match i {
+                    0 => localized!("Interface", "Interface", "Interfaz"),
+                    7 => localized!("Jogos", "Games", "Juegos"),
+                    11 => localized!("Mouse e teclado", "Mouse and keyboard", "Ratón y teclado"),
+                    14 => localized!("Privacidade", "Privacy", "Privacidad"),
+                    20 => localized!(
+                        "Windows e aplicativos",
+                        "Windows and apps",
+                        "Windows y aplicaciones"
+                    ),
+                    _ => String::new(),
+                };
+                if !title.is_empty() {
+                    crate::performance::section(ui, &title);
+                }
             }
             let Ok(r) = &self.rows[i] else {
                 ui.weak(format!(
@@ -566,28 +635,40 @@ impl Preferences {
             } else {
                 String::new()
             };
-            ui.horizontal_wrapped(|ui| {
-                let label = format!("{action}{}", setting.label());
-                if self.review {
-                    ui.label(label);
-                } else {
-                    ui.add_enabled(
-                        r.restore.is_some() || r.current != dest,
-                        egui::Checkbox::new(&mut self.selected[i], label),
-                    );
-                }
-                ui.colored_label(
-                    CYAN,
-                    format!("{} → {}", display(&r.current), display(&dest)),
-                );
-            });
             let key = format!(r"HKCU\{}\{}", setting.path, setting.name);
-            if self.review {
-                ui.small(key);
-            } else {
-                ui.label(egui::RichText::new(setting.name).weak().small())
-                    .on_hover_text(key);
-            }
+            crate::ui::frame(crate::ui::CARD, 10)
+                .corner_radius(14.)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        let label = format!("{action}{}", setting.label());
+                        if self.review {
+                            ui.label(label);
+                            ui.colored_label(
+                                CYAN,
+                                format!("{} → {}", display(&r.current), display(&dest)),
+                            );
+                        } else if r.restore.is_none() && r.current == dest {
+                            ui.label(
+                                egui::RichText::new("\u{e73e}")
+                                    .font(crate::ui::icon(14.))
+                                    .color(CYAN),
+                            );
+                            ui.label(label).on_hover_text(&key);
+                            ui.weak(localized!("Já aplicado", "Already applied", "Ya aplicado"));
+                        } else {
+                            ui.checkbox(&mut self.selected[i], label)
+                                .on_hover_text(format!(
+                                    "{key}\n{} → {}",
+                                    display(&r.current),
+                                    display(&dest)
+                                ));
+                        }
+                    });
+                    if self.review {
+                        ui.small(key);
+                    }
+                });
         }
     }
 }
@@ -595,6 +676,47 @@ impl Preferences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn added_preferences_use_windows_value_types() {
+        for (name, target) in [
+            ("MenuShowDelay", Value::Text("0".into())),
+            ("DragFullWindows", Value::Text("0".into())),
+            ("ShowStartupPanel", Value::Number(0)),
+            (
+                "TailoredExperiencesWithDiagnosticDataEnabled",
+                Value::Number(0),
+            ),
+        ] {
+            assert_eq!(
+                SETTINGS.iter().find(|s| s.name == name).unwrap().target(),
+                target
+            );
+        }
+    }
+    #[test]
+    fn legacy_menu_backup_is_scoped_and_validated() {
+        let menu = SETTINGS.iter().find(|s| s.name == "MenuShowDelay").unwrap();
+        let mut backup = Backup {
+            path: menu.path.into(),
+            name: menu.name.into(),
+            old: Some(Value::Text("400".into())),
+            applied: Value::Text("200".into()),
+        };
+        let current = Some(backup.applied.clone());
+        assert!(backup.validate(menu, &current).is_ok());
+        assert!(backup.validate(menu, &Some(menu.target())).is_err());
+        for invalid in ["1\0x".into(), "x".repeat(256)] {
+            backup.old = Some(Value::Text(invalid));
+            assert!(backup.validate(menu, &current).is_err());
+        }
+        backup.old = None;
+        let drag = SETTINGS
+            .iter()
+            .find(|s| s.name == "DragFullWindows")
+            .unwrap();
+        backup.name = drag.name.into();
+        assert!(backup.validate(drag, &current).is_err());
+    }
     #[test]
     fn catalog_and_backups() {
         let mut keys = std::collections::HashSet::new();
@@ -658,131 +780,4 @@ mod tests {
         }
         check(unsafe { RegDeleteKeyW(HKEY_CURRENT_USER, wide(path).as_ptr()) }).unwrap();
     }
-}
-const GPU_PATH: &str = r"Software\Microsoft\DirectX\UserGpuPreferences";
-fn gpu_target(old: &State) -> io::Result<String> {
-    let mut target = String::from("sGpuPreference=2;");
-    match old {
-        Some(Value::Text(text)) => {
-            for option in text.split(';').filter(|o| !o.is_empty()) {
-                if !option
-                    .trim_start()
-                    .to_ascii_lowercase()
-                    .starts_with("gpupreference=")
-                {
-                    target.push_str(option);
-                    target.push(';');
-                }
-            }
-        }
-        Some(_) => return Err(io::Error::other("Tipo incompatível")),
-        None => {}
-    }
-    if target.encode_utf16().count() > 256 {
-        return Err(io::Error::other("Valor longo"));
-    }
-    Ok(target)
-}
-fn gpu<'a>(name: &'a str, target: &'a str) -> Setting<'a> {
-    Setting {
-        path: GPU_PATH,
-        name,
-        target,
-        labels: ["GPU"; 3],
-    }
-}
-#[derive(Default)]
-pub struct Game {
-    path: String,
-    preview: Option<(Row, String)>,
-    message: String,
-}
-impl Game {
-    fn prepare(&mut self) -> io::Result<()> {
-        self.path = self.path.trim().trim_matches('"').to_string();
-        let p = std::path::Path::new(&self.path);
-        if !matches!(p.components().next(),Some(std::path::Component::Prefix(c)) if matches!(c.kind(),std::path::Prefix::Disk(_)))
-            || !p.is_absolute()
-            || !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))
-            || self.path.contains('\0')
-        {
-            return Err(io::Error::other("EXE local ?"));
-        }
-        let raw = gpu(&self.path, "s");
-        let target = gpu_target(&raw.read()?)?;
-        let row = read_row(&gpu(&self.path, &target))?;
-        if row.restore.is_none() && !crate::cache::checked(p)?.is_file() {
-            return Err(io::Error::other("EXE ?"));
-        }
-        self.preview = Some((row, target));
-        Ok(())
-    }
-    pub fn show(&mut self, ui: &mut egui::Ui) {
-        ui.label(localized!("Preferir GPU de alto desempenho para um jogo. Pode aumentar o consumo. Reinicie o jogo depois. Para desfazer, use o mesmo caminho.","Prefer high-performance GPU for one game. Power use may increase. Restart the game. Use the same path to undo.","Preferir GPU de alto rendimiento. Puede aumentar el consumo. Reinicia el juego. Usa la misma ruta para deshacer."));
-        if ui
-            .add(
-                egui::TextEdit::singleline(&mut self.path)
-                    .desired_width(ui.available_width())
-                    .hint_text(r"C:\Games\Game.exe"),
-            )
-            .changed()
-        {
-            self.preview = None;
-            self.message.clear();
-        }
-        if ui.button(crate::l10n::t("Revisar")).clicked() {
-            self.preview = None;
-            self.message = self
-                .prepare()
-                .err()
-                .map(|e| e.to_string())
-                .unwrap_or_default();
-        }
-        if let Some((row, target)) = &self.preview {
-            let setting = gpu(&self.path, target);
-            let dest = row
-                .restore
-                .clone()
-                .unwrap_or_else(|| Some(setting.target()));
-            ui.label(format!("{} → {}", display(&row.current), display(&dest)));
-            let label = if row.restore.is_some() {
-                localized!(
-                    "Confirmar restauração",
-                    "Confirm restore",
-                    "Confirmar restauración"
-                )
-            } else {
-                localized!(
-                    "Confirmar preferência",
-                    "Confirm preference",
-                    "Confirmar preferencia"
-                )
-            };
-            if ui
-                .add_enabled(
-                    row.restore.is_some() || row.current != dest,
-                    button(&label, true),
-                )
-                .clicked()
-            {
-                self.message = match commit(&setting, row) {
-                    Ok(()) => localized!("Valor verificado", "Value verified", "Valor verificado"),
-                    Err(e) => e.to_string(),
-                };
-                self.preview = None;
-            }
-        }
-        ui.label(&self.message);
-    }
-}
-#[test]
-fn preserve_gpu_options() {
-    let value = Some(Value::Text(
-        "SwapEffectUpgradeEnable=1;GpuPreference=1;".into(),
-    ));
-    assert_eq!(
-        gpu_target(&value).unwrap(),
-        "sGpuPreference=2;SwapEffectUpgradeEnable=1;"
-    );
-    assert_eq!(gpu_target(&None).unwrap(), "sGpuPreference=2;");
 }

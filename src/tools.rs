@@ -3,7 +3,7 @@ use crate::{
     analyzer::{self, Scan, View},
     cache::Kind,
     library::{self, Profile, Receipt},
-    ui::{CARD, CYAN, bold, button, frame},
+    ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
 };
 use egui::{ScrollArea, Ui};
 use std::collections::BTreeMap;
@@ -276,16 +276,54 @@ impl App {
         self.center.confirm_docker = false;
     }
     pub fn page_ui(&mut self, ui: &mut Ui) {
-        ui.label(T::new(self.center.page.label()).font(bold(26.)));
-        ui.separator();
+        ui.horizontal(|ui| {
+            ui.label(T::new(self.center.page.label()).font(bold(28.)));
+            if self.center.page != Page::Performance {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if self.center.page == Page::Settings
+                        && ui
+                            .add(button(crate::l10n::t("Salvar ajustes"), true))
+                            .clicked()
+                    {
+                        self.persist();
+                    }
+                    ui.menu_button(
+                        crate::localized!("Mais opções", "More options", "Más opciones"),
+                        |ui| {
+                            for page in [
+                                Page::Settings,
+                                Page::Guard,
+                                Page::History,
+                                Page::Apps,
+                                Page::Analysis,
+                                Page::Developer,
+                                Page::Gamer,
+                            ] {
+                                if ui
+                                    .selectable_label(self.center.page == page, page.label())
+                                    .clicked()
+                                {
+                                    self.open_page(page);
+                                    ui.close_menu();
+                                }
+                            }
+                        },
+                    );
+                });
+            }
+        });
+        ui.add_space(10.);
         if !self.center.message.is_empty() {
             ui.colored_label(CYAN, &self.center.message);
+        }
+        if self.center.page == Page::Performance {
+            return self.center.performance.show(ui, &self.disks);
         }
         ScrollArea::vertical()
             .id_salt(self.center.page as u8)
             .auto_shrink([false, false])
             .show(ui, |ui| match self.center.page {
-                Page::Performance => self.center.performance.show(ui, &self.disks),
+                Page::Performance => unreachable!(),
                 Page::Apps => self.applications(ui, false),
                 Page::Settings => self.settings(ui),
                 Page::Guard => self.guard_ui(ui),
@@ -331,9 +369,13 @@ impl App {
             .clone()
     }
     fn applications(&mut self, ui: &mut Ui, games: bool) {
-        ui.label(crate::l10n::t(
-            "Agrupamento estimado pelos caminhos da busca atual.",
-        ));
+        motion::banner(
+            ui,
+            "\u{e71d}",
+            crate::l10n::t("Aplicativos"),
+            crate::l10n::t("Agrupamento estimado pelos caminhos da busca atual."),
+            CYAN,
+        );
         if self.job.is_some() {
             ui.spinner();
             return;
@@ -390,109 +432,140 @@ impl App {
         }
     }
     fn settings(&mut self, ui: &mut Ui) {
-        ui.heading(crate::l10n::t("Perfil de limpeza"));
-        ui.horizontal_wrapped(|ui| {
-            for p in [
-                Profile::Quick,
-                Profile::Balanced,
-                Profile::Deep,
-                Profile::Custom,
-            ] {
-                ui.selectable_value(&mut self.prefs.profile, p, p.label());
-            }
-        });
-        ui.label(match self.prefs.profile {
-            Profile::Quick => crate::l10n::t("Caches web reconhecidos e temporários antigos."),
-            Profile::Balanced => crate::l10n::t(
-                "Inclui gráficos e Windows, preservando dependências de desenvolvimento.",
-            ),
-            Profile::Deep => {
-                crate::l10n::t("Inclui desenvolvimento. Pode exigir downloads e recompilações.")
-            }
-            Profile::Custom => crate::l10n::t("Marque os grupos do perfil."),
-        });
-        if self.prefs.profile == Profile::Custom {
+        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(T::new("\u{e9d9}").font(ui::icon(19.)).color(CYAN));
+                ui.label(T::new(crate::l10n::t("Perfil de limpeza")).font(bold(17.)));
+            });
             ui.horizontal_wrapped(|ui| {
-                for kind in [
-                    Kind::Temporary,
-                    Kind::Web,
-                    Kind::Windows,
-                    Kind::Dev,
-                    Kind::Graphics,
+                for p in [
+                    Profile::Quick,
+                    Profile::Balanced,
+                    Profile::Deep,
+                    Profile::Custom,
                 ] {
-                    let mut selected = self.prefs.categories.iter().any(|s| s == kind.label());
-                    if ui.checkbox(&mut selected, l10n::t(kind.label())).changed() {
-                        self.prefs.categories.retain(|s| s != kind.label());
-                        if selected {
-                            self.prefs.categories.push(kind.label().into())
+                    motion::choice(ui, &mut self.prefs.profile, p, p.label());
+                }
+            });
+            ui.label(match self.prefs.profile {
+                Profile::Quick => crate::l10n::t("Caches web reconhecidos e temporários antigos."),
+                Profile::Balanced => crate::l10n::t(
+                    "Inclui gráficos e Windows, preservando dependências de desenvolvimento.",
+                ),
+                Profile::Deep => {
+                    crate::l10n::t("Inclui desenvolvimento. Pode exigir downloads e recompilações.")
+                }
+                Profile::Custom => crate::l10n::t("Marque os grupos do perfil."),
+            });
+            if self.prefs.profile == Profile::Custom {
+                ui.horizontal_wrapped(|ui| {
+                    for kind in [
+                        Kind::Temporary,
+                        Kind::Web,
+                        Kind::Windows,
+                        Kind::Dev,
+                        Kind::Graphics,
+                    ] {
+                        let mut selected = self.prefs.categories.iter().any(|s| s == kind.label());
+                        if ui.checkbox(&mut selected, l10n::t(kind.label())).changed() {
+                            self.prefs.categories.retain(|s| s != kind.label());
+                            if selected {
+                                self.prefs.categories.push(kind.label().into())
+                            }
                         }
+                    }
+                });
+            }
+        });
+        ui.add_space(4.);
+        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(T::new("\u{ea18}").font(ui::icon(19.)).color(IRIS));
+                ui.label(T::new(crate::l10n::t("Exclusões")).font(bold(17.)));
+            });
+            ui.label(crate::l10n::t(
+                "As proteções também impedem a exclusão de uma pasta que contém um item protegido.",
+            ));
+            ui.horizontal(|ui| {
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.center.excluded)
+                        .desired_width((ui.available_width() - 130.).max(120.))
+                        .hint_text(crate::l10n::t("Caminho de arquivo ou pasta")),
+                );
+                if ui.button(crate::l10n::t("Proteger")).clicked() {
+                    let p = PathBuf::from(self.center.excluded.trim().trim_matches('"'));
+                    if p.is_absolute() && p.exists() {
+                        self.prefs.folders.push(p);
+                        self.center.excluded.clear();
+                        self.persist();
+                    } else {
+                        self.center.message = crate::l10n::t("Caminho inválido").into()
                     }
                 }
             });
-        }
-        ui.separator();
-        ui.heading(crate::l10n::t("Exclusões"));
-        ui.label(crate::l10n::t(
-            "As proteções também impedem a exclusão de uma pasta que contém um item protegido.",
-        ));
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.center.excluded)
-                    .hint_text(crate::l10n::t("Caminho de arquivo ou pasta")),
+            self.prefs.folders.retain(|path| {
+                ui.horizontal(|ui| {
+                    let keep = !ui.button(crate::l10n::t("Remover")).clicked();
+                    ui.label(path.display().to_string());
+                    keep
+                })
+                .inner
+            });
+            self.prefs.apps.retain(|name| {
+                ui.horizontal(|ui| {
+                    let keep = !ui.button(crate::l10n::t("Remover")).clicked();
+                    ui.label(name);
+                    keep
+                })
+                .inner
+            });
+        });
+        ui.add_space(4.);
+        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                T::new(crate::localized!(
+                    "Idioma e atualizações",
+                    "Language and updates",
+                    "Idioma y actualizaciones"
+                ))
+                .font(bold(17.)),
             );
-            if ui.button(crate::l10n::t("Proteger")).clicked() {
-                let p = PathBuf::from(self.center.excluded.trim().trim_matches('"'));
-                if p.is_absolute() && p.exists() {
-                    self.prefs.folders.push(p);
-                    self.center.excluded.clear();
-                    self.persist();
-                } else {
-                    self.center.message = crate::l10n::t("Caminho inválido").into()
+            ui.horizontal(|ui| {
+                for (i, label) in ["Português", "English", "Español"].iter().enumerate() {
+                    motion::choice(ui, &mut self.prefs.language, i as u8, *label);
                 }
+            });
+            motion::toggle(
+                ui,
+                &mut self.prefs.reduced_motion,
+                &crate::localized!("Reduzir animações", "Reduce motion", "Reducir animaciones"),
+            );
+            motion::toggle(
+                ui,
+                &mut self.prefs.updates,
+                crate::l10n::t("Verificar atualizações no GitHub ao abrir"),
+            );
+            if ui.button(crate::l10n::t("Verificar atualização")).clicked() {
+                self.center.update.check();
+            }
+            if !self.center.update.note.is_empty() {
+                ui.label(&self.center.update.note);
             }
         });
-        self.prefs.folders.retain(|path| {
-            ui.horizontal(|ui| {
-                let keep = !ui.button(crate::l10n::t("Remover")).clicked();
-                ui.label(path.display().to_string());
-                keep
-            })
-            .inner
-        });
-        self.prefs.apps.retain(|name| {
-            ui.horizontal(|ui| {
-                let keep = !ui.button(crate::l10n::t("Remover")).clicked();
-                ui.label(name);
-                keep
-            })
-            .inner
-        });
-        ui.separator();
-        ui.horizontal(|ui| {
-            for (i, label) in ["Português", "English", "Español"].iter().enumerate() {
-                ui.selectable_value(&mut self.prefs.language, i as u8, *label);
-            }
-        });
-        ui.checkbox(
-            &mut self.prefs.updates,
-            crate::l10n::t("Verificar atualizações no GitHub ao abrir"),
-        );
-        if ui.button(crate::l10n::t("Verificar atualização")).clicked() {
-            self.center.update.check();
-        }
-        ui.label(&self.center.update.note);
-        if ui
-            .add(button(crate::l10n::t("Salvar ajustes"), true))
-            .clicked()
-        {
-            self.persist();
-        }
     }
     fn history_ui(&mut self, ui: &mut Ui) {
-        ui.heading(crate::l10n::t("Histórico de limpezas"));
-        ui.label(crate::l10n::t(
-            "A variação do espaço livre inclui outras gravações ocorridas durante a limpeza.",
-        ));
+        motion::banner(
+            ui,
+            "\u{e81c}",
+            crate::l10n::t("Histórico de limpezas"),
+            crate::l10n::t(
+                "A variação do espaço livre inclui outras gravações ocorridas durante a limpeza.",
+            ),
+            IRIS,
+        );
         for e in &self.errors {
             ui.colored_label(RED, e);
         }
@@ -512,19 +585,30 @@ impl App {
         }
     }
     fn guard_ui(&mut self, ui: &mut Ui) {
-        ui.heading("CacheVoid Guard");
-        ui.label("O Guard analisa enquanto o CacheVoid está aberto, inclusive na bandeja. Nunca apaga sem confirmação.");
+        motion::banner(
+            ui,
+            "\u{ea18}",
+            "CacheVoid Guard",
+            &crate::localized!(
+                "Analisa também na bandeja. Nunca apaga sem confirmação.",
+                "Scans from the tray. Always asks before deleting.",
+                "Analiza desde la bandeja. Siempre pide confirmación antes de borrar."
+            ),
+            CYAN,
+        );
         if !self.guard.note.is_empty() {
             ui.colored_label(CYAN, &self.guard.note);
         }
         let p = &mut self.prefs;
-        ui.checkbox(&mut p.guard, crate::l10n::t("Ativar monitoramento"));
-        ui.checkbox(&mut p.quiet, crate::l10n::t("Modo silencioso"));
-        ui.checkbox(
+        motion::toggle(ui, &mut p.guard, crate::l10n::t("Ativar monitoramento"));
+        motion::toggle(ui, &mut p.quiet, crate::l10n::t("Modo silencioso"));
+        motion::toggle(
+            ui,
             &mut p.pause_games,
             crate::l10n::t("Pausar em jogos e apresentações em tela cheia"),
         );
-        ui.checkbox(
+        motion::toggle(
+            ui,
             &mut p.startup,
             crate::l10n::t("Abrir na bandeja ao entrar no Windows"),
         );
@@ -535,7 +619,7 @@ impl App {
                 (7, crate::l10n::t("Semanal")),
                 (30, crate::l10n::t("A cada 30 dias")),
             ] {
-                ui.selectable_value(&mut p.days, days, label);
+                motion::choice(ui, &mut p.days, days, label);
             }
         });
         ui.add(
@@ -671,9 +755,10 @@ impl App {
         };
         ui.horizontal_wrapped(|ui| {
             for v in views {
-                ui.selectable_value(&mut c.view, *v, v.label());
+                motion::choice(ui, &mut c.view, *v, v.label());
             }
         });
+        motion::reveal(ui, "analysis-view", c.view as u8);
         if c.view == View::Growth {
             ui.label(crate::l10n::t(
                 "Comparar a última análise com uma medição anterior da mesma pasta.",
@@ -702,7 +787,13 @@ impl App {
             );
         }
         let result = c.scan.for_view(c.view);
-        ui.label(format!("{} resultados   ·   {}", result.len(), c.scan.date));
+        ui.label(crate::localized!(
+            "{} resultados   ·   {}",
+            "{} results   ·   {}",
+            "{} resultados   ·   {}",
+            result.len(),
+            c.scan.date
+        ));
         if c.view == View::Map {
             let sum = result.iter().map(|e| e.bytes as f64).sum::<f64>().max(1.);
             let (area, _) =

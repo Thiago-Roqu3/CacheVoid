@@ -1,5 +1,56 @@
 # Histórico de versões
 
+## 2.0.0 · 26 de dezembro de 2026
+
+O CacheVoid 2.0.0 reúne monitoramento do PC, revisão da conexão e limpeza em uma interface renovada. A limpeza continua portátil, funciona offline e pede confirmação antes de excluir arquivos.
+
+### Para quem vem da versão 1
+
+1. Se você usou a aba **GPU** e quer desfazer a preferência de alto desempenho por jogo, restaure-a na v1 antes de atualizar. A v2 não inclui esse editor. A atualização por si só não desfaz preferências do Windows.
+2. Encerre o CacheVoid pelo menu da bandeja e substitua o executável. Mantenha a pasta `%LOCALAPPDATA%\CacheVoid` para preservar ajustes, histórico e backups. Se usa o Guard na inicialização, mantenha o caminho do executável ou reconfigure o atalho.
+3. Abra **Ajustes → Mais opções** para encontrar Aplicativos, Analisador, Developer, Gamer, Histórico e Guard. Temporários, navegadores e desenvolvimento continuam acessíveis pela bandeja.
+
+### O que mudou na interface
+
+- **Início** ganhou uma ilustração animada baseada na logo, estimativa de limpeza em destaque, barras por aplicativo e indicador de ocupação que muda de cor quando falta espaço. Passe o cursor sobre o histórico para consultar uma medição por vez.
+- **Navegação** tem destaque da página ativa e transições entre telas, abas, filtros e seleções. Em **Ajustes**, ative **Reduzir animações** e clique em **Salvar ajustes** no topo.
+- **Ajustes e Guard** usam interruptores com texto que pode ocupar mais de uma linha. Perfis, idiomas, agendas e filtros ganharam seleção visual. As telas de aplicativos, histórico e manutenção receberam cabeçalhos e agrupamentos.
+- **Limpeza** usa ícones de categoria no título, destaque das linhas selecionadas e transição no gráfico de itens reconhecidos e de revisão manual. A confirmação de exclusão continua obrigatória.
+- Foram revistos alinhamento, contraste, espaçamento, tamanhos de letra e textos em português, inglês e espanhol. Nomes compridos de provedores podem ser consultados com o cursor. Algumas mensagens técnicas ainda seguem o idioma do sistema ou aparecem em português.
+
+### Otimização do PC
+
+A navegação fica visível ao rolar. Cada aba mantém sua posição.
+
+| Aba | O que você encontra |
+| --- | --- |
+| **Visão geral** | Gráficos de CPU e memória com até 60 amostras, consulta de valores com o cursor, espaço livre por unidade e atalhos para o Gerenciador de Tarefas, inicialização e energia. |
+| **Internet → Conexão** | Velocidade do link local, erros de recepção e transmissão por adaptador e revisão da janela automática TCP, RSS e Task Offload. |
+| **Internet → DNS** | Escolha da conexão, IPv4 ou IPv6, busca por nome ou IP, comparação por perfil ou por filtro, aplicação e restauração. |
+| **Ajustes** | A antiga aba Ajustes reversíveis agrupa 27 preferências. Identifica valores já aplicados e mostra os detalhes técnicos na revisão. |
+| **Energia** | Exibe o plano ativo e o anterior. A lista genérica foi substituída pela ativação do Dynamic Boost Performance, quando há exatamente um plano instalado com esse nome. É possível restaurar o plano anterior. |
+| **Manutenção** | Análise do espaço dos componentes do Windows e limpeza de versões substituídas via DISM, além da limpeza de cache DNS e dos reparos SFC e DISM que já existiam. |
+
+**Quatro novas preferências** permitem abrir submenus com 0 ms de atraso, mostrar só o contorno ao arrastar janelas, ocultar o painel inicial da Game Bar e desligar a personalização baseada em dados de diagnóstico. O backup é individual. Se você testou uma compilação intermediária com 200 ms, restaure esse ajuste antes de aplicar 0 ms.
+
+**Abas removidas** incluem Diagnósticos, Windows, Benchmark FPS e GPU. Saíram os relatórios avulsos de processos, hardware, BIOS, drivers, serviços, rede, TRIM e integridade, o ping, a lista de atalhos de sistema, a comparação de CSVs do PresentMon e a preferência de GPU por executável.
+
+### Como funcionam os testes de rede
+
+- O teste de três consultas para três servidores IPv4 da v1 foi substituído por um catálogo local de **75 perfis e 146 IPs distintos** nas categorias Padrão, Família e Seguro. Os endereços vieram do DnsJumper.ini de 2023. Verifique se o provedor ainda é confiável e mantém a filtragem desejada. O DNS Jumper não precisa ser instalado.
+- Cada rodada faz **5.000 tentativas por IP** para `example.com` via UDP 53, alternando os endereços e limitando o total a uma consulta por segundo. Reserve ao menos 1 h 23 min e 20 s por IP. Comece por um perfil. É possível acompanhar e cancelar.
+- A comparação considera respostas válidas e a mediana do servidor primário. Para aplicar, cada IP do perfil precisa completar a rodada com pelo menos 90% de respostas válidas. A troca exige confirmação e guarda a configuração anterior por adaptador e protocolo.
+- Os ajustes TCP e de processamento de pacotes são globais. O aplicativo confere os valores antes de alterar, salva um backup e verifica o resultado. Mudanças podem exigir administrador e interromper a conexão. A velocidade do link local não mede a velocidade da operadora.
+
+### Cuidados e melhorias técnicas
+
+- A leitura dos backups de preferências agora tem limite de tamanho e rejeita textos incompatíveis. O DNS valida o identificador aleatório, a pergunta e a resposta antes de registrar a medição.
+- A interface utiliza os ícones de sistema nas categorias e dispensa três imagens antigas. O número da versão também aparece nas propriedades do executável no Windows.
+- Energia pode aumentar consumo e temperatura. A limpeza de componentes e os reparos exigem administrador e não têm desfazer pelo aplicativo. Não há garantia de aumento de FPS, velocidade ou espaço recuperado.
+- Validação local em Windows x64 com 55 testes, incluindo consultas DNS em servidores locais IPv4 e IPv6. Os testes não trocaram o DNS ou o plano de energia do PC nem executaram reparos reais.
+
+[Comparar todo o código da v1.0.0 com a v2.0.0](https://github.com/Thiago-Roqu3/CacheVoid/compare/v1.0.0...v2.0.0)
+
 ## 1.0.0
 
 Primeira versão pública para Windows x64.
