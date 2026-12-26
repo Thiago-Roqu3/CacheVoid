@@ -101,16 +101,19 @@ pub fn disks() -> Result<Vec<PathBuf>> {
         .collect())
 }
 pub(crate) fn protected(p: &Path) -> bool {
-    if p.ends_with("AppData/Local/Microsoft/Windows") {
-        return false;
-    }
     let n = p
         .file_name()
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase();
+    protected_name(p, &n)
+}
+fn protected_name(p: &Path, n: &str) -> bool {
+    if n == "windows" && p.ends_with("AppData/Local/Microsoft/Windows") {
+        return false;
+    }
     matches!(
-        n.as_str(),
+        n,
         "$recycle.bin"
             | "system volume information"
             | "windows"
@@ -191,8 +194,12 @@ fn classify(p: &Path, file: bool) -> Option<Kind> {
         .unwrap_or_default()
         .to_string_lossy();
     let key = parent.to_ascii_lowercase();
-    let kind = match n.as_str() {
-        _ if ide::known(p, &n) => Dev,
+    classify_dir(p, &n, &key)
+}
+fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
+    use Kind::*;
+    let kind = match n {
+        _ if ide::known(p, n) => Dev,
         "pnpm-cache" if key == "local" => Dev,
         "librarycache"
             if key == "appcache"
@@ -210,10 +217,7 @@ fn classify(p: &Path, file: bool) -> Option<Kind> {
 
         "shadercache" if key == "steamapps" => Graphics,
         "dxcache" | "glcache" | "computecache" | "dxccache" | "vulkan_cache" | "dxcscache"
-            if matches!(
-                key.as_str(),
-                "nvidia" | "amd" | "intel" | "nvidia corporation"
-            ) =>
+            if matches!(key, "nvidia" | "amd" | "intel" | "nvidia corporation") =>
         {
             Graphics
         }
@@ -238,7 +242,7 @@ fn classify(p: &Path, file: bool) -> Option<Kind> {
         "cache" if key == "pip" || p.ends_with(".cargo/registry/cache") => Dev,
         "__pycache__" | ".pytest_cache" | ".mypy_cache" | ".ruff_cache" | ".parcel-cache" => Dev,
         ".vite" if key == "node_modules" => Dev,
-        "cache" if matches!(key.as_str(), ".next" | ".nuxt" | ".angular") => Dev,
+        "cache" if matches!(key, ".next" | ".nuxt" | ".angular") => Dev,
         ".cache" if key == "node_modules" => Dev,
         ".cache" => return None,
         "vulkan" | "dx11" | "dx12" if key == "shadercache" => Review,
@@ -268,14 +272,9 @@ fn classify(p: &Path, file: bool) -> Option<Kind> {
     Some(kind)
 }
 pub(crate) fn inspect(path: &Path, stop: &AtomicBool) -> Result<Entry> {
-    inventory(path, stop, false, |_, _| {})
+    inventory(path, stop, None)
 }
-fn inventory(
-    path: &Path,
-    stop: &AtomicBool,
-    revalidate: bool,
-    mut visit: impl FnMut(&Path, &fs::Metadata),
-) -> Result<Entry> {
+fn inventory(path: &Path, stop: &AtomicBool, mut files: Option<&mut Inventory>) -> Result<Entry> {
     let file = checked(path)?.is_file();
     let mut kind = classify(path, file)
         .or_else(|| (!file && crate::analyzer::build_folder(path)).then_some(Kind::Review))
@@ -296,12 +295,22 @@ fn inventory(
         }
         // WalkDir already has metadata from Windows directory enumeration.
         // Reopen every path when validating a confirmed inventory.
-        let m = if revalidate || item.file_type().is_dir() {
-            checked(p)?
+        let (len, modified, created, dir) = if files.is_some() || item.file_type().is_dir() {
+            let m = checked(p)?;
+            let fields = (m.len(), m.modified()?, m.created()?, m.is_dir());
+            if let Some(list) = files.as_mut() {
+                list.push((p.to_owned(), m));
+            }
+            fields
         } else {
-            valid_metadata(p, item.metadata()?)?
+            use walkdir::os::windows::MetadataExt;
+            let m = item.metadata()?;
+            if m.file_attributes() & 0x400 != 0 || !m.is_file() {
+                return Err(Error::other(format!("Caminho inseguro {}", p.display())));
+            }
+            (m.len(), m.modified()?, m.created()?, false)
         };
-        if m.is_file() {
+        if !dir {
             if !file && kind.bulk() {
                 let name = p
                     .file_name()
@@ -315,14 +324,13 @@ fn inventory(
                     kind = Kind::Review;
                 }
             }
-            bytes += m.len()
+            bytes += len
         }
         p.hash(&mut stamp);
-        m.len().hash(&mut stamp);
-        m.modified()?.hash(&mut stamp);
-        m.created()?.hash(&mut stamp);
-        m.is_dir().hash(&mut stamp);
-        visit(p, &m);
+        len.hash(&mut stamp);
+        modified.hash(&mut stamp);
+        created.hash(&mut stamp);
+        dir.hash(&mut stamp);
     }
     Ok(Entry {
         path: path.into(),
@@ -410,6 +418,11 @@ fn scan_mode(roots: &[PathBuf], stop: &AtomicBool, only_temp: bool) -> Result<Re
                 report.skipped += 1;
                 continue;
             };
+            let parent_name = folder
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
             for result in entries {
                 if stop.load(Ordering::Relaxed) {
                     return Err(Error::other("Busca cancelada"));
@@ -428,15 +441,29 @@ fn scan_mode(roots: &[PathBuf], stop: &AtomicBool, only_temp: bool) -> Result<Re
                 }
                 let path = item.path();
                 let p = path.as_path();
-                if (dir && protected(p)) || valid_metadata(p, meta).is_err() {
+                if valid_metadata(p, meta).is_err() {
                     continue;
                 }
-                if !(only_temp && dir)
-                    && classify(p, !dir).is_some_and(|kind| {
-                        !only_temp
-                            || matches!(kind, Kind::Temporary | Kind::Diagnostics | Kind::Recent)
-                    })
-                {
+                let kind = if dir {
+                    let name = p
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_ascii_lowercase();
+                    if protected_name(p, &name) {
+                        continue;
+                    }
+                    if only_temp {
+                        None
+                    } else {
+                        classify_dir(p, &name, &parent_name)
+                    }
+                } else {
+                    classify(p, true)
+                };
+                if kind.is_some_and(|kind| {
+                    !only_temp || matches!(kind, Kind::Temporary | Kind::Diagnostics | Kind::Recent)
+                }) {
                     match inspect(p, stop) {
                         Ok(entry) => {
                             if entry.bytes > 0
@@ -476,10 +503,7 @@ fn validate(roots: &[PathBuf], entry: &Entry) -> Result<Inventory> {
         checked(dir)?;
     }
     let mut files = Vec::new();
-    if inventory(p, &AtomicBool::new(false), true, |path, meta| {
-        files.push((path.to_owned(), meta.clone()))
-    })? != *entry
-    {
+    if inventory(p, &AtomicBool::new(false), Some(&mut files))? != *entry {
         return Err(Error::other(format!(
             "Pasta alterada. Analise novamente. {}",
             p.display()

@@ -28,7 +28,7 @@ use std::{
 
 const RED: C = C::from_rgb(255, 116, 114);
 const DIM: C = C::from_rgb(158, 171, 196);
-#[derive(Default, Clone, PartialEq, Hash)]
+#[derive(Default, Clone, PartialEq, Hash, Debug)]
 enum Scope {
     Temp,
     Quick,
@@ -217,6 +217,22 @@ impl App {
             }
         }
     }
+}
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(&mut hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+#[test]
+fn digest_format_matches_github_and_existing_backup_names() {
+    assert_eq!(
+        sha256_hex(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
 }
 fn amount(n: u64) -> String {
     let value = if n < 1024 {

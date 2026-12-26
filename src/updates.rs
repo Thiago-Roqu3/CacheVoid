@@ -1,4 +1,3 @@
-use sha2::{Digest, Sha256};
 use std::{
     ffi::c_void,
     io::{self, Error},
@@ -127,7 +126,7 @@ fn update() -> io::Result<String> {
         &format!("/{repo}/releases/download/{tag}/CacheVoid.exe"),
         32 * 1024 * 1024,
     )?;
-    if !bytes.starts_with(b"MZ") || format!("sha256:{:x}", Sha256::digest(&bytes)) != digest {
+    if !bytes.starts_with(b"MZ") || format!("sha256:{}", crate::sha256_hex(&bytes)) != digest {
         return Err(Error::other("Falha na verificação do arquivo"));
     }
     let dest = crate::library::data(&format!("CacheVoid-{tag}.exe"))?;

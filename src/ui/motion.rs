@@ -7,9 +7,13 @@ pub(super) fn amount_at(t: f32) -> f32 {
 pub(crate) fn enabled(ui: &Ui) -> bool {
     ui.style().animation_time > 0.
 }
-pub(crate) fn reveal(ui: &mut Ui, slot: &str, route: impl std::hash::Hash) -> f32 {
-    let key = egui::Id::new(("transition", slot));
-    let route = egui::Id::new(route);
+pub(crate) fn reveal(
+    ui: &mut Ui,
+    slot: &str,
+    route: impl std::hash::Hash + std::fmt::Debug,
+) -> f32 {
+    let key = egui::Id::unique(("transition", slot));
+    let route = egui::Id::unique(route);
     let now = ui.input(|i| i.time);
     let start = ui.ctx().data_mut(|d| {
         let state = d.get_temp_mut_or_insert_with(key, || (route, now));
@@ -72,14 +76,7 @@ pub(crate) fn choice<V: PartialEq>(
         hit.mark_changed();
         ui.ctx().request_repaint();
     }
-    hit.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            ui.is_enabled(),
-            active,
-            label,
-        )
-    });
+    hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, label));
     let high = ease(ui, id.with("hover"), hit.hovered() || hit.has_focus());
     if high > 0. {
         ui.painter().rect_stroke(
@@ -106,7 +103,7 @@ pub(crate) fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> egui::Response 
         hit.mark_changed();
     }
     hit.widget_info(|| {
-        egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label)
+        egui::WidgetInfo::selected(egui::Role::CheckBox, ui.is_enabled(), *on, label)
     });
     let t = ease(ui, hit.id.with("toggle"), *on);
     let p = ui.painter();
@@ -206,7 +203,7 @@ fn route_changes_restart_only_their_own_transition() {
             time: Some(time),
             ..Default::default()
         };
-        let _ = ctx.run(input, |ctx| {
+        let _ = ctx.run_ui(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 if reduced {
                     ui.style_mut().animation_time = 0.;

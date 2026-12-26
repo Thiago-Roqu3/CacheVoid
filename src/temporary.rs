@@ -71,7 +71,7 @@ pub(super) fn remove_file(path: &Path, expected: &fs::Metadata) -> Result<()> {
     {
         return Err(std::io::Error::other("O arquivo mudou desde a análise."));
     }
-    let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     // Both handle and disposition live until the synchronous system call returns.
     let ok = unsafe {
         SetFileInformationByHandle(

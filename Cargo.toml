@@ -1,23 +1,23 @@
 [package]
 name = "cachevoid"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 
 [dependencies]
 getrandom = '0.4'
-eframe = { version = "0.31", default-features = false, features = ["glow","default_fonts"] }
+eframe = { version = "0.38.1", default-features = false, features = ["glow","default_fonts"] }
 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-walkdir = "2"
+sha2 = "0.11.3"
+walkdir = "3.1.1"
 raw-window-handle = "0.6"
 
 [dev-dependencies]
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem", "Win32_System_RestartManager","Win32_System_Registry","Win32_Networking_WinHttp","Win32_Security", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_SystemInformation","Win32_System_Threading","Win32_Globalization","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Storage_FileSystem", "Win32_System_RestartManager","Win32_System_Registry","Win32_Networking_WinHttp","Win32_Security", "Win32_Graphics_Gdi", "Win32_System_Diagnostics_ToolHelp", "Win32_System_LibraryLoader", "Win32_System_SystemInformation","Win32_System_Threading","Win32_Globalization","Win32_NetworkManagement_IpHelper","Win32_NetworkManagement_Ndis","Win32_Networking_WinSock", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [build-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.1.0 · Em validação
+
+- Migração da interface para eframe 0.38.1, incluindo painéis, acessibilidade, bandeja e testes de interação.
+- Atualização de walkdir para 3.1.1 e windows-sys para 0.101.0. A análise reutiliza nomes de pastas e continua rejeitando pontos de nova análise. Antes da exclusão, o aplicativo relê os metadados de cada item.
+- Atualização de sha2 para 0.11.3. O formato hexadecimal do SHA-256 continua compatível com os backups de ajustes e a verificação dos downloads.
+- A árvore de dependências deixa de incluir ttf-parser.
+
 ## 2.0.0 · 26 de dezembro de 2026
 
 O CacheVoid 2.0.0 reúne monitoramento do PC, revisão da conexão e limpeza em uma interface renovada. A limpeza continua portátil, funciona offline e pede confirmação antes de excluir arquivos.

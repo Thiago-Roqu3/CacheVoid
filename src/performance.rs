@@ -380,7 +380,7 @@ fn windows_monitor() {
     std::thread::sleep(Duration::from_millis(1050));
     let ctx = egui::Context::default();
     crate::ui::theme(&ctx);
-    let output = ctx.run(Default::default(), |ctx| {
+    let output = ctx.run_ui(Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| m.show(ui, &drives));
     });
     assert!(!output.shapes.is_empty());
@@ -393,7 +393,7 @@ fn performance_tabs_render() {
     crate::ui::theme(&ctx);
     for i in 1..=4 {
         m.tab = i;
-        let out = ctx.run(Default::default(), |ctx| {
+        let out = ctx.run_ui(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| m.show(ui, &[]));
         });
         assert!(!out.shapes.is_empty());

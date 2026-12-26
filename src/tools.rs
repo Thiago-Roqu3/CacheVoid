@@ -304,7 +304,7 @@ impl App {
                                     .clicked()
                                 {
                                     self.open_page(page);
-                                    ui.close_menu();
+                                    ui.close();
                                 }
                             }
                         },

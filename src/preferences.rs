@@ -381,13 +381,12 @@ impl Setting<'_> {
         Ok(())
     }
     fn file(&self) -> String {
-        use sha2::{Digest, Sha256};
-        let id = Sha256::digest(
+        let id = crate::sha256_hex(
             format!("{}\\{}", self.path, self.name)
                 .to_lowercase()
                 .as_bytes(),
         );
-        format!("pref-{id:x}.json")
+        format!("pref-{id}.json")
     }
 }
 #[derive(Serialize, Deserialize, Debug, PartialEq)]

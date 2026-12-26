@@ -55,7 +55,7 @@ pub fn theme(ctx: &egui::Context) {
     v.selection.bg_fill = C::from_rgb(24, 66, 108);
     v.selection.stroke.color = CYAN;
     ctx.set_visuals(v);
-    ctx.style_mut(|s| {
+    ctx.global_style_mut(|s| {
         s.text_styles
             .insert(egui::TextStyle::Body, FontId::proportional(14.));
         s.text_styles
@@ -104,12 +104,7 @@ fn nav(
     );
     let paint = ui.painter();
     response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::SelectableLabel,
-            ui.is_enabled(),
-            active,
-            label,
-        )
+        egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, label)
     });
     let color = FG;
     let accent = match glyph {
@@ -192,7 +187,7 @@ impl Scope {
     }
 }
 impl eframe::App for App {
-    fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+    fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         if tray::hidden() {
             // Persist completed cleanups even if the window stays minimized.
             if self.cleaning_active() {
@@ -207,18 +202,23 @@ impl eframe::App for App {
         }
         self.poll(ctx);
         self.background(ctx);
-        if self.confirm && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    }
+    fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
+        if tray::hidden() {
+            return;
+        }
+        if self.confirm && root.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.confirm = false;
         }
         let allow_scan = !self.confirm && !self.cleaning_active();
         let requested = tray::take_request(allow_scan);
         let restart = requested.is_some();
         let mut scope = requested.unwrap_or_else(|| self.scope.clone());
-        egui::SidePanel::left("menu")
+        egui::Panel::left("menu")
             .resizable(false)
-            .exact_width(232.)
+            .exact_size(232.)
             .frame(frame(C::from_rgb(14, 15, 18), 14).stroke(Stroke::new(1_f32, LINE)))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 if self.prefs.reduced_motion {
                     ui.style_mut().animation_time = 0.;
                 }
@@ -332,7 +332,7 @@ impl eframe::App for App {
         }
         egui::CentralPanel::default()
             .frame(frame(BASE, 24))
-            .show(ctx, |ui| {
+            .show(root, |ui| {
                 if self.prefs.reduced_motion {
                     ui.style_mut().animation_time = 0.;
                 }
@@ -385,7 +385,7 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     let total = totals[0].0 + totals[1].0;
     let ratio = motion::value(
         ui,
-        ui.id().with("recognized-ratio"),
+        ui.scope_id().with("recognized-ratio"),
         totals[0].0 as f32 / total.max(1) as f32,
     );
     let turn = std::f32::consts::TAU;
@@ -515,12 +515,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
 fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
     let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 58.), Sense::click());
     hit.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
-            true,
-            *on,
-            item.path.to_string_lossy(),
-        )
+        egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, item.path.to_string_lossy())
     });
     if hit.clicked() {
         *on = !*on
@@ -1120,7 +1115,7 @@ fn confirm_only_selected_fixture() {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(750., 600.))),
             ..Default::default()
         };
-        ctx.run(input, |ctx| {
+        ctx.run_ui(input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app.review(ui));
         })
     };

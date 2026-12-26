@@ -148,7 +148,7 @@ impl App {
                             ui.allocate_exact_size(vec2(ui.available_width(), 9.), Sense::hover());
                         let filled = if motion::enabled(ui) {
                             ui.ctx().animate_value_with_time(
-                                ui.id().with("used-space"),
+                                ui.scope_id().with("used-space"),
                                 1. - ratio,
                                 0.32,
                             )
