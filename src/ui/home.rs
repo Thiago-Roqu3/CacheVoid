@@ -2,6 +2,7 @@ use super::*;
 
 impl App {
     pub(super) fn home(&mut self, ui: &mut Ui, progress: f32) {
+        self.offer_energy_plan(ui);
         let busy = self.job.is_some();
         ui.horizontal(|ui| {
             ui.label(T::new(crate::l10n::t("Início")).font(bold(30.)));

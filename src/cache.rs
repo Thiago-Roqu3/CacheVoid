@@ -276,9 +276,7 @@ pub(crate) fn inspect(path: &Path, stop: &AtomicBool) -> Result<Entry> {
 }
 fn inventory(path: &Path, stop: &AtomicBool, mut files: Option<&mut Inventory>) -> Result<Entry> {
     let file = checked(path)?.is_file();
-    let mut kind = classify(path, file)
-        .or_else(|| (!file && crate::analyzer::build_folder(path)).then_some(Kind::Review))
-        .ok_or_else(|| Error::other("Item não reconhecido"))?;
+    let mut kind = classify(path, file).ok_or_else(|| Error::other("Item não reconhecido"))?;
     let mut stamp = DefaultHasher::new();
     let mut bytes = 0;
     for item in WalkDir::new(path)
@@ -493,10 +491,7 @@ fn validate(roots: &[PathBuf], entry: &Entry) -> Result<Inventory> {
         .filter(|r| p.starts_with(r))
         .max_by_key(|r| r.components().count())
         .ok_or_else(|| Error::other("Disco indisponível"))?;
-    if root == p
-        || (classify(p, entry.file).is_none() && !crate::analyzer::build_folder(p))
-        || p.ancestors().any(protected)
-    {
+    if root == p || classify(p, entry.file).is_none() || p.ancestors().any(protected) {
         return Err(Error::other("Seleção inválida"));
     }
     for dir in p.ancestors().take_while(|d| d != root) {
@@ -511,17 +506,24 @@ fn validate(roots: &[PathBuf], entry: &Entry) -> Result<Inventory> {
     }
     Ok(files)
 }
-// Walk the approved snapshot backwards. A new file prevents removal of the
-// parent directory and never becomes an implicit deletion target.
+// WalkDir yields parents before children. Keep only the active branch open
+// and dispose each directory by its original handle after its children.
 fn remove_inventory(files: Inventory) -> Result<()> {
-    for (path, meta) in files.into_iter().rev() {
+    let mut parents: Vec<(PathBuf, fs::File)> = Vec::new();
+    for (path, meta) in files {
+        while parents.last().is_some_and(|(p, _)| !path.starts_with(p)) {
+            temporary::dispose(parents.pop().unwrap().1)?;
+        }
         if meta.is_dir() {
-            checked(&path)?;
-            fs::remove_dir(&path)?;
+            let handle = temporary::open_directory(&path, &meta)?;
+            parents.push((path, handle));
         } else {
             temporary::remove_file(&path, &meta)
                 .map_err(|err| crate::locks::describe(&path, err))?;
         }
+    }
+    for (_, handle) in parents.into_iter().rev() {
+        temporary::dispose(handle)?;
     }
     Ok(())
 }
@@ -911,6 +913,24 @@ fn mixed_caches() {
     ] {
         assert!(root.join(p).exists())
     }
+}
+
+#[test]
+fn cleanup_holds_parents_and_closes_sibling_branches() {
+    let tmp = tempfile::tempdir().unwrap();
+    let folder = tmp.path().join("Cache");
+    for branch in ["a/one", "a/two", "b"] {
+        let dir = folder.join(branch);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("file"), b"ok").unwrap();
+    }
+    let pinned = temporary::open_directory(&folder, &checked(&folder).unwrap()).unwrap();
+    assert!(fs::rename(&folder, tmp.path().join("other")).is_err());
+    drop(pinned);
+    let entry = inspect(&folder, &AtomicBool::new(false)).unwrap();
+    let snapshot = validate(&[tmp.path().to_owned()], &entry).unwrap();
+    remove_inventory(snapshot).unwrap();
+    assert!(!folder.exists());
 }
 
 #[test]

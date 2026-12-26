@@ -1,7 +1,7 @@
 <div align="center">
   <img src="images/CacheVoid.png" width="104" alt="Logo do CacheVoid">
   <h1>CacheVoid</h1>
-  <p>Limpeza de discos, monitoramento e ajustes de rede para Windows.</p>
+  <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo portátil.</p>
   <p>
     <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/CacheVoid?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
     <a href="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml"><img alt="Testes no Windows" src="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml/badge.svg"></a>
@@ -11,11 +11,17 @@
   <p><strong><a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest/download/CacheVoid.exe">Baixar CacheVoid.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
-O CacheVoid é um aplicativo portátil para Windows x64 feito em Rust. Analise os discos locais, veja quanto cada aplicativo ocupa e confira os caminhos selecionados antes de excluir. A limpeza funciona offline e dispensa cadastro.
+O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, funciona sem instalação e permite limpar arquivos offline.
+
+**Novidades da [versão 2.2.0](CHANGELOG.md)** · Gerenciador de inicialização integrado, saúde do SSD por unidade, novos perfis de ajustes e atualização automática opcional. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
-<sub>Interface em português com dados de demonstração. O espaço recuperável varia conforme os arquivos em uso e o perfil escolhido.</sub>
+<sub>Demonstração da versão 2.0.0 em português. O espaço recuperável varia conforme os arquivos em uso e o perfil escolhido.</sub>
+
+## Como atualizar
+
+Feche o aplicativo pela bandeja e substitua o executável. Mantenha `%LOCALAPPDATA%\CacheVoid` para preservar as exclusões, o histórico e os backups. A versão 2.2 reúne a limpeza no Início e nas unidades. As telas Guard, Aplicativos, Analisador, Developer e Gamer foram removidas. Se usava o Guard, revise a entrada de inicialização. O parâmetro `--tray` continua disponível.
 
 **Atualizando da v1?** [Veja o que mudou na v2.0.0](CHANGELOG.md) e confira a orientação sobre preferências de GPU antes de substituir o executável. Para diminuir o movimento da interface, abra **Ajustes → Reduzir animações → Salvar ajustes**.
 
@@ -28,10 +34,10 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 | Quero… | Onde começar |
 |---|---|
 | Limpar caches de navegadores e IDEs | **Início** → **Revisar e limpar** |
-| Proteger um projeto ou aplicativo | **Ajustes** → **Exclusões** ou **Mais opções** → **Aplicativos** |
-| Localizar arquivos grandes ou duplicados | **Ajustes** → **Mais opções** → **Analisador** |
+| Proteger arquivos ou pastas | **Ajustes** → **Exclusões** |
+| Consultar a saúde de um SSD | Selecione a letra da unidade na barra lateral |
+| Gerenciar programas ao entrar no Windows | **Otimização do PC** → **Inicialização** |
 | Ver CPU, memória e energia | **Otimização do PC** |
-| Receber um aviso quando faltar espaço | **Ajustes** → **Mais opções** → **Guard** |
 | Conferir o resultado de uma limpeza | **Ajustes** → **Mais opções** → **Histórico** |
 
 > [!WARNING]
@@ -50,19 +56,42 @@ Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por n
 
 Acesse **Otimização do PC** logo abaixo de Início no menu lateral. O painel atualiza o uso de CPU, RAM física e espaço ocupado nos discos a cada segundo enquanto está aberto. A primeira leitura de CPU precisa de duas amostras. O uso de disco indica capacidade ocupada, não velocidade de leitura ou escrita.
 
-Os botões abrem o Gerenciador de Tarefas, as configurações de aplicativos de inicialização e o painel de energia do Windows. Você decide o que ajustar. O CacheVoid não encerra processos nem muda o plano de energia automaticamente.
+O **Gerenciador de inicialização** funciona dentro do CacheVoid. Os atalhos para o Gerenciador de Tarefas e o painel de energia continuam disponíveis.
 
-![Visão geral da otimização com dados de demonstração](docs/otimizacao.png)
+- **Inicialização** reúne em uma lista as entradas Run, as pastas de inicialização e os aplicativos empacotados. Busque pelo nome ou caminho. As entradas compatíveis permitem ativar e desativar após confirmação. Itens sem permissão ou sem suporte aparecem para consulta.
+- **Saúde do SSD** aparece apenas na tela da unidade selecionada. O Windows informa o estado e, quando disponíveis, temperatura e desgaste consumido. Não há estimativa de vida útil.
+
+<details>
+<summary>Visão geral de CPU e memória com dados de demonstração da versão 2.0.0</summary>
+
+![Visão geral da otimização](docs/otimizacao.png)
+
+</details>
 
 ### Ajustes
 
-Interface permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo CacheVoid, restaure esse ajuste antes de aplicar 0 ms. Jogos permite ocultar o painel inicial da Game Bar. Privacidade permite desativar a personalização com dados de diagnóstico.
+O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo CacheVoid, restaure esse ajuste antes de aplicar 0 ms. O grupo **Jogos** permite ocultar o painel inicial da Game Bar. O grupo **Privacidade** permite desativar a personalização com dados de diagnóstico.
 
-Escolha Interface, Jogos, Privacidade ou preferências individuais. Selecionar tudo marca alterações disponíveis. Revise os valores antes de confirmar. A indicação **Ausente** significa que a preferência não está gravada no Registro. O CacheVoid lê novamente o Registro para verificar o resultado. A edição, a versão e as políticas do Windows podem limitar os efeitos. Pode ser necessário sair e entrar na conta.
+Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Os perfis **PC leve**, **Jogos e resposta** e **Menos sugestões** preparam uma seleção para revisão. **Grupo** seleciona uma categoria. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
 
-Para desfazer, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\CacheVoid precisam ser preservados até a restauração.
+Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
+
+Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo CacheVoid se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
+
+Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\CacheVoid precisam ser preservados até a restauração.
+
+#### Proteções do Windows
+
+Em **Otimização do PC → Ajustes → Computador**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. Os perfis e a seleção em lote não incluem essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
+
+- **VBS** mostra o [estado informado pelo Windows](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity). Quando está habilitado, o CacheVoid permite solicitar a desativação por política local. Isso pode afetar o isolamento de credenciais e a integridade da memória. O app respeita políticas existentes e bloqueios do firmware.
+- **Mitigações de CPU** usa a configuração documentada pela Microsoft para [Spectre v2 e Meltdown](https://support.microsoft.com/help/4073119). A desativação reduz a proteção contra exposição de dados e pode afetar outras mitigações. O cartão indica a configuração gravada. O estado efetivo depende do Windows, do processador e do microcódigo.
+
+Reinicie manualmente para aplicar ou restaurar. A opção **Restaurar** remove apenas as configurações criadas pelo CacheVoid que continuam com os valores esperados. Não substitui políticas externas. O aplicativo não executa o script de referência.
 
 ### Internet
+
+As abas Conexão e DNS permanecem acessíveis durante a rolagem. Em DNS, os controles de adaptador, protocolo, filtro e teste ficam acima da lista de provedores.
 
 Em **Otimização do PC → Internet → Conexão**, clique em **Analisar conexão**. A tela mostra o link local e os contadores de erros RX/TX dos adaptadores ativos. Esses números não medem o desempenho da operadora.
 
@@ -78,34 +107,44 @@ Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv
 
 O painel usa as APIs de configuração de DNS do Windows 10 build 19041 ou posterior. O catálogo é embutido. O executável do DNS Jumper não é necessário.
 
-### Energia e manutenção
+### Dynamic Boost Performance
 
-Em Manutenção, analise o espaço dos componentes antes de decidir se deseja limpar versões substituídas. Cada operação exige confirmação e privilégios de administrador. A limpeza usa DISM sem `/ResetBase` e não pode ser desfeita pelo CacheVoid.
+Na primeira abertura, o CacheVoid oferece o plano quando ele ainda não está ativo e não existe restauração pendente. **Manter plano atual** deixa o Windows como está. Para ativar depois, abra **Otimização do PC → Energia**.
 
-- **Energia** oferece ativação e restauração do **Dynamic Boost Performance**. É preciso ter exatamente um plano com esse nome instalado no Windows. A ativação pode aumentar consumo, temperatura e ruído.
-- **Manutenção** exige confirmação separada para limpar o cache DNS e para cada reparo. DISM pode baixar componentes. SFC e DISM exigem administrador, podem demorar e não têm restauração pelo aplicativo. Aguarde até o final.
+- **Instalar e ativar** cria uma cópia do plano local e aplica os ajustes de CPU incluídos no executável. Preserva as configurações de tela, disco e botões de energia. Os estados mínimo e máximo do processador ficam em 100% na tomada e na bateria. A política de boost na tomada e os ajustes de estacionamento de núcleos respeitam os recursos disponíveis.
+- Se já houver um plano com o mesmo nome, **Ativar Dynamic Boost** usa o plano instalado. Em caso de nomes duplicados, o app interrompe a operação para evitar uma escolha ambígua.
+- **Restaurar anterior** volta ao plano salvo antes da ativação e mantém o novo plano instalado. A política do dispositivo pode impedir a criação ou a troca. O ganho de desempenho varia. Consumo, temperatura e ruído podem aumentar e a bateria pode durar menos.
+
+### Manutenção
+
+Antes de limpar versões substituídas, analise o espaço dos componentes. A limpeza usa DISM sem `/ResetBase` e não pode ser desfeita pelo CacheVoid. O app pede confirmação separada para limpar o cache DNS e para cada reparo. DISM pode baixar componentes. SFC e DISM exigem administrador, podem demorar e não têm restauração pelo aplicativo. Aguarde até o final.
 
 Veja a [comparação com o painel de referência](COBERTURA.md) para conhecer os limites de cada área.
 
 ## Menu lateral
 
-Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais opções** para acessar as demais seções.
+Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais opções** para consultar o Histórico.
 
-- **Aplicativos** agrupa os resultados por caminho. Use Proteger ou cadastre exclusões de arquivos e pastas em Ajustes. Há ícones nativos para aplicativos conhecidos e uma alternativa para os demais.
 - **Ajustes** oferece os perfis Rápida, Equilibrada, Profunda e Personalizada. Desenvolvimento pode exigir novos downloads. Salve os ajustes antes de sair.
-- **Analisador** exibe mapa proporcional por pasta, arquivos grandes e antigos, pastas vazias e crescimento entre medições. Comparar conteúdo lê os arquivos acima do limite e agrupa cópias por tamanho e SHA-256. A comparação pode demorar.
-- **Developer** mostra projetos, artefatos de compilação, ambientes Python, SDKs Android, emuladores e dependências npm repetidas. Revise cada pasta de compilação separadamente. Para Docker Desktop, a confirmação própria autoriza o Docker local a remover cache de compilação sem uso há mais de sete dias. As exclusões de caminhos do CacheVoid não controlam o Docker.
-- **Gamer** agrupa caches de drivers e launchers e localiza jogos e capturas. A indicação de resíduos usa idade e caminho. Confirme a instalação por conta própria. Jogos, capturas, ambientes, SDKs, duplicados e arquivos pessoais listados pelo analisador são para consulta.
 - **Histórico** registra até 100 limpezas, com grupos, falhas e espaço livre por unidade.
-- **Guard** verifica condições enquanto o programa estiver aberto. Oferece alertas de espaço e crescimento, análise diária, semanal ou a cada 30 dias, detecção do encerramento de um processo, pausa em tela cheia e modo silencioso. O monitor nunca confirma uma exclusão. Sem gatilhos configurados, o Guard não mantém uma tarefa de monitoramento ativa. A inicialização opcional usa a chave Run do usuário atual. Desative-a antes de mover o executável.
 
-Ao iniciar com `--tray`, o CacheVoid usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. O Guard segue as condições configuradas enquanto o app está oculto. Minimizar durante uma varredura permite que ela termine.
+Ao iniciar com `--tray`, o CacheVoid usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.
 
 Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com o direito para todos os atalhos. **Sair do CacheVoid** encerra o monitor.
 
 ## Dados locais e atualizações
 
-Preferências, histórico e até cinco medições do analisador ficam em `%LOCALAPPDATA%\CacheVoid` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. A verificação opcional de atualizações exige uma compilação com `CACHEVOID_RELEASE_REPO` no formato proprietário/repositório. O cliente consulta a última release do GitHub com tag vX.Y.Z, baixa CacheVoid.exe e compara o SHA-256 com o valor informado pela API. A substituição é manual. O executável da release aponta para este repositório. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
+Preferências e histórico ficam em `%LOCALAPPDATA%\CacheVoid` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
+
+### Escolher como atualizar
+
+Em **Ajustes → Idioma e atualizações**, escolha uma opção e clique em **Salvar ajustes**.
+
+- **Manual**. Deixe os dois controles desligados. Use **Verificar atualização** quando quiser.
+- **Verificar ao abrir**. Se existir uma versão estável mais nova, o app baixa o executável em `%LOCALAPPDATA%\CacheVoid` para instalação manual.
+- **Instalar novas versões automaticamente**. Também ativa a verificação ao iniciar. O CacheVoid confere o formato do executável e o SHA-256 informado pelo GitHub, guarda a versão anterior em um arquivo `.bak` na mesma pasta e troca o executável sem fechar a sessão atual. Saia pela bandeja e reabra o programa para usar a atualização. Em caso de falha da troca, consulte a mensagem em Ajustes para localizar o download manual.
+
+A instalação automática vem desligada, inclusive para quem já verificava atualizações. Ela exige execução sem elevação, requer permissão de escrita na pasta e só funciona em compilações com `CACHEVOID_RELEASE_REPO=Thiago-Roqu3/CacheVoid`. O app valida nome, URL, tamanho, formato PE x64 e hash. O hash vem da mesma publicação. Veja [como verificar o binário e recuperar a versão anterior](SECURITY.md).
 
 ## Compilação no Windows
 
@@ -114,8 +153,9 @@ Instale Rust estável MSVC x64, Visual Studio Build Tools com C++ e o Windows SD
 ```powershell
 cargo fmt --check
 cargo clippy --release --locked --all-targets -- -D warnings
+cargo test --locked
 cargo test --release --locked
 cargo build --release --locked
 ```
 
-Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Consulte o [histórico de versões](CHANGELOG.md) para conhecer os limites da versão atual.
+Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

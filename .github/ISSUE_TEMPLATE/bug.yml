@@ -5,13 +5,20 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Remova dados pessoais. Para falhas de segurança, consulte SECURITY.md.
+      value: |
+        Remova dados pessoais, caminhos, endereços de rede e capturas que identifiquem sua conta.
+        Para falhas de segurança, siga a [política de segurança](https://github.com/Thiago-Roqu3/CacheVoid/security/policy).
   - type: input
     id: version
     attributes:
       label: Versão do CacheVoid e do Windows
     validations:
       required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Tela, opções selecionadas e permissões
+      description: Indique se abriu o programa como administrador e se houve mudança no sistema.
   - type: textarea
     id: steps
     attributes:

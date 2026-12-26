@@ -1,6 +1,7 @@
 /target/
 /dist/
 /CacheVoid.exe
+/src/dynamic-boost-performance.pow
 /.cargo/
 /.vscode/
 /.idea/

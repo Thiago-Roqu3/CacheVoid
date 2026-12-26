@@ -14,3 +14,8 @@ body:
       label: Como seria o resultado ideal?
     validations:
       required: true
+  - type: textarea
+    id: safety
+    attributes:
+      label: Que dados ou configurações precisam ser preservados?
+      description: Descreva o que o usuário deve revisar ou conseguir desfazer.

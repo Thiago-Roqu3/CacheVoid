@@ -35,7 +35,7 @@ thread_local! {
 }
 
 // A native tray host needs neither OpenGL nor egui until a menu action opens the app.
-pub fn wait_for_open(app: &mut crate::App) -> bool {
+pub fn wait_for_open() -> bool {
     unsafe {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
@@ -60,7 +60,6 @@ pub fn wait_for_open(app: &mut crate::App) -> bool {
             return true;
         }
         STARTUP.set(Startup::Waiting);
-        app.guard.configure(&app.prefs);
         let mut msg = MSG::default();
         while STARTUP.get() == Startup::Waiting {
             let result = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
@@ -317,41 +316,6 @@ unsafe extern "system" fn callback(
     }
 }
 
-pub fn refresh_if_visible() {
-    let hwnd = HANDLE.load(Ordering::Acquire);
-    unsafe {
-        if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
-            PostMessageW(hwnd, WM_PAINT, 0, 0);
-        }
-    }
-}
-pub fn alert(message: &str) {
-    let hwnd = HANDLE.load(Ordering::Acquire);
-    if hwnd.is_null() {
-        return;
-    }
-    let mut title = [0; 64];
-    let mut body = [0; 256];
-    for (dst, c) in title.iter_mut().zip("CacheVoid Guard".encode_utf16()) {
-        *dst = c
-    }
-    for (dst, c) in body.iter_mut().take(255).zip(message.encode_utf16()) {
-        *dst = c
-    }
-    let data = NOTIFYICONDATAW {
-        cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
-        hWnd: hwnd,
-        uID: ICON_ID,
-        uFlags: NIF_INFO,
-        szInfoTitle: title,
-        szInfo: body,
-        dwInfoFlags: NIIF_INFO,
-        ..Default::default()
-    };
-    unsafe {
-        Shell_NotifyIconW(NIM_MODIFY, &data);
-    }
-}
 #[test]
 fn tray_request_is_consumed_once() {
     REQUEST.set(Some(Scope::Quick));

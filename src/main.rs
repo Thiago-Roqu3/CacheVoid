@@ -1,10 +1,8 @@
 #![windows_subsystem = "windows"]
-mod analyzer;
-mod app_icons;
 mod cache;
 mod diagnostics;
 mod dns;
-mod guard;
+mod health;
 mod internet;
 mod l10n;
 mod library;
@@ -12,6 +10,8 @@ mod locks;
 mod overview;
 mod performance;
 mod preferences;
+mod shell;
+mod startup;
 mod tools;
 mod tray;
 mod ui;
@@ -51,7 +51,7 @@ struct App {
     protected_error: bool,
     acknowledge: bool,
     quick: bool,
-    guard: guard::Guard,
+    health: health::Panel,
     overview: overview::Overview,
     ide_path: String,
     custom: bool,
@@ -79,7 +79,6 @@ impl App {
         }
         self.started = Some(std::time::Instant::now());
         self.search_keys.clear();
-        self.center.reset_groups();
         self.confirm = false;
         self.acknowledge = false;
         self.center.page = tools::Page::None;
@@ -204,7 +203,6 @@ impl App {
                     self.overview.aggregate(&self.rows);
                     self.overview.record(None);
                     self.apply_profile();
-                    self.guard.observe(&self.overview, &self.prefs);
                     if self.quick {
                         self.quick = false;
                         self.select_profile();
@@ -258,9 +256,7 @@ fn main() -> eframe::Result {
         Err(_) => app.protected_error = true,
     }
     app.init_tools();
-    if !app.protected_error
-        && std::env::args_os().any(|a| a == "--tray")
-        && !tray::wait_for_open(&mut app)
+    if !app.protected_error && std::env::args_os().any(|a| a == "--tray") && !tray::wait_for_open()
     {
         return Ok(());
     }
@@ -289,9 +285,6 @@ fn main() -> eframe::Result {
             ));
             app.records = library::load("reports.json").unwrap_or_default();
             app.overview.load();
-            if !app.guard.running() {
-                app.guard.configure(&app.prefs);
-            }
             app.scope = tray::take_request(true).unwrap_or_default();
             app.start(vec![]);
             if app.protected_error {

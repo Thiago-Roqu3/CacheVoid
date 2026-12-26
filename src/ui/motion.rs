@@ -12,6 +12,17 @@ pub(crate) fn reveal(
     slot: &str,
     route: impl std::hash::Hash + std::fmt::Debug,
 ) -> f32 {
+    let t = transition(ui, slot, route);
+    if t < 1. {
+        ui.multiply_opacity(0.48 + 0.52 * t);
+    }
+    t
+}
+pub(crate) fn transition(
+    ui: &Ui,
+    slot: &str,
+    route: impl std::hash::Hash + std::fmt::Debug,
+) -> f32 {
     let key = egui::Id::unique(("transition", slot));
     let route = egui::Id::unique(route);
     let now = ui.input(|i| i.time);
@@ -28,9 +39,28 @@ pub(crate) fn reveal(
     let t = amount_at(((now - start) / 0.24) as f32);
     if t < 1. {
         ui.ctx().request_repaint();
-        ui.multiply_opacity(0.42 + 0.58 * t);
     }
     t
+}
+pub(crate) fn stagger(ui: &mut Ui, t: f32, index: usize) {
+    if t >= 1. || !enabled(ui) {
+        return;
+    }
+    let delay = index.min(6) as f32 * 0.09;
+    let phase = ((t - delay) / (1. - delay)).clamp(0., 1.);
+    ui.multiply_opacity(0.32 + 0.68 * phase);
+}
+
+// Animate relative to the parent so scrolling never makes the marker lag.
+pub(crate) fn tab_indicator(ui: &Ui, origin: egui::Pos2, target: Rect) {
+    let id = ui.scope_id().with("active-tab");
+    let pos = target.center_bottom() - origin;
+    let cx = value(ui, id.with("x"), pos.x);
+    let width = value(ui, id.with("width"), target.width());
+    let underline = Rect::from_center_size(origin + vec2(cx, pos.y), vec2(width, 3.));
+    ui.painter()
+        .rect_filled(underline.expand(3.), 5., CYAN.gamma_multiply(0.07));
+    ui.painter().rect_filled(underline, 2., CYAN);
 }
 pub(crate) fn ease(ui: &Ui, id: egui::Id, on: bool) -> f32 {
     if enabled(ui) {
@@ -191,6 +221,39 @@ fn transition_settles() {
 }
 
 #[test]
+fn tab_motion_interpolates_and_reduced_motion_snaps() {
+    let ctx = egui::Context::default();
+    let sample = |time: f64, target: f32, reduced: bool| {
+        let mut output = 0.;
+        let _ = crate::ui::test_frame(
+            &ctx,
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    if reduced {
+                        ui.style_mut().animation_time = 0.;
+                    }
+                    output = value(ui, egui::Id::unique("tab-motion"), target);
+                    if reduced {
+                        assert_eq!(transition(ui, "reduced", 1), 1.);
+                    }
+                });
+            },
+        );
+        output
+    };
+    assert_eq!(sample(0., 10., false), 10.);
+    sample(0.01, 100., false);
+    let middle = sample(0.12, 100., false);
+    assert!(middle > 10. && middle < 100.);
+    assert_eq!(sample(0.4, 100., false), 100.);
+    assert_eq!(sample(0.41, 5., true), 5.);
+}
+
+#[test]
 fn route_changes_restart_only_their_own_transition() {
     let ctx = egui::Context::default();
     for (time, page, reduced, expected) in [
@@ -203,7 +266,7 @@ fn route_changes_restart_only_their_own_transition() {
             time: Some(time),
             ..Default::default()
         };
-        let _ = ctx.run_ui(input, |ctx| {
+        let _ = crate::ui::test_frame(&ctx, input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 if reduced {
                     ui.style_mut().animation_time = 0.;

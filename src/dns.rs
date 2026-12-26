@@ -436,8 +436,10 @@ impl Panel {
             self.refresh();
         }
         self.poll(ui);
-        let busy = self.run.is_some() || self.adapters.is_empty();
-        frame(CARD, 14).corner_radius(18.).show(ui, |ui| {
+        let mut reset_scroll = false;
+        ui.spacing_mut().button_padding = egui::vec2(12., 6.);
+        ui.spacing_mut().item_spacing.y = 5.;
+        frame(CARD, 10).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(
@@ -445,6 +447,8 @@ impl Panel {
                 );
                 let old = self.adapter;
                 egui::ComboBox::from_id_salt("dns-adapter")
+                    .width((ui.available_width() - 300.).clamp(120., 265.))
+                    .truncate()
                     .selected_text(
                         self.adapters
                             .get(self.adapter)
@@ -459,6 +463,7 @@ impl Panel {
                 crate::ui::motion::choice(ui, &mut self.v6, false, "IPv4");
                 crate::ui::motion::choice(ui, &mut self.v6, true, "IPv6");
                 if old != self.adapter || was != self.v6 {
+                    reset_scroll = true;
                     self.run = None;
                     self.results.clear();
                     self.read();
@@ -467,6 +472,7 @@ impl Panel {
                     .small_button(localized!("Atualizar", "Refresh", "Actualizar"))
                     .clicked()
                 {
+                    reset_scroll = true;
                     self.refresh()
                 }
             });
@@ -477,7 +483,15 @@ impl Panel {
                         "Configured DNS",
                         "DNS configurado"
                     ));
-                    ui.colored_label(CYAN, label(current));
+                    let text = label(current);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2((ui.available_width() - 240.).max(150.), 22.),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.add(egui::Label::new(RichText::new(&text).color(CYAN)).truncate())
+                                .on_hover_text(text);
+                        },
+                    );
                     if let Some(b) = &self.backup {
                         if current == &b.new || current == &b.old {
                             if ui
@@ -507,42 +521,8 @@ impl Panel {
         if !self.message.is_empty() {
             ui.label(&self.message);
         }
-        if let Some((dest, restore)) = self.confirm.clone() {
-            if let (Some(a), Some(current)) = (self.adapters.get(self.adapter), &self.current) {
-                ui.add_space(8.);
-                ui.heading(localized!(
-                    "Revisar alteração de DNS",
-                    "Review DNS change",
-                    "Revisar cambio de DNS"
-                ));
-                ui.label(format!(
-                    "{}   •   {} → {}",
-                    a.label,
-                    label(current),
-                    label(&dest)
-                ));
-                ui.label(localized!("O provedor receberá suas consultas. Isso pode interromper o acesso à rede e exigir administrador. Confira se confia nos endereços.","The provider will receive your queries. This may disrupt network access and require admin. Verify these addresses.","El proveedor recibirá tus consultas. Puede interrumpir la conexión y requerir administrador. Verifica las direcciones."));
-                let apply = ui
-                    .add(button(
-                        &localized!("Confirmar alteração", "Confirm change", "Confirmar cambio"),
-                        true,
-                    ))
-                    .clicked();
-                if ui.button(crate::l10n::t("Cancelar")).clicked() {
-                    self.confirm = None;
-                }
-                if apply {
-                    let result = a.change(self.v6, current, &dest, restore);
-                    self.read();
-                    self.message = match result {
-                        Ok(()) => localized!("DNS verificado", "DNS verified", "DNS verificado"),
-                        Err(e) => e.to_string(),
-                    };
-                }
-            }
-            return;
-        }
-        ui.add_space(8.);
+        let busy = self.run.is_some() || self.adapters.is_empty();
+        let previous = self.group;
         ui.horizontal_wrapped(|ui| {
             for (i, name) in [
                 localized!("Padrão", "Default", "Estándar"),
@@ -554,16 +534,20 @@ impl Panel {
             {
                 crate::ui::motion::choice(ui, &mut self.group, i, name);
             }
-            ui.add(
-                egui::TextEdit::singleline(&mut self.filter)
-                    .desired_width(185.)
-                    .hint_text(localized!(
-                        "Provedor ou IP",
-                        "Provider or IP",
-                        "Proveedor o IP"
-                    )),
-            );
+            reset_scroll |= ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.filter)
+                        .desired_width(235.)
+                        .margin(egui::Margin::symmetric(12, 6))
+                        .hint_text(localized!(
+                            "Provedor ou IP",
+                            "Provider or IP",
+                            "Proveedor o IP"
+                        )),
+                )
+                .changed();
         });
+        reset_scroll |= previous != self.group;
         let query = self.filter.trim().to_lowercase();
         let mut ids: Vec<_> = self
             .providers
@@ -574,7 +558,7 @@ impl Panel {
                     && p.ips[0].is_ipv6() == self.v6
                     && (query.is_empty()
                         || p.name.to_lowercase().contains(&query)
-                        || addresses(&p.ips).contains(&query))
+                        || addresses(&p.ips).to_ascii_lowercase().contains(&query))
             })
             .map(|(i, _)| i)
             .collect();
@@ -611,14 +595,72 @@ impl Panel {
                 }
             }
             ui.weak(localized!(
-                "5.000 consultas por IP • 1/s no total • example.com • UDP 53",
-                "5,000 queries per IP • 1/s overall • example.com • UDP 53",
-                "5.000 consultas por IP • 1/s en total • example.com • UDP 53"
+                "5.000 consultas por IP  ·  1/s no total",
+                "5,000 queries per IP  ·  1/s overall",
+                "5.000 consultas por IP  ·  1/s en total"
+            ))
+            .on_hover_text(localized!(
+                "example.com  ·  UDP 53  ·  Catálogo de 2023",
+                "example.com  ·  UDP 53  ·  2023 catalog",
+                "example.com  ·  UDP 53  ·  Catálogo de 2023"
             ));
         });
-        ui.weak(localized!("Catálogo de 2023 • Confira o provedor antes de aplicar. Ordem por respostas e mediana do primário.","2023 catalog • Verify provider before applying. Ranked by primary replies and median.","Catálogo de 2023 • Verifica el proveedor. Orden por respuestas y mediana del primario."));
-        ui.add_space(5.);
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt("dns-providers")
+            .auto_shrink([false, false]);
+        if reset_scroll {
+            area = area.vertical_scroll_offset(0.);
+        }
+        area.show(ui, |ui| self.provider_list(ui, ids, busy));
+        self.review(ui);
+    }
+
+    fn review(&mut self, ui: &mut Ui) {
+        let Some((dest, restore)) = self.confirm.as_ref() else {
+            return;
+        };
+        let (Some(a), Some(current)) = (self.adapters.get(self.adapter), &self.current) else {
+            self.confirm = None;
+            return;
+        };
+        let mut accepted = false;
+        let mut cancel = false;
+        let modal = egui::Modal::new(egui::Id::unique("review-dns")).show(ui.ctx(), |ui| {
+            ui.set_width(465.);
+            ui.label(RichText::new(localized!("Revisar alteração de DNS","Review DNS change","Revisar cambio de DNS")).font(bold(19.)));
+            ui.weak(&a.label);
+            ui.label(label(current));
+            ui.colored_label(CYAN,format!("→ {}",label(dest)));
+            ui.label(localized!(
+                "O provedor receberá suas consultas. A troca pode interromper o acesso à rede e exigir administrador.",
+                "The provider will receive your queries. This change may disrupt network access and require admin.",
+                "El proveedor recibirá tus consultas. El cambio puede interrumpir la conexión y requerir administrador."
+            ));
+            ui.horizontal(|ui| {
+                cancel=ui.button(crate::l10n::t("Cancelar")).clicked();
+                accepted=ui.add(button(&localized!("Confirmar alteração","Confirm change","Confirmar cambio"),true)).clicked();
+            });
+        });
+        if cancel || modal.should_close() {
+            self.confirm = None;
+        } else if accepted {
+            let result = a.change(self.v6, current, dest, *restore);
+            self.read();
+            self.message = match result {
+                Ok(()) => localized!("DNS verificado", "DNS verified", "DNS verificado"),
+                Err(e) => e.to_string(),
+            };
+        }
+    }
+
+    fn provider_list(&mut self, ui: &mut Ui, ids: Vec<usize>, busy: bool) {
         let mut test = None;
+        ui.add_space(4.);
+        ui.weak(localized!(
+            "Catálogo de 2023  ·  Ordem por respostas e mediana do primário.",
+            "2023 catalog  ·  Ranked by primary replies and median.",
+            "Catálogo de 2023  ·  Orden por respuestas y mediana del primario."
+        ));
         if ids.is_empty() {
             ui.label(localized!(
                 "Nenhum provedor encontrado.",
@@ -707,6 +749,21 @@ impl Panel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dns_filters_stay_visible() {
+        let mut panel = Panel {
+            providers: catalog(),
+            ..Default::default()
+        };
+        let last = panel
+            .providers
+            .iter()
+            .rev()
+            .find(|p| p.group == 0 && p.ips[0].is_ipv4())
+            .unwrap()
+            .name;
+        crate::ui::assert_sticky(|ui| panel.show(ui), "IPv4", last);
+    }
     #[test]
     fn six_groups_and_all_addresses() {
         let c = catalog();

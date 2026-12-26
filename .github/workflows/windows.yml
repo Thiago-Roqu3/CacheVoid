@@ -13,6 +13,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  audit:
+    name: RustSec • Cargo.lock
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+      - run: cargo audit --deny warnings
+  debug:
+    name: Testes • Windows x64 • depuração
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_TEST_DEBUG: 0
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal
+      - run: cargo +stable test --locked
   windows:
     name: Rust • Windows x64
     runs-on: windows-latest
@@ -37,13 +60,31 @@ jobs:
         run: cargo test --release --locked
       - name: Compilação
         run: cargo build --release --locked
+      - name: Conferir executável e consultar Defender quando disponível
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path target/release/cachevoid.exe).Path
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($bytes, 60)
+          $flags = [BitConverter]::ToUInt16($bytes, $pe + 94)
+          if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664 -or ($flags -band 0x140) -ne 0x140) {
+            throw 'Esperado executável x64 com ASLR e DEP'
+          }
+          $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          if ((Test-Path $scanner) -and (Get-Service WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
+            & $scanner -Scan -ScanType 3 -File $exe -DisableRemediation
+            if ($LASTEXITCODE -ne 0) { throw "Defender retornou $LASTEXITCODE" }
+          } else {
+            Write-Warning 'Defender indisponível neste executor. Verificação antivírus não realizada.'
+          }
       - name: Pacote portátil
         shell: pwsh
         run: |
           Copy-Item target/release/cachevoid.exe CacheVoid.exe
-          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ((Get-Item CacheVoid.exe).VersionInfo.ProductVersion -ne $version) { throw 'Versão do executável incorreta' }
           $zip = "CacheVoid-$version-Windows-x64.zip"
-          Compress-Archive -Path CacheVoid.exe,README.md,CHANGELOG.md,COBERTURA.md,SECURITY.md -DestinationPath $zip
+          Compress-Archive -Path CacheVoid.exe,README.md,CHANGELOG.md,COBERTURA.md,SECURITY.md,CONTRIBUTING.md,docs,images -DestinationPath $zip
           Get-FileHash CacheVoid.exe,$zip | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

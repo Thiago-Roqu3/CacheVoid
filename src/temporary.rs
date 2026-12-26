@@ -52,10 +52,10 @@ pub(super) fn classify(path: &Path, name: &str) -> Option<Kind> {
 
 // Keep the same exclusive handle from the final metadata check through deletion.
 pub(super) fn remove_file(path: &Path, expected: &fs::Metadata) -> Result<()> {
-    use std::os::windows::{fs::MetadataExt, io::AsRawHandle};
+    use std::os::windows::fs::MetadataExt;
     use windows_sys::Win32::Storage::FileSystem::{
-        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
-        FILE_READ_ATTRIBUTES, FILE_READ_DATA, FileDispositionInfo, SetFileInformationByHandle,
+        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+        FILE_READ_DATA,
     };
     let handle = fs::OpenOptions::new()
         .access_mode(DELETE | FILE_READ_ATTRIBUTES | FILE_READ_DATA)
@@ -71,6 +71,38 @@ pub(super) fn remove_file(path: &Path, expected: &fs::Metadata) -> Result<()> {
     {
         return Err(std::io::Error::other("O arquivo mudou desde a análise."));
     }
+    dispose(handle)
+}
+
+// Keep each parent open without delete sharing until its approved children
+// have been processed. A directory must still be empty at disposition time.
+pub(super) fn open_directory(path: &Path, expected: &fs::Metadata) -> Result<fs::File> {
+    use std::os::windows::fs::MetadataExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS,
+        FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    };
+    let handle = fs::OpenOptions::new()
+        .access_mode(DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)?;
+    let actual = handle.metadata()?;
+    if actual.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || !actual.is_dir()
+        || actual.created()? != expected.created()?
+        || actual.modified()? != expected.modified()?
+    {
+        return Err(std::io::Error::other("A pasta mudou desde a análise."));
+    }
+    Ok(handle)
+}
+
+pub(super) fn dispose(handle: fs::File) -> Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_DISPOSITION_INFO, FileDispositionInfo, SetFileInformationByHandle,
+    };
     let disposition = FILE_DISPOSITION_INFO { DeleteFile: 1 };
     // Both handle and disposition live until the synchronous system call returns.
     let ok = unsafe {

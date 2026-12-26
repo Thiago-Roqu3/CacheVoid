@@ -4,7 +4,7 @@ Para propor uma mudança, descreva o caso de uso em uma issue. Para falhas de se
 
 ## Ambiente
 
-Use Windows x64 com Rust estável MSVC, ferramentas de compilação do Visual Studio para C++ e Windows SDK. Compile a partir da raiz do repositório.
+Use Windows x64 com Rust estável MSVC, ferramentas de compilação do Visual Studio para C++ e Windows SDK. Compile a partir da raiz do repositório. Para armazenar artefatos em outra unidade, defina `CARGO_TARGET_DIR` antes de compilar. Mantenha `Cargo.lock` versionado. Uma compilação local sem `CACHEVOID_RELEASE_REPO` não consulta atualizações.
 
 ```powershell
 cargo fmt --check
@@ -14,7 +14,28 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-Os três testes opcionais de leitura dos discos podem demorar. Para incluí-los, use `cargo test --release --locked -- --include-ignored`. Execute a auditoria com `cargo audit` se tiver o cargo-audit instalado.
+O GitHub Actions executa as duas modalidades de teste. Em depuração, o egui verifica também o tratamento das texturas nos testes sem janela. Para auditar as dependências, instale a mesma versão do cargo-audit usada na integração contínua.
+
+```powershell
+cargo install cargo-audit --version 0.23.0 --locked
+cargo audit --deny warnings
+```
+
+## Testes opcionais no Windows
+
+- `cargo test --release --locked -- --include-ignored` acrescenta leituras dos discos, caches, perfil, armazenamento, inicialização e rede local. A varredura pode demorar. Não compartilhe saídas que contenham dados pessoais.
+- O teste de energia só cria e remove uma cópia temporária e inativa se a variável `CACHEVOID_TEST_POWER_PLAN` estiver definida. Execute o bloco em uma sessão de teste separada. Confira a lista de planos ao final se houver interrupção.
+
+```powershell
+$env:CACHEVOID_TEST_POWER_PLAN = '1'
+try {
+    cargo test --release --locked temporary_profile_roundtrip -- --ignored --test-threads=1
+} finally {
+    Remove-Item Env:CACHEVOID_TEST_POWER_PLAN
+}
+```
+
+Os testes de DNS usam servidores locais. Os testes de limpeza usam pastas descartáveis. Para validar alterações administrativas reais, use uma máquina virtual descartável com snapshot. Não execute reparos nem desative proteções no computador de uso diário para testar um pull request.
 
 ## Antes de abrir um pull request
 

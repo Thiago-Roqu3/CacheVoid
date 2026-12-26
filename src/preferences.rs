@@ -15,284 +15,86 @@ fn check(code: u32) -> io::Result<()> {
         Err(io::Error::from_raw_os_error(code as i32))
     }
 }
+mod catalog;
+mod system;
+use catalog::{Group, SETTINGS};
+
+#[derive(Clone, Copy)]
+enum Target {
+    Number(u32),
+    Text(&'static str),
+    Shortcut,
+    Windowed,
+}
+
 struct Setting<'a> {
+    group: Group,
     path: &'static str,
     name: &'a str,
-    target: &'a str,
+    target: Target,
     labels: [&'static str; 3],
 }
-const SETTINGS: &[Setting] = &[
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        name: "EnableTransparency",
-        target: "0",
-        labels: [
-            "Desligar transparência",
-            "Disable transparency",
-            "Desactivar transparencia",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Desktop\WindowMetrics",
-        name: "MinAnimate",
-        target: "s0",
-        labels: [
-            "Reduzir animação das janelas",
-            "Reduce window animation",
-            "Reducir animación de ventanas",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
-        name: "TaskbarAnimations",
-        target: "0",
-        labels: [
-            "Desligar animações da barra",
-            "Disable taskbar animations",
-            "Desactivar animaciones de la barra",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Desktop",
-        name: "MenuShowDelay",
-        target: "s0",
-        labels: [
-            "Abrir submenus sem atraso (0 ms)",
-            "Open submenus without delay (0 ms)",
-            "Abrir submenús sin demora (0 ms)",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Desktop",
-        name: "DragFullWindows",
-        target: "s0",
-        labels: [
-            "Mostrar só o contorno ao arrastar janelas",
-            "Show only outlines while dragging windows",
-            "Mostrar solo el contorno al arrastrar ventanas",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects",
-        name: "VisualFXSetting",
-        target: "2",
-        labels: [
-            "Preferir desempenho nos efeitos visuais",
-            "Favor performance in visual effects",
-            "Preferir rendimiento visual",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings",
-        name: "TaskbarEndTask",
-        target: "1",
-        labels: [
-            "Exibir Encerrar tarefa no Windows 11",
-            "Show End task on Windows 11",
-            "Mostrar Finalizar tarea en Windows 11",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\GameDVR",
-        name: "AppCaptureEnabled",
-        target: "0",
-        labels: [
-            "Desativar captura de jogos",
-            "Disable game recording",
-            "Desactivar grabación de juegos",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\GameBar",
-        name: "UseNexusForGameBarEnabled",
-        target: "0",
-        labels: [
-            "Desligar atalho do controle para Game Bar",
-            "Disable controller Game Bar shortcut",
-            "Desactivar acceso del mando a Game Bar",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\GameBar",
-        name: "AutoGameModeEnabled",
-        target: "1",
-        labels: [
-            "Ativar Modo de Jogo",
-            "Enable Game Mode",
-            "Activar Modo Juego",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\GameBar",
-        name: "ShowStartupPanel",
-        target: "0",
-        labels: [
-            "Ocultar painel inicial da Game Bar",
-            "Hide Game Bar startup panel",
-            "Ocultar panel inicial de Game Bar",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Mouse",
-        name: "MouseSpeed",
-        target: "s0",
-        labels: [
-            "Desligar aceleração do mouse",
-            "Disable mouse acceleration",
-            "Desactivar aceleración del ratón",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Keyboard",
-        name: "KeyboardDelay",
-        target: "s0",
-        labels: [
-            "Usar menor atraso de repetição",
-            "Shortest key repeat delay",
-            "Menor retraso de repetición",
-        ],
-    },
-    Setting {
-        path: r"Control Panel\Keyboard",
-        name: "KeyboardSpeed",
-        target: "s31",
-        labels: [
-            "Usar repetição rápida de teclas",
-            "Fast key repeat",
-            "Repetición rápida de teclas",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Privacy",
-        name: "TailoredExperiencesWithDiagnosticDataEnabled",
-        target: "0",
-        labels: [
-            "Desativar personalização com dados de diagnóstico",
-            "Disable personalization using diagnostic data",
-            "Desactivar personalización con datos de diagnóstico",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
-        name: "Enabled",
-        target: "0",
-        labels: [
-            "Desligar ID de publicidade",
-            "Disable advertising ID",
-            "Desactivar ID de publicidad",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-        name: "SystemPaneSuggestionsEnabled",
-        target: "0",
-        labels: [
-            "Ocultar sugestões do sistema",
-            "Hide system suggestions",
-            "Ocultar sugerencias",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-        name: "SilentInstalledAppsEnabled",
-        target: "0",
-        labels: [
-            "Bloquear instalação de apps sugeridos",
-            "Disable suggested app installs",
-            "Evitar instalar apps sugeridas",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-        name: "RotatingLockScreenEnabled",
-        target: "0",
-        labels: [
-            "Desligar rotação da tela de bloqueio",
-            "Disable lock screen rotation",
-            "Desactivar rotación del bloqueo",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
-        name: "RotatingLockScreenOverlayEnabled",
-        target: "0",
-        labels: [
-            "Ocultar dicas da tela de bloqueio",
-            "Hide lock screen tips",
-            "Ocultar consejos de bloqueo",
-        ],
-    },
-    Setting {
-        path: r"Software\Policies\Microsoft\Windows\Explorer",
-        name: "HideRecommendedSection",
-        target: "1",
-        labels: [
-            "Ocultar recomendações no Iniciar",
-            "Hide Start recommendations",
-            "Ocultar recomendaciones de Inicio",
-        ],
-    },
-    Setting {
-        path: r"Software\Policies\Microsoft\Windows\Explorer",
-        name: "DisableSearchBoxSuggestions",
-        target: "1",
-        labels: [
-            "Limitar sugestões online na busca",
-            "Limit online search suggestions",
-            "Limitar sugerencias en línea",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Office\16.0\Common\Telemetry",
-        name: "EnableLogging",
-        target: "0",
-        labels: [
-            "Desligar registro de telemetria do Office 16",
-            "Disable Office 16 telemetry logging",
-            "Desactivar registro de telemetría de Office 16",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Office\16.0\Common\Feedback",
-        name: "Enabled",
-        target: "0",
-        labels: [
-            "Desligar feedback do Office 16",
-            "Disable Office 16 feedback",
-            "Desactivar comentarios de Office 16",
-        ],
-    },
-    Setting {
-        path: r"Environment",
-        name: "POWERSHELL_TELEMETRY_OPTOUT",
-        target: "s1",
-        labels: [
-            "Recusar telemetria do PowerShell 7",
-            "Opt out of PowerShell 7 telemetry",
-            "Rechazar telemetría de PowerShell 7",
-        ],
-    },
-    Setting {
-        path: r"Software\Policies\Microsoft\Windows\WindowsCopilot",
-        name: "TurnOffWindowsCopilot",
-        target: "1",
-        labels: [
-            "Desativar integração antiga do Copilot",
-            "Disable legacy Copilot integration",
-            "Desactivar integración antigua de Copilot",
-        ],
-    },
-    Setting {
-        path: r"Software\Microsoft\Windows\CurrentVersion\Policies\Paint",
-        name: "DisableCocreator",
-        target: "1",
-        labels: [
-            "Desligar Cocreator no Paint",
-            "Disable Paint Cocreator",
-            "Desactivar Cocreator en Paint",
-        ],
-    },
-];
+
+const MAX_UNITS: usize = 2048;
+fn incompatible() -> io::Error {
+    io::Error::other(localized!(
+        "Formato incompatível",
+        "Unsupported format",
+        "Formato incompatible"
+    ))
+}
+
+fn windowed(value: &str) -> io::Result<String> {
+    // DirectX stores several independent preferences in one REG_SZ.
+    let mut result = String::new();
+    let mut seen = false;
+    for part in value.split_inclusive(';') {
+        let entry = part.trim_end_matches(';');
+        if let Some((key, v)) = entry.split_once('=')
+            && key.trim().eq_ignore_ascii_case("SwapEffectUpgradeEnable")
+        {
+            if seen || !matches!(v.trim(), "0" | "1") {
+                return Err(incompatible());
+            }
+            seen = true;
+            result.push_str(&part.replacen(v.trim(), "1", 1));
+        } else {
+            result.push_str(part);
+        }
+    }
+    if !seen {
+        if !result.is_empty() && !result.ends_with(';') {
+            result.push(';');
+        }
+        result.push_str("SwapEffectUpgradeEnable=1;");
+    }
+    if result.encode_utf16().count() >= MAX_UNITS {
+        return Err(incompatible());
+    }
+    Ok(result)
+}
+
+fn windows_11() -> bool {
+    let mut build = [0u16; 16];
+    let mut len = std::mem::size_of_val(&build) as u32;
+    let code = unsafe {
+        RegGetValueW(
+            HKEY_LOCAL_MACHINE,
+            windows_sys::w!(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion"),
+            windows_sys::w!("CurrentBuildNumber"),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            build.as_mut_ptr().cast(),
+            &mut len,
+        )
+    };
+    code == 0
+        && String::from_utf16_lossy(&build)
+            .trim_matches('\0')
+            .parse::<u32>()
+            .is_ok_and(|n| n >= 22000)
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 enum Value {
     Number(u32),
@@ -311,16 +113,32 @@ impl Setting<'_> {
     fn label(&self) -> &str {
         self.labels[usize::from(crate::l10n::language().min(2))]
     }
-    fn target(&self) -> Value {
-        if let Some(s) = self.target.strip_prefix('s') {
-            Value::Text(s.into())
-        } else {
-            Value::Number(self.target.parse().unwrap())
+    fn target(&self, current: &State) -> io::Result<Value> {
+        match (self.target, current) {
+            (Target::Number(n), _) => Ok(Value::Number(n)),
+            (Target::Text(s), _) => Ok(Value::Text(s.into())),
+            (Target::Shortcut, Some(Value::Text(flags))) => {
+                let flags = flags.parse::<u32>().map_err(|_| incompatible())?;
+                // The hotkey bit is shared by StickyKeys, ToggleKeys and FilterKeys.
+                Ok(Value::Text((flags & !4).to_string()))
+            }
+            (Target::Windowed, None) => windowed("").map(Value::Text),
+            (Target::Windowed, Some(Value::Text(s))) => windowed(s).map(Value::Text),
+            _ => Err(incompatible()),
         }
     }
+    fn matches(&self, q: &str) -> bool {
+        q.is_empty()
+            || self.label().to_lowercase().contains(q)
+            || self.name.to_lowercase().contains(q)
+            || self.group.label().to_lowercase().contains(q)
+    }
+    fn manual(&self) -> bool {
+        matches!(self.target, Target::Shortcut | Target::Windowed) || self.name == "FolderType"
+    }
     fn read(&self) -> io::Result<State> {
-        let mut buf = [0u16; 256];
-        let mut len = 512;
+        let mut buf = [0u16; MAX_UNITS];
+        let mut len = std::mem::size_of_val(&buf) as u32;
         let mut kind = 0;
         let code = unsafe {
             RegGetValueW(
@@ -341,7 +159,7 @@ impl Setting<'_> {
             REG_DWORD if len == 4 => Ok(Some(Value::Number(
                 u32::from(buf[0]) | (u32::from(buf[1]) << 16),
             ))),
-            REG_SZ if len >= 2 && len % 2 == 0 => Ok(Some(Value::Text(
+            REG_SZ if len >= 2 && len.is_multiple_of(2) => Ok(Some(Value::Text(
                 String::from_utf16(&buf[..len as usize / 2 - 1]).map_err(io::Error::other)?,
             ))),
             _ => Err(io::Error::other("Formato incompatível")),
@@ -404,8 +222,8 @@ impl Backup {
             && matches!(&self.applied, Value::Text(t) if t == "200");
         if self.path != s.path
             || !self.name.eq_ignore_ascii_case(s.name)
-            || (!legacy_delay && self.applied != s.target())
-            || matches!(&self.old, Some(Value::Text(t)) if t.contains('\0') || t.encode_utf16().count() >= 256)
+            || (!legacy_delay && self.applied != s.target(&self.old)?)
+            || matches!(&self.old, Some(Value::Text(t)) if t.contains('\0') || t.encode_utf16().count() >= MAX_UNITS)
         {
             return Err(io::Error::other("Backup incompatível"));
         }
@@ -419,27 +237,34 @@ impl Backup {
 struct Row {
     current: State,
     restore: Option<State>,
+    dest: State,
 }
 fn read_row(s: &Setting) -> io::Result<Row> {
     let current = s.read()?;
-    let file = library::data(&s.file())?;
-    let restore = match std::fs::File::open(file) {
-        Ok(file) => {
-            use std::io::Read;
-            const LIMIT: u64 = 8192;
-            let mut bytes = Vec::new();
-            file.take(LIMIT + 1).read_to_end(&mut bytes)?;
-            if bytes.len() as u64 > LIMIT {
-                return Err(io::Error::other("Backup excede o tamanho permitido"));
-            }
-            let b: Backup = serde_json::from_slice(&bytes).map_err(io::Error::other)?;
+    let restore = match library::load_optional::<Backup>(&s.file(), 32768)? {
+        Some(b) => {
             b.validate(s, &current)?;
             Some(b.old)
         }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+        None => None,
     };
-    Ok(Row { current, restore })
+    let dest = if let Some(previous) = &restore {
+        previous.clone()
+    } else {
+        if matches!(s.target, Target::Windowed) && !windows_11() {
+            return Err(io::Error::other(localized!(
+                "Requer Windows 11",
+                "Requires Windows 11",
+                "Requiere Windows 11"
+            )));
+        }
+        Some(s.target(&current)?)
+    };
+    Ok(Row {
+        current,
+        restore,
+        dest,
+    })
 }
 fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
     let _lock = std::fs::OpenOptions::new()
@@ -457,7 +282,7 @@ fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
         }
         std::fs::remove_file(library::data(&s.file())?)?;
     } else {
-        let target = s.target();
+        let target = s.target(&preview.current)?;
         if Some(&target) == preview.current.as_ref() {
             return Ok(());
         }
@@ -475,8 +300,67 @@ fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
     }
     Ok(())
 }
+
+fn starts_group(i: usize) -> bool {
+    i == 0 || SETTINGS[i].group != SETTINGS[i - 1].group
+}
+
+#[derive(Clone, Copy)]
+enum Preset {
+    Light,
+    Gaming,
+    Privacy,
+}
+impl Preset {
+    fn label(self) -> String {
+        match self {
+            Self::Light => localized!("PC leve", "Lightweight PC", "PC ligero"),
+            Self::Gaming => {
+                localized!("Jogos e resposta", "Gaming and input", "Juegos y respuesta")
+            }
+            Self::Privacy => {
+                localized!("Menos sugestões", "Fewer suggestions", "Menos sugerencias")
+            }
+        }
+    }
+    fn includes(self, setting: &Setting) -> bool {
+        match self {
+            Self::Light => {
+                setting.group == Group::Interface && setting.name != "TaskbarEndTask"
+                    || matches!(
+                        setting.name,
+                        "SilentInstalledAppsEnabled" | "AppCaptureEnabled" | "ShowStartupPanel"
+                    )
+            }
+            Self::Gaming => {
+                setting.group == Group::Games
+                    || matches!(
+                        setting.name,
+                        "MouseSpeed"
+                            | "MouseThreshold1"
+                            | "MouseThreshold2"
+                            | "KeyboardDelay"
+                            | "KeyboardSpeed"
+                            | "MenuShowDelay"
+                    )
+            }
+            Self::Privacy => {
+                setting.group == Group::Privacy
+                    || matches!(
+                        setting.name,
+                        "HideRecommendedSection"
+                            | "DisableSearchBoxSuggestions"
+                            | "POWERSHELL_TELEMETRY_OPTOUT"
+                    )
+            }
+        }
+    }
+}
 #[derive(Default)]
 pub struct Preferences {
+    computer: bool,
+    policies: system::Panel,
+    query: String,
     rows: Vec<io::Result<Row>>,
     selected: Vec<bool>,
     review: bool,
@@ -495,12 +379,53 @@ impl Preferences {
         self.review = false;
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let previous = self.computer;
+        let old_query = self.query.clone();
+        if !self.review {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().button_padding = egui::vec2(13., 6.);
+                crate::ui::motion::choice(
+                    ui,
+                    &mut self.computer,
+                    false,
+                    localized!("Minha conta", "My account", "Mi cuenta"),
+                );
+                crate::ui::motion::choice(
+                    ui,
+                    &mut self.computer,
+                    true,
+                    localized!("Computador", "Computer", "Equipo"),
+                );
+                if !self.computer {
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.query)
+                            .desired_width(220.)
+                            .margin(egui::Margin::symmetric(12, 6))
+                            .hint_text(localized!(
+                                "Buscar ajuste",
+                                "Find setting",
+                                "Buscar ajuste"
+                            )),
+                    );
+                    if !self.query.is_empty() && ui.small_button("×").clicked() {
+                        self.query.clear();
+                    }
+                }
+            });
+        }
+        crate::ui::motion::reveal(ui, "settings-scope", self.computer);
+        if self.computer {
+            return self.policies.show(ui, previous != self.computer);
+        }
         if self.rows.is_empty() {
             self.load()
         }
-        ui.label(egui::RichText::new(localized!("Só para sua conta. Alguns ajustes dependem da edição do Windows e podem exigir novo login.","For your account only. Some settings depend on your Windows edition and may require signing in again.","Solo para tu cuenta. Algunos ajustes dependen de la edición de Windows y pueden requerir iniciar sesión de nuevo.")).color(crate::DIM));
-        if !self.review {
-            ui.horizontal_wrapped(|ui| {
+
+        let was_review = self.review;
+        let mut execute = false;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().button_padding = egui::vec2(12., 7.);
+            if !self.review {
                 if ui
                     .button(localized!("Atualizar", "Refresh", "Actualizar"))
                     .clicked()
@@ -508,23 +433,33 @@ impl Preferences {
                     self.load();
                     self.report.clear();
                 }
-                for (label, range) in [
-                    (localized!("Interface", "Interface", "Interfaz"), 0..5),
-                    (localized!("Jogos", "Games", "Juegos"), 7..11),
-                    (localized!("Privacidade", "Privacy", "Privacidad"), 14..20),
-                    (
-                        localized!("Selecionar tudo", "Select all", "Seleccionar todo"),
-                        0..SETTINGS.len(),
-                    ),
-                ] {
-                    if ui.button(label).clicked() {
-                        for (i, row) in self.rows.iter().enumerate() {
-                            self.selected[i] = range.contains(&i)
-                                && row.as_ref().is_ok_and(|r| {
-                                    r.restore.is_none() && r.current != Some(SETTINGS[i].target())
-                                })
+                ui.menu_button(localized!("Perfis…", "Presets…", "Perfiles…"), |ui| {
+                    for preset in [Preset::Light, Preset::Gaming, Preset::Privacy] {
+                        if ui.button(preset.label()).clicked() {
+                            self.query.clear();
+                            self.select(|s| preset.includes(s), false);
+                            ui.close();
                         }
                     }
+                });
+                ui.menu_button(localized!("Grupo…", "Group…", "Grupo…"), |ui| {
+                    for (i, s) in SETTINGS.iter().enumerate() {
+                        if starts_group(i) && ui.button(s.group.label()).clicked() {
+                            self.query.clear();
+                            self.select(|item| item.group == s.group, false);
+                            ui.close();
+                        }
+                    }
+                });
+                if ui
+                    .button(localized!(
+                        "Selecionar tudo",
+                        "Select all",
+                        "Seleccionar todo"
+                    ))
+                    .clicked()
+                {
+                    self.select(|_| true, false);
                 }
                 if ui
                     .button(localized!(
@@ -534,46 +469,78 @@ impl Preferences {
                     ))
                     .clicked()
                 {
-                    for (i, row) in self.rows.iter().enumerate() {
-                        self.selected[i] = row.as_ref().is_ok_and(|r| r.restore.is_some())
-                    }
+                    self.select(|_| true, true);
                 }
-            });
-        }
-        let count = self.selected.iter().filter(|b| **b).count();
-        let mut execute = false;
-        ui.horizontal(|ui| {
-            if self.review {
-                if ui
-                    .add(button(
-                        &localized!(
-                            "Confirmar mudanças ({count})",
-                            "Confirm changes ({count})",
-                            "Confirmar cambios ({count})"
-                        ),
-                        true,
-                    ))
-                    .clicked()
-                {
-                    execute = true
-                }
-                if ui.button(crate::l10n::t("Cancelar")).clicked() {
-                    self.review = false
-                }
-            } else if ui
-                .add_enabled(
-                    count > 0,
-                    button(
-                        &localized!("Revisar ({count})", "Review ({count})", "Revisar ({count})"),
-                        true,
-                    ),
-                )
-                .clicked()
-            {
-                self.review = true;
-                self.report.clear()
             }
         });
+        let count = self.selected.iter().filter(|b| **b).count();
+        crate::ui::frame(egui::Color32::from_rgb(15, 24, 30), 10)
+            .corner_radius(16.)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().button_padding = egui::vec2(13., 6.);
+                    let text = if self.review {
+                        localized!(
+                            "Confira as mudanças",
+                            "Review changes",
+                            "Revisa los cambios"
+                        )
+                    } else {
+                        localized!(
+                            "{count} selecionados",
+                            "{count} selected",
+                            "{count} seleccionados"
+                        )
+                    };
+                    ui.label(
+                        egui::RichText::new(text)
+                            .font(crate::ui::bold(15.))
+                            .color(CYAN),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.review {
+                            execute = ui
+                                .add(button(
+                                    &localized!(
+                                        "Confirmar ({count})",
+                                        "Confirm ({count})",
+                                        "Confirmar ({count})"
+                                    ),
+                                    true,
+                                ))
+                                .clicked();
+                            if ui.button(crate::l10n::t("Cancelar")).clicked() {
+                                self.review = false;
+                            }
+                        } else {
+                            if ui
+                                .add_enabled(
+                                    count > 0,
+                                    button(&localized!("Revisar", "Review", "Revisar"), true),
+                                )
+                                .clicked()
+                            {
+                                self.review = true;
+                                self.report.clear();
+                            }
+                            if ui
+                                .add_enabled(
+                                    count > 0,
+                                    egui::Button::new(localized!(
+                                        "Desmarcar",
+                                        "Clear selection",
+                                        "Desmarcar"
+                                    )),
+                                )
+                                .clicked()
+                            {
+                                self.selected.fill(false);
+                            }
+                        }
+                    });
+                });
+            });
         if execute {
             let mut done = 0;
             for (i, row) in self.rows.iter().enumerate() {
@@ -596,29 +563,59 @@ impl Preferences {
             );
             self.load();
         }
+
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt(("tweaks", self.review))
+            .auto_shrink([false, false]);
+        if execute || (self.review && !was_review) || old_query != self.query {
+            area = area.vertical_scroll_offset(0.);
+        }
+        area.show(ui, |ui| self.list(ui));
+    }
+
+    fn select(&mut self, include: impl Fn(&Setting) -> bool, restore: bool) {
+        let q = self.query.trim().to_lowercase();
+        for (i, row) in self.rows.iter().enumerate() {
+            let s = &SETTINGS[i];
+            if !s.matches(&q) {
+                continue;
+            }
+            self.selected[i] = include(s)
+                && row.as_ref().is_ok_and(|r| {
+                    if restore {
+                        r.restore.is_some()
+                    } else {
+                        !s.manual() && r.restore.is_none() && r.current != r.dest
+                    }
+                });
+        }
+    }
+
+    fn list(&mut self, ui: &mut egui::Ui) {
         for msg in &self.report {
             ui.label(msg);
         }
+        let q = self.query.trim().to_lowercase();
+        if !self.review {
+            ui.weak(localized!(
+                "Seleção em lote inclui os itens visíveis, exceto os manuais. Alguns ajustes exigem novo login.",
+                "Bulk selection includes visible items except manual ones. Some settings require signing in again.",
+                "La selección por lote incluye los elementos visibles salvo los manuales. Algunos cambios requieren volver a iniciar sesión."
+            ));
+        }
+        let mut last = None;
         for (i, setting) in SETTINGS.iter().enumerate() {
-            if self.review && !self.selected[i] {
+            let hidden = if self.review {
+                !self.selected[i]
+            } else {
+                !setting.matches(&q)
+            };
+            if hidden {
                 continue;
             }
-            if !self.review {
-                let title = match i {
-                    0 => localized!("Interface", "Interface", "Interfaz"),
-                    7 => localized!("Jogos", "Games", "Juegos"),
-                    11 => localized!("Mouse e teclado", "Mouse and keyboard", "Ratón y teclado"),
-                    14 => localized!("Privacidade", "Privacy", "Privacidad"),
-                    20 => localized!(
-                        "Windows e aplicativos",
-                        "Windows and apps",
-                        "Windows y aplicaciones"
-                    ),
-                    _ => String::new(),
-                };
-                if !title.is_empty() {
-                    crate::performance::section(ui, &title);
-                }
+            if last != Some(setting.group) {
+                crate::performance::section(ui, setting.group.label());
+                last = Some(setting.group);
             }
             let Ok(r) = &self.rows[i] else {
                 ui.weak(format!(
@@ -628,7 +625,7 @@ impl Preferences {
                 ));
                 continue;
             };
-            let dest = r.restore.clone().unwrap_or_else(|| Some(setting.target()));
+            let dest = &r.dest;
             let action = if r.restore.is_some() {
                 localized!("Restaurar • ", "Restore • ", "Restaurar • ")
             } else {
@@ -645,9 +642,9 @@ impl Preferences {
                             ui.label(label);
                             ui.colored_label(
                                 CYAN,
-                                format!("{} → {}", display(&r.current), display(&dest)),
+                                format!("{} → {}", display(&r.current), display(dest)),
                             );
-                        } else if r.restore.is_none() && r.current == dest {
+                        } else if r.restore.is_none() && &r.current == dest {
                             ui.label(
                                 egui::RichText::new("\u{e73e}")
                                     .font(crate::ui::icon(14.))
@@ -656,11 +653,14 @@ impl Preferences {
                             ui.label(label).on_hover_text(&key);
                             ui.weak(localized!("Já aplicado", "Already applied", "Ya aplicado"));
                         } else {
+                            if setting.manual() && r.restore.is_none() {
+                                ui.colored_label(crate::ui::IRIS, "Manual");
+                            }
                             ui.checkbox(&mut self.selected[i], label)
                                 .on_hover_text(format!(
                                     "{key}\n{} → {}",
                                     display(&r.current),
-                                    display(&dest)
+                                    display(dest)
                                 ));
                         }
                     });
@@ -669,12 +669,65 @@ impl Preferences {
                     }
                 });
         }
+        if last.is_none() {
+            ui.weak(crate::l10n::t("Nenhum resultado para este filtro."));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn actions_stay_visible_and_interface_matches_section() {
+        let mut prefs = Preferences {
+            rows: SETTINGS
+                .iter()
+                .map(|_| {
+                    Ok(Row {
+                        current: None,
+                        restore: None,
+                        dest: Some(Value::Number(1)),
+                    })
+                })
+                .collect(),
+            selected: vec![false; SETTINGS.len()],
+            ..Default::default()
+        };
+        prefs.select(|s| s.group == Group::Interface, false);
+        assert_eq!(prefs.selected.iter().filter(|v| **v).count(), 10);
+        let label = localized!("Revisar", "Review", "Revisar");
+        crate::ui::assert_sticky(
+            |ui| prefs.show(ui),
+            &label,
+            SETTINGS.last().unwrap().label(),
+        );
+    }
+    #[test]
+    fn shared_preferences_preserve_unrelated_options() {
+        let data = "AutoHDREnable=1;SwapEffectUpgradeEnable=0;VRROptimizeEnable=0;";
+        assert_eq!(
+            windowed(data).unwrap(),
+            data.replace("UpgradeEnable=0", "UpgradeEnable=1")
+        );
+        assert!(windowed("SwapEffectUpgradeEnable=0;SwapEffectUpgradeEnable=1;").is_err());
+        assert_eq!(
+            windowed("Other=0").unwrap(),
+            "Other=0;SwapEffectUpgradeEnable=1;"
+        );
+        for s in SETTINGS
+            .iter()
+            .filter(|s| matches!(s.target, Target::Shortcut))
+        {
+            for flags in [510u32, 511, 126, 62, 0] {
+                assert_eq!(
+                    s.target(&Some(Value::Text(flags.to_string()))).unwrap(),
+                    Value::Text((flags & !4).to_string())
+                );
+            }
+            assert!(s.manual() && s.target(&None).is_err());
+        }
+    }
     #[test]
     fn added_preferences_use_windows_value_types() {
         for (name, target) in [
@@ -687,7 +740,12 @@ mod tests {
             ),
         ] {
             assert_eq!(
-                SETTINGS.iter().find(|s| s.name == name).unwrap().target(),
+                SETTINGS
+                    .iter()
+                    .find(|s| s.name == name)
+                    .unwrap()
+                    .target(&None)
+                    .unwrap(),
                 target
             );
         }
@@ -703,8 +761,12 @@ mod tests {
         };
         let current = Some(backup.applied.clone());
         assert!(backup.validate(menu, &current).is_ok());
-        assert!(backup.validate(menu, &Some(menu.target())).is_err());
-        for invalid in ["1\0x".into(), "x".repeat(256)] {
+        assert!(
+            backup
+                .validate(menu, &Some(menu.target(&None).unwrap()))
+                .is_err()
+        );
+        for invalid in ["1\0x".into(), "x".repeat(MAX_UNITS)] {
             backup.old = Some(Value::Text(invalid));
             assert!(backup.validate(menu, &current).is_err());
         }
@@ -721,14 +783,16 @@ mod tests {
         let mut keys = std::collections::HashSet::new();
         for s in SETTINGS {
             assert!(keys.insert(s.file().to_lowercase()));
+            let old = matches!(s.target, Target::Shortcut).then(|| Value::Text("510".into()));
+            let applied = s.target(&old).unwrap();
             let b = Backup {
                 path: s.path.into(),
                 name: s.name.into(),
-                old: None,
-                applied: s.target(),
+                old: old.clone(),
+                applied: applied.clone(),
             };
-            assert!(b.validate(s, &None).is_ok());
-            assert!(b.validate(s, &Some(s.target())).is_ok());
+            assert!(b.validate(s, &old).is_ok());
+            assert!(b.validate(s, &Some(applied)).is_ok());
             assert!(b.validate(s, &Some(Value::Number(991))).is_err());
             assert_eq!(
                 serde_json::from_slice::<Backup>(&serde_json::to_vec(&b).unwrap()).unwrap(),
@@ -753,7 +817,8 @@ mod tests {
             path,
             name: "Test",
             labels: [""; 3],
-            target: "0",
+            target: Target::Number(0),
+            group: Group::Interface,
         };
         assert_eq!(s.read().unwrap(), None);
         for v in [

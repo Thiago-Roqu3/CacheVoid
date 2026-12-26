@@ -87,6 +87,104 @@ pub(crate) fn button(label: &str, primary: bool) -> egui::Button<'_> {
     .stroke(Stroke::NONE)
     .corner_radius(24.)
 }
+const OPTIONS: [(tools::Page, &str); 2] = [
+    (tools::Page::Settings, "\u{e713}"),
+    (tools::Page::History, "\u{e81c}"),
+];
+
+pub(crate) fn more_options(
+    ui: &mut Ui,
+    current: tools::Page,
+    reduced: bool,
+) -> Option<tools::Page> {
+    let label = crate::localized!("Mais opções", "More options", "Más opciones");
+    let trigger = ui.add(button(&label, false));
+    let popup = egui::Popup::from_toggle_button_response(&trigger);
+    let open = popup.is_open();
+    let progress = if reduced {
+        1.
+    } else {
+        motion::ease(ui, trigger.id.with("expand"), open)
+    };
+    let mut selected = None;
+    popup
+        .align(egui::RectAlign::BOTTOM_END)
+        .gap(7.)
+        .width(228.)
+        .layout(Layout::top_down(Align::Min))
+        .frame(
+            frame(C::from_rgb(21, 22, 26), 7)
+                .corner_radius(18.)
+                .stroke(Stroke::new(1_f32, LINE)),
+        )
+        .show(|ui| {
+            if reduced {
+                ui.style_mut().animation_time = 0.;
+            }
+            ui.set_width(214.);
+            ui.spacing_mut().item_spacing.y = 2.;
+            for (index, (page, glyph)) in OPTIONS.into_iter().enumerate() {
+                let active = page == current;
+                let (r, hit) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 39.), Sense::click());
+                hit.widget_info(|| {
+                    egui::WidgetInfo::selected(
+                        egui::Role::MenuItem,
+                        ui.is_enabled(),
+                        active,
+                        page.label(),
+                    )
+                });
+                let hover =
+                    motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
+                let p = ui.painter();
+                let t = motion::amount_at((progress * 1.45 - index as f32 * 0.07).max(0.));
+                let base = if active {
+                    C::from_rgb(38, 40, 46)
+                } else {
+                    C::from_rgb(21, 22, 26)
+                };
+                p.rect_filled(r, 12., motion::mix(base, C::from_rgb(49, 51, 58), hover));
+                let start = r.left_center() + vec2(21. + hover * 2., -4. * (1. - t));
+                let alpha = 0.55 + 0.45 * t;
+                p.text(
+                    start,
+                    Align2::CENTER_CENTER,
+                    glyph,
+                    icon(16.),
+                    if active { CYAN } else { DIM }.gamma_multiply(alpha),
+                );
+                p.text(
+                    start + vec2(22., 0.),
+                    Align2::LEFT_CENTER,
+                    page.label(),
+                    if active {
+                        bold(15.)
+                    } else {
+                        FontId::proportional(15.)
+                    },
+                    FG.gamma_multiply(alpha),
+                );
+                if active {
+                    p.text(
+                        r.right_center() - vec2(19., 0.),
+                        Align2::CENTER_CENTER,
+                        "\u{e73e}",
+                        icon(12. + 2. * t),
+                        CYAN,
+                    );
+                }
+                if hit
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    selected = Some(page);
+                    ui.close();
+                }
+            }
+        });
+    selected
+}
 fn nav(
     ui: &mut Ui,
     label: &str,
@@ -106,7 +204,6 @@ fn nav(
     response.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, label)
     });
-    let color = FG;
     let accent = match glyph {
         "\u{e8b7}" => C::from_rgb(253, 167, 75),
         "\u{e774}" => CYAN,
@@ -115,6 +212,7 @@ fn nav(
         _ => BLUE,
     };
     let anim = motion::ease(ui, response.id.with("active"), active);
+    let color = motion::mix(FG, CYAN, anim * 0.62);
     let hover = motion::ease(
         ui,
         response.id.with("hot"),
@@ -133,7 +231,8 @@ fn nav(
         let bar = Rect::from_center_size(r.left_center() + vec2(2., 0.), vec2(3., 24. * anim));
         paint.rect_filled(bar, 2., CYAN);
     }
-    let mark = r.left_center() + vec2(23. + hover * 2., 0.);
+    let offset = hover * 2. + anim * 3.;
+    let mark = r.left_center() + vec2(23. + offset, 0.);
     if let Some(texture) = image {
         let size = 40. + 3. * anim;
         paint.image(
@@ -143,11 +242,15 @@ fn nav(
             C::WHITE,
         );
     } else {
-        paint.circle_filled(mark, 14. + hover, tint(accent));
+        paint.circle_filled(
+            mark,
+            14. + hover + anim,
+            motion::mix(tint(accent), tint(CYAN), anim),
+        );
         paint.text(mark, Align2::CENTER_CENTER, glyph, icon(15.), accent);
     }
     paint.text(
-        r.left_center() + vec2(44., if detail.is_some() { -9. } else { 0. }),
+        r.left_center() + vec2(44. + offset, if detail.is_some() { -9. } else { 0. }),
         Align2::LEFT_CENTER,
         label,
         bold(14.),
@@ -155,7 +258,7 @@ fn nav(
     );
     if let Some(free) = detail {
         paint.text(
-            r.left_center() + vec2(44., 10.),
+            r.left_center() + vec2(44. + offset, 10.),
             Align2::LEFT_CENTER,
             crate::localized!("{free} livres", "{free} free", "{free} libres"),
             FontId::proportional(12.),
@@ -668,6 +771,9 @@ impl App {
                 }
             });
         });
+        if let Scope::Disk(root) = &self.scope {
+            self.health.show(ui, root);
+        }
         if self.scope == Scope::Dev && !self.cleaning_active() {
             ui.horizontal(|ui| {
                 if ui
@@ -1042,6 +1148,127 @@ impl App {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn test_frame(
+    ctx: &egui::Context,
+    input: egui::RawInput,
+    draw: impl FnMut(&mut egui::Ui),
+) -> egui::FullOutput {
+    let mut frame = ctx.run_ui(input, draw);
+    // Headless tests inspect shapes and events without a renderer to upload textures.
+    frame.textures_delta.clear();
+    frame
+}
+
+#[test]
+fn more_options_opens_selects_and_closes() {
+    let ctx = egui::Context::default();
+    theme(&ctx);
+    let mut page = tools::Page::Settings;
+    let mut draw = |events| {
+        let output = crate::ui::test_frame(
+            &ctx,
+            egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(720., 560.))),
+                ..Default::default()
+            },
+            |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    ui.horizontal(|ui| {
+                        if let Some(next) = more_options(ui, page, true) {
+                            page = next;
+                        }
+                    });
+                });
+            },
+        );
+        (output, page)
+    };
+    let center = |out: &egui::FullOutput, name: &str| {
+        out.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == name => {
+                Some(text.pos + text.galley.size() / 2.)
+            }
+            _ => None,
+        })
+    };
+    let click = |pos, pressed| {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    };
+    let trigger = center(
+        &draw(vec![]).0,
+        &crate::localized!("Mais opções", "More options", "Más opciones"),
+    )
+    .unwrap();
+    for pressed in [true, false] {
+        draw(click(trigger, pressed));
+    }
+    draw(vec![]);
+    let history = center(&draw(vec![]).0, tools::Page::History.label()).unwrap();
+    draw(click(history, true));
+    assert!(draw(click(history, false)).1 == tools::Page::History);
+    assert!(!egui::Popup::is_any_open(&ctx));
+}
+
+#[cfg(test)]
+pub(crate) fn assert_sticky(mut show: impl FnMut(&mut Ui), control: &str, last: &str) {
+    let ctx = egui::Context::default();
+    theme(&ctx);
+    let mut draw = |scroll: bool| {
+        let mut events = vec![egui::Event::PointerMoved(egui::pos2(300., 440.))];
+        if scroll {
+            events.push(egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0., -450.),
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+                modifiers: egui::Modifiers::NONE,
+            });
+        }
+        crate::ui::test_frame(
+            &ctx,
+            egui::RawInput {
+                events,
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(656., 496.))),
+                ..Default::default()
+            },
+            |root| {
+                egui::CentralPanel::default().show(root, |ui| show(ui));
+            },
+        )
+    };
+    let y = |out: &egui::FullOutput, label: &str| {
+        out.shapes.iter().find_map(|s| {
+            if let egui::Shape::Text(t) = &s.shape
+                && t.galley.text().contains(label)
+                && s.clip_rect.contains(t.pos + t.galley.size() * 0.5)
+            {
+                Some(t.pos.y)
+            } else {
+                None
+            }
+        })
+    };
+    draw(false);
+    let start = draw(false);
+    let position = y(&start, control).expect("control at start");
+    assert!(y(&start, last).is_none(), "last row starts below viewport");
+    for _ in 0..22 {
+        draw(true);
+    }
+    let end = draw(false);
+    assert_eq!(y(&end, control), Some(position), "{control} moved");
+    assert!(y(&end, last).is_some(), "missing last row {last}");
+}
 #[test]
 fn filtering_and_bulk_selection() {
     let tmp = tempfile::tempdir().unwrap();
@@ -1115,7 +1342,7 @@ fn confirm_only_selected_fixture() {
             screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(750., 600.))),
             ..Default::default()
         };
-        ctx.run_ui(input, |ctx| {
+        crate::ui::test_frame(&ctx, input, |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| app.review(ui));
         })
     };

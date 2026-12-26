@@ -1,7 +1,7 @@
 use crate::{
     amount, cache, egui,
     l10n::t,
-    ui::{CARD, CYAN, IRIS, bold, frame, icon},
+    ui::{CARD, CYAN, IRIS, bold, frame, icon, motion},
 };
 use egui::{Color32 as Color, RichText, Stroke, pos2, vec2};
 use std::{
@@ -26,6 +26,7 @@ pub struct Monitor {
     history: std::collections::VecDeque<[Option<f32>; 2]>,
     failed: bool,
     tab: usize,
+    startup: crate::startup::Panel,
     internet: crate::internet::Panel,
     energy: crate::diagnostics::Energy,
     prefs: crate::preferences::Preferences,
@@ -113,6 +114,13 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.label(RichText::new(title).font(bold(18.)));
 }
 impl Monitor {
+    pub fn offer_energy_plan(&mut self, ui: &egui::Ui) -> bool {
+        if self.energy.first_open(ui) {
+            self.tab = 2;
+            return true;
+        }
+        false
+    }
     fn sample(&mut self, disks: &[PathBuf]) {
         let now = Instant::now();
         if self
@@ -171,47 +179,62 @@ impl Monitor {
                 crate::localized!("Energia", "Power", "Energía"),
                 crate::localized!("Manutenção", "Maintenance", "Mantenimiento"),
                 "Internet".into(),
+                crate::localized!("Inicialização", "Startup", "Inicio"),
             ];
-            for i in [0, 4, 1, 2, 3] {
+            let origin = ui.cursor().min;
+            let mut targets = [egui::Rect::NOTHING; 6];
+            for i in [0, 4, 5, 1, 2, 3] {
                 let active = self.tab == i;
+                let selected = motion::ease(ui, ui.scope_id().with(("tab", i)), active);
                 let hit = ui.add(
-                    egui::Button::new(RichText::new(&labels[i]).font(bold(15.)).color(if active {
-                        CYAN
-                    } else {
-                        MUTED
-                    }))
+                    egui::Button::new(
+                        RichText::new(&labels[i])
+                            .font(bold(15.))
+                            .color(motion::mix(MUTED, CYAN, selected)),
+                    )
                     .frame(false)
                     .min_size(vec2(0., 40.)),
                 );
                 if hit.clicked() {
                     self.tab = i;
                 }
-                let t = crate::ui::motion::ease(ui, hit.id.with("line"), active || hit.hovered());
+                targets[i] = hit.rect;
+                let t = motion::ease(
+                    ui,
+                    hit.id.with("line"),
+                    !active && (hit.hovered() || hit.has_focus()),
+                );
                 if t > 0. {
                     ui.painter().hline(
                         hit.rect
                             .shrink2(vec2(hit.rect.width() * (1. - t) * 0.5, 0.))
                             .x_range(),
                         hit.rect.bottom(),
-                        Stroke::new(2.5_f32, if active { CYAN } else { MUTED }),
+                        Stroke::new(1.5_f32, MUTED.gamma_multiply(t)),
                     );
                 }
             }
+            motion::tab_indicator(ui, origin, targets[self.tab]);
         });
         ui.add_space(8.);
+        crate::ui::motion::reveal(ui, "performance", self.tab);
+        // These views scroll only their content so the actions stay in reach.
+        match self.tab {
+            1 => return self.prefs.show(ui),
+            4 => return self.internet.show(ui),
+            5 => return self.startup.show(ui),
+            _ => {}
+        }
         egui::ScrollArea::vertical()
             .id_salt(("performance", self.tab))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(4.);
-                crate::ui::motion::reveal(ui, "performance", self.tab);
                 self.content(ui, disks)
             });
     }
     fn content(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         match self.tab {
-            4 => return self.internet.show(ui),
-            1 => return self.prefs.show(ui),
             2 => return self.energy.show(ui),
             3 => return self.diag.maintenance(ui),
             _ => {}
@@ -289,19 +312,20 @@ impl Monitor {
             }
         });
         section(ui, "Windows");
+        enum Shortcut {
+            Tasks,
+            Startup,
+            Power,
+        }
         ui.columns(3, |cols| {
             for (col, (glyph, label, target)) in cols.iter_mut().zip([
-                ("\u{e9d9}", "Gerenciador de Tarefas", std::ptr::null()),
+                ("\u{e9d9}", "Gerenciador de Tarefas", Shortcut::Tasks),
                 (
                     "\u{e768}",
-                    "Aplicativos de inicialização",
-                    windows_sys::w!("ms-settings:startupapps"),
+                    "Gerenciador de inicialização",
+                    Shortcut::Startup,
                 ),
-                (
-                    "\u{e945}",
-                    "Modo de energia",
-                    windows_sys::w!("ms-settings:powersleep"),
-                ),
+                ("\u{e945}", "Modo de energia", Shortcut::Power),
             ]) {
                 let mut job = egui::text::LayoutJob::default();
                 job.append(glyph, 0., egui::TextFormat::simple(icon(19.), CYAN));
@@ -319,23 +343,27 @@ impl Monitor {
                     )
                     .clicked()
                 {
-                    if target.is_null() {
-                        self.failed = system_file("Taskmgr.exe")
-                            .is_none_or(|path| std::process::Command::new(path).spawn().is_err());
-                        continue;
-                    }
-
-                    self.failed = unsafe {
-                        ShellExecuteW(
-                            std::ptr::null_mut(),
-                            std::ptr::null(),
-                            target,
-                            std::ptr::null(),
-                            std::ptr::null(),
-                            SW_SHOWNORMAL,
-                        )
-                    } as isize
-                        <= 32;
+                    self.failed = match target {
+                        Shortcut::Startup => {
+                            self.tab = 5;
+                            false
+                        }
+                        Shortcut::Tasks => system_file("Taskmgr.exe")
+                            .is_none_or(|path| std::process::Command::new(path).spawn().is_err()),
+                        Shortcut::Power => {
+                            (unsafe {
+                                ShellExecuteW(
+                                    std::ptr::null_mut(),
+                                    std::ptr::null(),
+                                    windows_sys::w!("ms-settings:powersleep"),
+                                    std::ptr::null(),
+                                    std::ptr::null(),
+                                    SW_SHOWNORMAL,
+                                )
+                            }) as isize
+                                <= 32
+                        }
+                    };
                 }
             }
         });
@@ -380,7 +408,7 @@ fn windows_monitor() {
     std::thread::sleep(Duration::from_millis(1050));
     let ctx = egui::Context::default();
     crate::ui::theme(&ctx);
-    let output = ctx.run_ui(Default::default(), |ctx| {
+    let output = crate::ui::test_frame(&ctx, Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| m.show(ui, &drives));
     });
     assert!(!output.shapes.is_empty());
@@ -393,7 +421,7 @@ fn performance_tabs_render() {
     crate::ui::theme(&ctx);
     for i in 1..=4 {
         m.tab = i;
-        let out = ctx.run_ui(Default::default(), |ctx| {
+        let out = crate::ui::test_frame(&ctx, Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| m.show(ui, &[]));
         });
         assert!(!out.shapes.is_empty());

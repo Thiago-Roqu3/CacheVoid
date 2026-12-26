@@ -1,15 +1,44 @@
-# Segurança
+# Segurança do CacheVoid
 
-## Relatar uma vulnerabilidade
+## Relate em privado
 
-Use o [canal privado de segurança](https://github.com/Thiago-Roqu3/CacheVoid/security/advisories/new). Informe a versão, a edição do Windows, o comportamento observado e como reproduzir o problema em uma pasta descartável. Se o canal estiver indisponível, abra uma issue solicitando um contato privado, sem detalhes sensíveis.
+Use o [formulário privado do GitHub](https://github.com/Thiago-Roqu3/CacheVoid/security/advisories/new). Se o formulário estiver indisponível, abra uma issue solicitando um contato privado, sem publicar detalhes técnicos da falha.
 
-Remova nomes de usuário, caminhos pessoais, endereços de rede e conteúdo de documentos. Não envie seu histórico completo ou uma exportação do Registro. Não reproduza uma falha de exclusão com dados reais.
+Informe a versão do CacheVoid, a edição do Windows, as permissões usadas, o efeito observado e o resultado esperado. Descreva passos mínimos com arquivos descartáveis. Oculte nomes, caminhos, endereços de rede e informações de contas. Não envie históricos completos, exportações do Registro ou credenciais.
 
-## Uso do aplicativo
+As correções são destinadas à [versão estável mais recente](https://github.com/Thiago-Roqu3/CacheVoid/releases/latest). Ao relatar um problema de versão anterior, indique também se ele ocorre na estável atual, quando for seguro verificar.
 
-- Baixe os binários pela página de releases deste repositório. Compare a soma SHA-256 antes de executar.
-- Use privilégios normais para análise e limpeza. Revise caminhos, principalmente ao usar **Selecionar tudo**.
-- O aplicativo verifica novamente os arquivos antes da remoção. Mudanças concorrentes ou falta de permissão podem causar falhas parciais.
-- As preferências e os backups ficam no perfil local. Mantenha cópias independentes de arquivos importantes.
-- O atualizador opcional confere o resumo SHA-256 retornado pela API de releases e salva o download para substituição manual. Ele não executa a atualização automaticamente.
+## Download e atualização
+
+1. Obtenha o executável ou o ZIP na página de versões do repositório `Thiago-Roqu3/CacheVoid`.
+2. Compare o resultado de `Get-FileHash .\CacheVoid.exe -Algorithm SHA256` com a linha correspondente em `SHA256.txt`. Se baixou o ZIP, confira também o hash do ZIP antes de extrair.
+3. Se houver divergência, interrompa a instalação. Preserve a versão e os hashes para o relato privado.
+
+O binário não tem assinatura Authenticode. O hash e o arquivo vêm da mesma publicação. A comparação detecta divergências, mas não comprova a identidade do publicador de forma independente.
+
+A verificação ao abrir e a instalação automática são opcionais. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64 e o SHA-256. A troca automática exige o repositório oficial configurado na compilação, consentimento salvo e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
+
+Se a troca falhar, confira o aviso em Ajustes. Para recuperar a versão anterior, encerre todas as instâncias, preserve o arquivo atual e restaure a cópia `.bak` com o nome do executável. Confira o hash da versão correspondente antes de abrir.
+
+## Privilégios e recuperação
+
+| Operação | Cuidados |
+|---|---|
+| Análise e limpeza | Use uma conta normal. Revise inclusive itens ocultos por filtros. A exclusão é permanente. Mantenha cópias independentes dos seus arquivos. |
+| Inicialização | Confira o nome, o caminho e o escopo. Reative a entrada pela mesma tela quando compatível. |
+| Ajustes e energia | Preserve os backups para restaurar. Uma falha pode interromper um lote após alterações parciais. |
+| TCP e DNS | A conexão pode cair. Evite modificar uma rede administrada ou da qual dependa uma sessão remota. |
+| VBS e mitigações de CPU | Mantenha as proteções ativas. Desativá-las afeta todas as contas e reduz a segurança. A restauração das configurações do app exige reinicialização e depende das políticas do dispositivo. |
+| SFC e DISM | Use somente quando necessário. O aplicativo não desfaz reparos nem limpeza de componentes. |
+
+A limpeza revalida a seleção, recusa pontos de nova análise e usa identificadores de arquivo do Windows durante a remoção. Arquivos em uso, mudanças simultâneas ou permissões insuficientes podem resultar em limpeza parcial. A classificação automática de caches pode errar.
+
+## Dados e rede
+
+Preferências, exclusões, histórico, downloads e backups locais ficam em `%LOCALAPPDATA%\CacheVoid`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
+
+A análise de armazenamento é local. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
+
+## Verificações do projeto
+
+A integração contínua executa formatação, Clippy, testes de depuração e release e auditoria do `Cargo.lock` pelo RustSec. A auditoria cobre avisos conhecidos nas dependências. Os testes usam dados temporários e simulações para alterações sensíveis. Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para reproduzir as verificações.

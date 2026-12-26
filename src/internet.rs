@@ -1,15 +1,9 @@
 use crate::{
     egui, library, localized,
-    performance::system_file,
+    shell::run as shell,
     ui::{CARD, CYAN, button, frame},
 };
-use std::{
-    io,
-    os::windows::{fs::OpenOptionsExt, process::CommandExt},
-    process::Command,
-    thread::JoinHandle,
-    time::Duration,
-};
+use std::{io, os::windows::fs::OpenOptionsExt, thread::JoinHandle, time::Duration};
 
 const READ: &str = r#"
 $t=Get-NetTCPSetting -SettingName Internet
@@ -20,17 +14,6 @@ $s=$_ | Get-NetAdapterStatistics -ErrorAction SilentlyContinue
 "$($_.Name)   $($_.LinkSpeed)   RX / TX errors: $($s.ReceivedPacketErrors) / $($s.OutboundPacketErrors)"
 }
 "#;
-fn shell(script: &str) -> io::Result<String> {
-    let exe =
-        system_file(r"WindowsPowerShell\v1.0\powershell.exe").ok_or(io::ErrorKind::NotFound)?;
-    let out=Command::new(exe).args(["-NoProfile","-NonInteractive","-Command",&format!("$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new();{script}")]).creation_flags(0x08000000).output()?;
-    if !out.status.success() {
-        return Err(io::Error::other(
-            String::from_utf8_lossy(&out.stderr).trim().to_owned(),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
 const TARGET: [&str; 3] = ["Normal", "Enabled", "Enabled"];
 const BACKUP: &str = "internet-backup.json";
 type Values = [String; 3];
@@ -144,14 +127,21 @@ impl Panel {
             );
             crate::ui::motion::choice(ui, &mut self.show_dns, true, "DNS");
         });
-        ui.add_space(10.);
+        ui.add_space(2.);
         crate::ui::motion::reveal(ui, "network", self.show_dns);
         if self.show_dns {
             return self.dns.show(ui);
         }
         if let Some(job) = &self.job {
             if !job.is_finished() {
-                ui.spinner();
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.weak(localized!(
+                        "Consultando a rede…",
+                        "Reading network settings…",
+                        "Consultando la red…"
+                    ));
+                });
                 ui.ctx().request_repaint_after(Duration::from_millis(150));
                 return;
             }
@@ -172,39 +162,38 @@ impl Panel {
                 }
             }
         }
-        crate::ui::motion::banner(
-            ui,
-            "\u{e774}",
-            &localized!(
-                "Conexão de internet",
-                "Internet connection",
-                "Conexión a internet"
-            ),
-            &localized!(
-                "Confira adaptadores, erros de transmissão e ajustes TCP antes de alterar a rede.",
-                "Review adapters, transmission errors and TCP settings before changing your network.",
-                "Revisa adaptadores, errores de transmisión y ajustes TCP antes de modificar la red."
-            ),
-            CYAN,
-        );
-        if !self.error.is_empty() {
-            ui.label(&self.error);
-        }
-        if ui
-            .add(button(
-                &localized!(
-                    "Analisar conexão",
-                    "Analyze connection",
-                    "Analizar conexión"
-                ),
-                self.state.is_none(),
-            ))
-            .clicked()
-        {
-            self.confirm = false;
-            self.job = Some(std::thread::spawn(read));
-            return;
-        }
+
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add(button(
+                    &localized!(
+                        "Analisar conexão",
+                        "Analyze connection",
+                        "Analizar conexión"
+                    ),
+                    self.state.is_none(),
+                ))
+                .clicked()
+            {
+                self.confirm = false;
+                self.job = Some(std::thread::spawn(read));
+                ui.ctx().request_repaint();
+            } else {
+                self.actions(ui);
+            }
+        });
+        egui::ScrollArea::vertical()
+            .id_salt("internet-connection")
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if !self.error.is_empty() {
+                    ui.colored_label(crate::RED, &self.error);
+                }
+                self.details(ui);
+            });
+    }
+
+    fn details(&self, ui: &mut egui::Ui) {
         ui.weak(localized!("Ajustes globais do Windows. A velocidade do link é local. A taxa da internet depende também do roteador e do provedor.","Windows-wide settings. Link speed is local. Internet throughput also depends on the router and ISP.","Ajustes globales de Windows. La velocidad del enlace es local y depende también del router y del proveedor."));
         if let Some(s) = &self.state {
             ui.colored_label(CYAN, &s.links);
@@ -257,6 +246,9 @@ impl Panel {
             });
             ui.add_space(5.);
         }
+    }
+
+    fn actions(&mut self, ui: &mut egui::Ui) {
         let Some(s) = &self.state else { return };
         match changes(s) {
             Err(e) => {
@@ -293,27 +285,60 @@ impl Panel {
             self.confirm = ui.add(button(&action, true)).clicked();
             return;
         }
-        ui.label(localized!(
-            "Requer administrador. Pode interromper conexões em todos os adaptadores.",
-            "Administrator required. May interrupt all adapters.",
-            "Requiere administrador. Puede interrumpir todos los adaptadores."
-        ));
-        if ui.button(crate::l10n::t("Cancelar")).clicked() {
+
+        let mut cancel = false;
+        let mut accepted = false;
+        let modal = egui::Modal::new(egui::Id::unique("confirm-network")).show(ui.ctx(), |ui| {
+            ui.set_width(440.);
+            ui.label(egui::RichText::new(&action).font(crate::ui::bold(19.)));
+            for (i, label) in ["TCP", "RSS", "Task Offload"].iter().enumerate() {
+                let target = s.backup.as_ref().map_or(TARGET[i], |b| b[i].as_str());
+                if s.values[i] != target {
+                    ui.colored_label(CYAN, format!("{label}   {} → {target}", s.values[i]));
+                }
+            }
+            ui.label(localized!(
+                "Requer administrador. Pode interromper conexões em todos os adaptadores.",
+                "Administrator required. May interrupt all adapters.",
+                "Requiere administrador. Puede interrumpir todos los adaptadores."
+            ));
+            ui.horizontal(|ui| {
+                cancel = ui.button(crate::l10n::t("Cancelar")).clicked();
+                accepted = ui
+                    .add(button(
+                        &localized!("Confirmar", "Confirm", "Confirmar"),
+                        true,
+                    ))
+                    .clicked();
+            });
+        });
+        if cancel || modal.should_close() {
             self.confirm = false;
-            return;
-        }
-        if ui
-            .add(button(
-                &localized!("Confirmar", "Confirm", "Confirmar"),
-                true,
-            ))
-            .clicked()
-        {
+        } else if accepted {
             self.confirm = false;
             let view = self.state.take().unwrap();
             self.job = Some(std::thread::spawn(move || apply(view)));
+            ui.ctx().request_repaint();
         }
     }
+}
+#[test]
+fn connection_actions_stay_visible() {
+    let mut panel = Panel {
+        state: Some(State {
+            values: ["Disabled", "Enabled", "Enabled"].map(String::from),
+            policy: false,
+            backup: None,
+            links: "Ethernet\n".repeat(30),
+        }),
+        ..Default::default()
+    };
+    let control = localized!(
+        "Otimizar conexão",
+        "Optimize connection",
+        "Optimizar conexión"
+    );
+    crate::ui::assert_sticky(|ui| panel.show(ui), &control, "Task Offload");
 }
 #[test]
 fn network_review() {

@@ -1,5 +1,26 @@
 # Histórico de versões
 
+## 2.2.0 · 26 de dezembro de 2026
+
+### O que mudou
+
+- **Limpeza** mantém as pastas abertas durante a remoção, confere os arquivos selecionados e preserva itens que surgirem após a revisão.
+- **Inicialização** reúne os programas em uma lista com pesquisa. É possível ativar ou desativar entradas compatíveis sem sair do app. Outras aparecem para consulta.
+- **Armazenamento** mostra saúde, temperatura e desgaste do SSD ao selecionar a unidade, quando o Windows fornece esses dados.
+- **Ajustes e Internet** mantêm os controles visíveis durante a rolagem. Há novos perfis de conta, revisão por grupo, transições e opção para reduzir animações.
+- **Energia** oferece o Dynamic Boost Performance com confirmação. O perfil pode aumentar o consumo e a temperatura, inclusive na bateria. É possível reativar o plano anterior.
+- **Proteções do Windows** separa VBS e mitigações de CPU dos perfis e da seleção em lote. Alterações exigem administrador, confirmação de risco e reinicialização. Desativar proteções reduz a segurança. O efeito no desempenho depende da CPU e da carga de trabalho.
+- **Atualizações** permitem instalação automática opcional ao abrir sem elevação. A verificação confere a origem indicada pelo GitHub, tamanho, formato x64 e SHA-256. Há uma cópia da versão anterior para recuperação.
+- **Segurança** reforça a leitura dos dados locais, dos manifestos de aplicativos e a execução de comandos do Windows. O GitHub Actions agora testa em depuração e em release e verifica as dependências no RustSec.
+
+### Como atualizar
+
+1. Saia pelo menu da bandeja. Baixe `CacheVoid.exe` ou o ZIP com a documentação e compare o SHA-256 do download com `SHA256.txt`. Os arquivos não têm assinatura Authenticode.
+2. Substitua o executável e mantenha `%LOCALAPPDATA%\CacheVoid` para preservar exclusões, histórico e backups.
+3. Confira as preferências antes da primeira limpeza. A exclusão de arquivos é permanente.
+
+As telas Guard, Aplicativos, Analisador, Developer e Gamer foram removidas. Os caches de desenvolvimento continuam na limpeza. Se usava o Guard, revise a entrada de inicialização existente. O Histórico permanece em **Ajustes → Mais opções**.
+
 ## 2.1.0 · 26 de dezembro de 2026
 
 - Migração da interface para eframe 0.38.1, incluindo painéis, acessibilidade, bandeja e testes de interação.

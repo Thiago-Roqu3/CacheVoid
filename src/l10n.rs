@@ -20,7 +20,7 @@ pub fn t(pt: &'static str) -> &'static str {
         "Otimização do PC" => ["PC optimization", "Optimización del PC"],
         "Memória" => ["Memory", "Memoria"],
         "Gerenciador de Tarefas" => ["Task Manager", "Administrador de tareas"],
-        "Aplicativos de inicialização" => ["Startup apps", "Aplicaciones de inicio"],
+        "Gerenciador de inicialização" => ["Startup manager", "Gestor de inicio"],
         "Modo de energia" => ["Power mode", "Modo de energía"],
         "Não foi possível abrir o painel do Windows." => [
             "Could not open Windows settings.",
@@ -120,28 +120,16 @@ pub fn t(pt: &'static str) -> &'static str {
             "Chart available after two measurements.",
             "Gráfico disponible tras dos mediciones.",
         ],
-        "Aplicativos" => ["Apps", "Aplicaciones"],
-        "Analisador" => ["Analyzer", "Analizador"],
         "Histórico" => ["History", "Historial"],
-        "Ajustes" => ["Settings", "Ajustes"],
         "Operação interrompida" => ["Operation interrupted", "Operación interrumpida"],
-        "Falha ao gravar medições" => {
-            ["Failed to save measurements", "Error al guardar mediciones"]
-        }
+        "Proteger" => ["Protect", "Proteger"],
+        "Outros" => ["Others", "Otros"],
+        "Ajustes" => ["Settings", "Ajustes"],
         "Configurações salvas" => ["Settings saved", "Ajustes guardados"],
         "Nenhum item disponível neste perfil." => [
             "No items available for this profile.",
             "No hay elementos para este perfil.",
         ],
-        "Agrupamento estimado pelos caminhos da busca atual." => [
-            "Groups estimated from current scan paths.",
-            "Grupos estimados por las rutas actuales.",
-        ],
-        "Analisar todos os discos" => ["Scan all drives", "Analizar todos los discos"],
-        "Buscar aplicativo" => ["Search apps", "Buscar app"],
-        "Revisar" => ["Review", "Revisar"],
-        "Outros" => ["Others", "Otros"],
-        "Proteger" => ["Protect", "Proteger"],
         "Perfil de limpeza" => ["Cleanup profile", "Perfil de limpieza"],
         "Caches web reconhecidos e temporários antigos." => [
             "Known web caches and old temporary files.",
@@ -177,103 +165,7 @@ pub fn t(pt: &'static str) -> &'static str {
             "Free space changes include other writes during cleanup.",
             "La variación de espacio incluye otras escrituras durante la limpieza.",
         ],
-        "Ativar monitoramento" => ["Enable monitoring", "Activar monitoreo"],
-        "Modo silencioso" => ["Silent mode", "Modo silencioso"],
-        "Pausar em jogos e apresentações em tela cheia" => [
-            "Pause during games and full-screen presentations",
-            "Pausar en juegos y presentaciones a pantalla completa",
-        ],
-        "Abrir na bandeja ao entrar no Windows" => [
-            "Start in tray on Windows sign-in",
-            "Iniciar en la bandeja al entrar en Windows",
-        ],
-        "Sem agenda" => ["No schedule", "Sin horario"],
-        "Diário" => ["Daily", "Diario"],
-        "Semanal" => ["Weekly", "Semanal"],
-        "A cada 30 dias" => ["Every 30 days", "Cada 30 días"],
-        "Alerta de espaço livre (GiB)" => {
-            ["Free space alert (GiB)", "Alerta de espacio libre (GiB)"]
-        }
-        "Crescimento por app (MiB)" => ["Growth per app (MiB)", "Crecimiento por app (MiB)"],
-        "Zero desativa o limite. Verificação de crescimento a cada hora." => [
-            "Zero disables the limit. Growth checked hourly.",
-            "Cero desactiva el límite. Se comprueba cada hora.",
-        ],
-        "Ao fechar um processo, ex. chrome.exe" => [
-            "On process exit, e.g. chrome.exe",
-            "Al cerrar un proceso, p. ej. chrome.exe",
-        ],
-        "Salvar automação" => ["Save automation", "Guardar automatización"],
-        "Revisar perfil agora" => ["Review profile now", "Revisar perfil ahora"],
-        "Caches de jogos, drivers e launchers" => [
-            "Game, driver and launcher caches",
-            "Cachés de juegos, drivers y lanzadores",
-        ],
-        "Saves e configurações são protegidos. Jogos e capturas são apenas para consulta." => [
-            "Saves and settings are protected. Games and captures are read-only.",
-            "Partidas y ajustes protegidos. Juegos y capturas de solo lectura.",
-        ],
-        "Consultar uso do Docker" => ["Check Docker usage", "Consultar uso de Docker"],
-        "Limpar cache do Docker" => ["Clear Docker cache", "Limpiar caché de Docker"],
-        "Pasta ou unidade • vazio para todos os discos" => [
-            "Folder or drive • blank for all drives",
-            "Carpeta o unidad • vacío para todos",
-        ],
         "Cancelar" => ["Cancel", "Cancelar"],
-        "Analisar" => ["Analyze", "Analizar"],
-        "Análise em andamento" => ["Scan in progress", "Análisis en curso"],
-        "Mínimo" => ["Minimum", "Mínimo"],
-        "Idade" => ["Age", "Edad"],
-        "Comparar conteúdo (SHA-256)" => {
-            ["Compare contents (SHA-256)", "Comparar contenido (SHA-256)"]
-        }
-        "Comparar a última análise com uma medição anterior da mesma pasta." => [
-            "Compare the latest scan to an earlier measurement of the same folder.",
-            "Compara el último análisis con uno anterior de la misma carpeta.",
-        ],
-        "Ative a comparação de conteúdo antes da análise. O limite de tamanho se aplica." => [
-            "Enable content comparison before scanning. Size limit applies.",
-            "Activa la comparación antes de analizar. Se aplica el límite de tamaño.",
-        ],
-        "Pastas antigas são indícios, não uma confirmação de desinstalação." => [
-            "Old folders do not prove that an app was uninstalled.",
-            "Las carpetas antiguas no confirman una desinstalación.",
-        ],
-        "Clique em uma área e analise novamente para entrar na pasta." => [
-            "Click an area and scan again to explore the folder.",
-            "Haz clic en un área y analiza de nuevo para abrir la carpeta.",
-        ],
-        "Abrir pasta" => ["Open folder", "Abrir carpeta"],
-        "Revisar exclusão" => ["Review deletion", "Revisar eliminación"],
-        "Aguarde o fim da análise atual." => [
-            "Wait for the current scan to finish.",
-            "Espera a que termine el análisis.",
-        ],
-        "Mapa" => ["Map", "Mapa"],
-        "Arquivos grandes" => ["Large files", "Archivos grandes"],
-        "Antigos" => ["Old files", "Antiguos"],
-        "Pastas vazias" => ["Empty folders", "Carpetas vacías"],
-        "Duplicados" => ["Duplicates", "Duplicados"],
-        "Crescimento" => ["Growth", "Crecimiento"],
-        "Projetos" => ["Projects", "Proyectos"],
-        "Compilações" => ["Builds", "Compilaciones"],
-        "Ambientes Python" => ["Python environments", "Entornos Python"],
-        "SDKs e emuladores" => ["SDKs and emulators", "SDK y emuladores"],
-        "Dependências repetidas" => ["Repeated dependencies", "Dependencias repetidas"],
-        "Jogos" => ["Games", "Juegos"],
-        "Capturas" => ["Captures", "Capturas"],
-        "Possíveis resíduos" => ["Possible leftovers", "Posibles residuos"],
-        "Possível projeto inativo" => ["Possibly inactive project", "Posible proyecto inactivo"],
-        "Ambiente antigo" => ["Old environment", "Entorno antiguo"],
-        "Verificar versão" => ["Check version", "Verificar versión"],
-        "Dados antigos. Verifique se o app ainda está instalado." => [
-            "Old data. Check whether the app is still installed.",
-            "Datos antiguos. Comprueba si la app sigue instalada.",
-        ],
-        "Mesmo nome em várias pastas" => [
-            "Same name in multiple folders",
-            "Mismo nombre en varias carpetas",
-        ],
         "Rápida" => ["Quick", "Rápida"],
         "Equilibrada" => ["Balanced", "Equilibrada"],
         "Profunda" => ["Deep", "Profunda"],

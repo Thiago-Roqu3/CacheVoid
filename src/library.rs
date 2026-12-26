@@ -34,17 +34,9 @@ pub struct Prefs {
     pub categories: Vec<String>,
     pub folders: Vec<PathBuf>,
     pub apps: Vec<String>,
-    pub guard: bool,
-    pub low_gb: u32,
-    pub growth_mb: u32,
-    pub days: u32,
-    pub last_run: u64,
-    pub quiet: bool,
-    pub startup: bool,
-    pub pause_games: bool,
-    pub on_close: String,
     pub language: u8,
     pub updates: bool,
+    pub auto_install: bool,
     pub reduced_motion: bool,
 }
 pub fn data(name: &str) -> io::Result<PathBuf> {
@@ -53,15 +45,69 @@ pub fn data(name: &str) -> io::Result<PathBuf> {
         .filter(|p| p.is_absolute())
         .ok_or_else(|| io::Error::other("Perfil indisponível"))?
         .join("CacheVoid");
-    fs::create_dir_all(&root)?;
-    Ok(root.join(name))
+    local_file(&root, name)
 }
-pub fn load<T: serde::de::DeserializeOwned + Default>(name: &str) -> io::Result<T> {
-    match fs::read(data(name)?) {
-        Ok(b) => serde_json::from_slice(&b).map_err(io::Error::other),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(T::default()),
+fn local_file(root: &Path, name: &str) -> io::Result<PathBuf> {
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    fs::create_dir_all(root)?;
+    if !crate::cache::checked(root)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    let path = root.join(name);
+    match crate::cache::checked(&path) {
+        Ok(m) if m.is_file() => Ok(path),
+        Ok(_) => Err(io::ErrorKind::InvalidInput.into()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(path),
         Err(e) => Err(e),
     }
+}
+const MAX_JSON: u64 = 8 * 1024 * 1024;
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> io::Result<T> {
+    use std::{
+        io::Read,
+        os::windows::fs::{MetadataExt, OpenOptionsExt},
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)?;
+    let meta = file.metadata()?;
+    if !meta.is_file()
+        || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || meta.len() > limit
+    {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    serde_json::from_slice(&bytes).map_err(io::Error::other)
+}
+pub fn load_optional<T: serde::de::DeserializeOwned>(
+    name: &str,
+    limit: u64,
+) -> io::Result<Option<T>> {
+    match read_json(&data(name)?, limit) {
+        Ok(value) => Ok(Some(value)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+pub fn load<T: serde::de::DeserializeOwned + Default>(name: &str) -> io::Result<T> {
+    Ok(load_optional(name, MAX_JSON)?.unwrap_or_default())
 }
 pub fn save<T: Serialize>(name: &str, value: &T) -> io::Result<()> {
     let path = data(name)?;
@@ -79,6 +125,10 @@ pub fn save<T: Serialize>(name: &str, value: &T) -> io::Result<()> {
         let mut writer = io::BufWriter::new(file);
         serde_json::to_writer(&mut writer, value).map_err(io::Error::other)?;
         writer.flush()?;
+        if writer.get_ref().metadata()?.len() > MAX_JSON {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        writer.get_ref().sync_all()?;
         drop(writer);
         fs::rename(&tmp, path)
     })();
@@ -165,6 +215,29 @@ impl Receipt {
         }
         result
     }
+}
+#[test]
+fn local_data_is_bounded_and_confined() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in [
+        "",
+        ".",
+        "..",
+        "../settings.json",
+        r"C:\settings.json",
+        "a:stream",
+        "a.",
+    ] {
+        assert!(local_file(dir.path(), name).is_err());
+    }
+    let path = local_file(dir.path(), "settings.json").unwrap();
+    fs::write(&path, b"{}").unwrap();
+    assert!(read_json::<Prefs>(&path, 2).is_ok());
+    assert!(read_json::<Prefs>(&path, 1).is_err());
+    fs::write(&path, b"{").unwrap();
+    assert!(read_json::<Prefs>(&path, MAX_JSON).is_err());
+    fs::create_dir(dir.path().join("reports.json")).unwrap();
+    assert!(local_file(dir.path(), "reports.json").is_err());
 }
 #[test]
 fn exclusion_in_both_directions() {
