@@ -167,7 +167,7 @@ pub fn t(pt: &'static str) -> &'static str {
         ],
         "Cancelar" => ["Cancel", "Cancelar"],
         "Rápida" => ["Quick", "Rápida"],
-        "Equilibrada" => ["Balanced", "Equilibrada"],
+        "Padrão" => ["Standard", "Estándar"],
         "Profunda" => ["Deep", "Profunda"],
         "Personalizada" => ["Custom", "Personalizada"],
         "Temporários recentes" => ["Recent temporary files", "Temporales recientes"],

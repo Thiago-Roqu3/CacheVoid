@@ -307,17 +307,17 @@ fn starts_group(i: usize) -> bool {
 
 #[derive(Clone, Copy)]
 enum Preset {
-    Light,
-    Gaming,
+    Maximum,
     Privacy,
 }
 impl Preset {
     fn label(self) -> String {
         match self {
-            Self::Light => localized!("PC leve", "Lightweight PC", "PC ligero"),
-            Self::Gaming => {
-                localized!("Jogos e resposta", "Gaming and input", "Juegos y respuesta")
-            }
+            Self::Maximum => localized!(
+                "Desempenho máximo",
+                "Maximum performance",
+                "Máximo rendimiento"
+            ),
             Self::Privacy => {
                 localized!("Menos sugestões", "Fewer suggestions", "Menos sugerencias")
             }
@@ -325,15 +325,13 @@ impl Preset {
     }
     fn includes(self, setting: &Setting) -> bool {
         match self {
-            Self::Light => {
+            Self::Maximum => {
                 setting.group == Group::Interface && setting.name != "TaskbarEndTask"
                     || matches!(
                         setting.name,
                         "SilentInstalledAppsEnabled" | "AppCaptureEnabled" | "ShowStartupPanel"
                     )
-            }
-            Self::Gaming => {
-                setting.group == Group::Games
+                    || setting.group == Group::Games
                     || matches!(
                         setting.name,
                         "MouseSpeed"
@@ -434,7 +432,7 @@ impl Preferences {
                     self.report.clear();
                 }
                 ui.menu_button(localized!("Perfis…", "Presets…", "Perfiles…"), |ui| {
-                    for preset in [Preset::Light, Preset::Gaming, Preset::Privacy] {
+                    for preset in [Preset::Maximum, Preset::Privacy] {
                         if ui.button(preset.label()).clicked() {
                             self.query.clear();
                             self.select(|s| preset.includes(s), false);

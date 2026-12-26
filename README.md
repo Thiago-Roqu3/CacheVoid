@@ -13,7 +13,7 @@
 
 O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, funciona sem instalação e permite limpar arquivos offline.
 
-**Novidades da [versão 2.2.0](CHANGELOG.md)** · Gerenciador de inicialização integrado, saúde do SSD por unidade, novos perfis de ajustes e atualização automática opcional. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.2.1](CHANGELOG.md)** · [Desempenho máximo](#dynamic-boost-performance), verificação do estacionamento de núcleos em tempo real e proteção de pastas de código-fonte. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -50,7 +50,7 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** inclui os itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
 
-Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por nome, caminho e processo é uma estimativa. Mantenha backups. A validação pode rejeitar arquivos em uso ou alterados. Pastas parcialmente removidas podem gerar uma falha. A variação de espaço livre também depende de outras gravações no disco.
+A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por nome, caminho e processo é uma estimativa. Mantenha backups. A validação pode rejeitar arquivos em uso ou alterados. Pastas parcialmente removidas podem gerar uma falha. A variação de espaço livre também depende de outras gravações no disco.
 
 ## Otimização do PC
 
@@ -72,7 +72,7 @@ O **Gerenciador de inicialização** funciona dentro do CacheVoid. Os atalhos pa
 
 O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo CacheVoid, restaure esse ajuste antes de aplicar 0 ms. O grupo **Jogos** permite ocultar o painel inicial da Game Bar. O grupo **Privacidade** permite desativar a personalização com dados de diagnóstico.
 
-Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Os perfis **PC leve**, **Jogos e resposta** e **Menos sugestões** preparam uma seleção para revisão. **Grupo** seleciona uma categoria. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
+Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Os perfis **Desempenho máximo** e **Menos sugestões** preparam uma seleção para revisão. **Grupo** seleciona uma categoria. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
 
 Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
 
@@ -109,11 +109,14 @@ O painel usa as APIs de configuração de DNS do Windows 10 build 19041 ou poste
 
 ### Dynamic Boost Performance
 
-Na primeira abertura, o CacheVoid oferece o plano quando ele ainda não está ativo e não existe restauração pendente. **Manter plano atual** deixa o Windows como está. Para ativar depois, abra **Otimização do PC → Energia**.
+Abra **Otimização do PC → Energia** para ativar o **Dynamic Boost Performance - Max**. Na primeira abertura desta versão, o CacheVoid também oferece a ativação se o perfil precisar ser instalado ou atualizado. O plano só muda após confirmação.
 
-- **Instalar e ativar** cria uma cópia do plano local e aplica os ajustes de CPU incluídos no executável. Preserva as configurações de tela, disco e botões de energia. Os estados mínimo e máximo do processador ficam em 100% na tomada e na bateria. A política de boost na tomada e os ajustes de estacionamento de núcleos respeitam os recursos disponíveis.
-- Se já houver um plano com o mesmo nome, **Ativar Dynamic Boost** usa o plano instalado. Em caso de nomes duplicados, o app interrompe a operação para evitar uma escolha ambígua.
-- **Restaurar anterior** volta ao plano salvo antes da ativação e mantém o novo plano instalado. A política do dispositivo pode impedir a criação ou a troca. O ganho de desempenho varia. Consumo, temperatura e ruído podem aumentar e a bateria pode durar menos.
+1. **Instalar e ativar** cria uma cópia do plano atual, preservando as configurações de tela, disco e botões. O app confere os parâmetros antes de reutilizar um plano existente. Se houver mais de um plano compatível e a escolha for ambígua, ele interrompe a operação.
+2. **Desempenho máximo** define os estados mínimo e máximo da CPU em 100% e solicita que todos os núcleos permaneçam disponíveis na tomada e na bateria. Em dispositivos compatíveis, também solicita boost agressivo, prioridade de desempenho e remove o teto de frequência do plano. A frequência real varia com o hardware, a temperatura e a carga.
+3. **Verifique os contadores** de processadores lógicos disponíveis e estacionados. A tela consulta o Windows a cada segundo. Um processador disponível pode estar ocioso. O [CPMinCores em 100%](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-core-parking-cpmincores) desativa o estacionamento pelo algoritmo de energia. Se o limite global estiver em zero, o app mostra a correção antes de aplicá-la. Pode ser necessário abrir como administrador.
+4. **Restaurar anterior** reativa o plano salvo e mantém a cópia instalada. Se o app corrigiu o limite global, também restaura o valor anterior. Preserve a pasta de backups.
+
+O uso de energia, a temperatura e o ruído podem aumentar. Em notebooks, a bateria pode durar menos. As proteções térmicas e os ajustes de segurança do Windows permanecem independentes do plano.
 
 ### Manutenção
 
@@ -125,7 +128,7 @@ Veja a [comparação com o painel de referência](COBERTURA.md) para conhecer os
 
 Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais opções** para consultar o Histórico.
 
-- **Ajustes** oferece os perfis Rápida, Equilibrada, Profunda e Personalizada. Desenvolvimento pode exigir novos downloads. Salve os ajustes antes de sair.
+- **Ajustes** oferece os perfis Rápida, Padrão, Profunda e Personalizada. Desenvolvimento pode exigir novos downloads. Salve os ajustes antes de sair.
 - **Histórico** registra até 100 limpezas, com grupos, falhas e espaço livre por unidade.
 
 Ao iniciar com `--tray`, o CacheVoid usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.

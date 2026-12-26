@@ -242,13 +242,26 @@ fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
     let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
     // MoveFileW refuses an existing destination, including an earlier backup.
-    if unsafe {
-        windows_sys::Win32::Storage::FileSystem::MoveFileW(wide(from).as_ptr(), wide(to).as_ptr())
-    } == 0
-    {
-        return Err(Error::last_os_error());
+    let (from, to) = (wide(from), wide(to));
+    let mut delays = [20, 40, 80, 160, 320].into_iter();
+    loop {
+        if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileW(from.as_ptr(), to.as_ptr()) }
+            != 0
+        {
+            return Ok(());
+        }
+        let error = Error::last_os_error();
+        // An executable may still be opening. Never retry conflicts or denied access.
+        if error.raw_os_error()
+            != Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32)
+        {
+            return Err(error);
+        }
+        let Some(ms) = delays.next() else {
+            return Err(error);
+        };
+        thread::sleep(std::time::Duration::from_millis(ms));
     }
-    Ok(())
 }
 fn swap(dest: &Path, tmp: &Path, backup: &Path) -> io::Result<()> {
     move_new(dest, backup)?;
@@ -405,6 +418,27 @@ fn replace_running_copy() {
     result.unwrap();
     assert_eq!(std::fs::read(dest).unwrap().len(), next.len());
 }
+#[test]
+fn update_waits_for_a_temporary_file_lock() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("locked.exe");
+    let dest = dir.path().join("previous.bak");
+    std::fs::write(&source, b"original").unwrap();
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&source)
+        .unwrap();
+    let release = thread::spawn(move || {
+        thread::sleep(std::time::Duration::from_millis(45));
+        drop(file);
+    });
+    move_new(&source, &dest).unwrap();
+    release.join().unwrap();
+    assert_eq!(std::fs::read(dest).unwrap(), b"original");
+}
+
 #[test]
 fn rollback_and_backup_collision() {
     let dir = tempfile::tempdir().unwrap();

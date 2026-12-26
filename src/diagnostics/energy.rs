@@ -13,19 +13,24 @@ use std::{
 
 mod profile;
 const PLAN_NAME: &str = "Dynamic Boost Performance";
+const MAX_PLAN: &str = "Dynamic Boost Performance - Max";
 const BACKUP: &str = "power-backup.json";
-const OFFER: &str = "power-offer.json";
+const OFFER: &str = "power-offer-max.json";
 
 #[derive(serde::Serialize, serde::Deserialize, Clone, PartialEq)]
 struct Change {
     old: String,
     new: String,
+    #[serde(default)]
+    fixed_limit: bool,
 }
 #[derive(PartialEq)]
 struct Plans {
     current: String,
     choices: Vec<(String, String)>,
     undo: Option<Change>,
+    verified: Vec<String>,
+    limit: u32,
 }
 fn guid(s: &str) -> bool {
     s.len() == 36
@@ -58,12 +63,23 @@ fn parse_plans(list: &str, active: &str) -> io::Result<Plans> {
         current,
         choices,
         undo: None,
+        verified: Vec::new(),
+        limit: 100,
     })
 }
 fn plans() -> io::Result<Plans> {
     let list = report(&Report([""; 3], "powercfg.exe", &["/list"]))?;
     let mut state = parse_plans(&list, &report(&REPORTS[0])?)?;
     state.undo = library::load(BACKUP)?;
+    state.limit = profile::parking_limit()?;
+    for (id, _) in &state.choices {
+        let name = state.name(id);
+        if (name.eq_ignore_ascii_case(PLAN_NAME) || name.eq_ignore_ascii_case(MAX_PLAN))
+            && profile::configured(id)?
+        {
+            state.verified.push(id.clone());
+        }
+    }
     Ok(state)
 }
 
@@ -115,42 +131,74 @@ impl Plans {
             })
             .unwrap_or("?")
     }
+    fn restore(&self) -> Option<&str> {
+        self.undo
+            .as_ref()
+            .filter(|b| b.new == self.current && self.valid_backup(b))
+            .map(|b| b.old.as_str())
+    }
+    fn valid_backup(&self, b: &Change) -> bool {
+        guid(&b.old)
+            && guid(&b.new)
+            && b.old != b.new
+            && (self.current == b.new || self.current == b.old)
+            && self.choices.iter().any(|(id, _)| id == &b.old)
+    }
     fn action(&self) -> Action<'_> {
         if let Some(b) = &self.undo {
-            if guid(&b.old)
-                && guid(&b.new)
-                && b.old != b.new
-                && (self.current == b.new || self.current == b.old)
-                && self.choices.iter().any(|(id, _)| id == &b.old)
-            {
+            if !self.valid_backup(b) {
+                return Action::Conflict;
+            }
+            if b.old == self.current && b.fixed_limit {
                 return Action::Restore(&b.old);
             }
-            return Action::Conflict;
         }
-        let mut matches = self
-            .choices
-            .iter()
-            .filter(|(id, _)| self.name(id).eq_ignore_ascii_case(PLAN_NAME));
-        let Some((id, _)) = matches.next() else {
-            return Action::Install;
-        };
-        if matches.next().is_some() {
-            Action::Conflict
-        } else if id == &self.current {
-            Action::Active
+        if self.verified.contains(&self.current) && self.limit >= 100 {
+            return self
+                .restore()
+                .map(Action::Restore)
+                .unwrap_or(Action::Active);
+        }
+        // A matching name alone does not establish the CPU policy. Keep
+        // earlier plans intact and build a new copy when settings have drifted.
+        let mut ready = self.verified.iter().filter(|id| *id != &self.current);
+        match (ready.next(), ready.next()) {
+            (Some(_), Some(_)) => Action::Conflict,
+            (Some(id), None) => Action::Activate(id),
+            _ => Action::Install,
+        }
+    }
+    fn selected(&self, restore: bool) -> Action<'_> {
+        if restore {
+            self.restore()
+                .map(Action::Restore)
+                .unwrap_or(Action::Conflict)
         } else {
-            Action::Activate(id)
+            self.action()
         }
     }
 }
 
-fn powercfg() -> io::Result<Command> {
+fn activate(id: &str) -> io::Result<()> {
+    if !guid(id) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
     let mut cmd = Command::new(system_file("powercfg.exe").ok_or(io::ErrorKind::NotFound)?);
-    cmd.creation_flags(0x08000000);
-    Ok(cmd)
+    let output = cmd
+        .creation_flags(0x08000000)
+        .args(["/setactive", id])
+        .output()?;
+    if !output.status.success() {
+        return Err(io::Error::other(localized!(
+            "O Windows recusou a mudança de plano.",
+            "Windows refused to switch plans.",
+            "Windows rechazó el cambio de plan."
+        )));
+    }
+    Ok(())
 }
 
-fn apply_plan(view: Plans) -> io::Result<Plans> {
+fn apply_plan(view: Plans, restore: bool) -> io::Result<Plans> {
     let _lock = std::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -160,69 +208,95 @@ fn apply_plan(view: Plans) -> io::Result<Plans> {
     if plans()? != view {
         return Err(io::Error::other("Revisão desatualizada"));
     }
-
-    let mut new_plan = None;
-    let created_id;
-    let (dest, restore) = match view.action() {
-        Action::Install => {
-            let draft = profile::create(&view.current, PLAN_NAME)?;
-            created_id = draft.id();
-            let installed = plans()?;
-            if installed.current != view.current
-                || installed.action() != Action::Activate(&created_id)
-            {
-                return Err(io::Error::other("Falha na verificação do novo plano."));
-            }
-            new_plan = Some(draft);
-            (created_id.as_str(), false)
+    let action = view.selected(restore);
+    if let Action::Restore(old) = action {
+        let fixed = view.undo.as_ref().is_some_and(|b| b.fixed_limit);
+        if fixed && !matches!(view.limit, 0 | 100) {
+            return Err(io::Error::other("CPMinCores • configuração alterada"));
         }
-        Action::Activate(id) => (id, false),
-        Action::Restore(id) => (id, true),
-        _ => return Err(io::Error::other("Plano indisponível")),
-    };
-    if !restore {
-        library::save(
-            BACKUP,
-            &Change {
-                old: view.current.clone(),
-                new: dest.into(),
-            },
-        )?;
+        if old != view.current {
+            activate(old)?;
+        }
+        if plans()?.current != old {
+            return Err(io::Error::other("Falha ao restaurar plano"));
+        }
+        if fixed && view.limit == 100 {
+            profile::change_limit(100, 0)?;
+            activate(old)?;
+        }
+        std::fs::remove_file(library::data(BACKUP)?)?;
+        return plans();
     }
-    if dest != view.current {
-        let output = powercfg().and_then(|mut cmd| cmd.args(["/setactive", dest]).output());
-        if !output.is_ok_and(|out| out.status.success()) {
-            // Discard only a new backup if the original plan is still active.
-            if !restore && plans().is_ok_and(|p| p.current == view.current) {
+    if !matches!(action, Action::Install | Action::Activate(_)) {
+        return Err(io::Error::other("Plano indisponível"));
+    }
+    if view.limit != 0 && view.limit < 100 {
+        return Err(io::Error::other(format!("CPMinCores • {}%", view.limit)));
+    }
+    let fix = view.limit == 0;
+    if fix {
+        profile::change_limit(0, 100)?;
+    }
+    let result = install(&view, action, fix);
+    if result.is_err() && fix && plans().is_ok_and(|p| p.current == view.current) {
+        profile::change_limit(100, 0)?;
+    }
+    result
+}
+
+fn install(view: &Plans, action: Action<'_>, fix: bool) -> io::Result<Plans> {
+    let (draft, dest) = match action {
+        Action::Install => {
+            let draft = profile::create(&view.current, MAX_PLAN)?;
+            let id = draft.id();
+            (Some(draft), id)
+        }
+        Action::Activate(id) => (None, id.to_owned()),
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let preview = plans()?;
+    if preview.current != view.current
+        || preview.undo != view.undo
+        || !preview.verified.contains(&dest)
+        || preview.limit < 100
+    {
+        return Err(io::Error::other("Falha ao verificar a configuração de CPU"));
+    }
+    let previous = view.undo.as_ref();
+    let backup = Change {
+        old: previous.map_or_else(|| view.current.clone(), |b| b.old.clone()),
+        new: dest.clone(),
+        fixed_limit: fix || previous.is_some_and(|b| b.fixed_limit),
+    };
+    if backup.new == backup.old {
+        return Err(io::Error::other("Conflito com o plano anterior"));
+    }
+    library::save(BACKUP, &backup)?;
+    if let Err(error) = activate(&dest) {
+        if plans().is_ok_and(|p| p.current == view.current) {
+            if let Some(previous) = previous {
+                library::save(BACKUP, previous)?;
+            } else {
                 std::fs::remove_file(library::data(BACKUP)?)?;
             }
-            return Err(io::Error::other(localized!(
-                "O Windows recusou a mudança de plano.",
-                "Windows refused to switch plans.",
-                "Windows rechazó el cambio de plan."
-            )));
         }
+        return Err(error);
     }
-    if let Some(draft) = new_plan {
-        // The active plan now belongs to Windows, even if reading it back fails.
+    if let Some(draft) = draft {
         draft.keep();
     }
-    let mut updated = plans()?;
-    if updated.current != dest {
+    let updated = plans()?;
+    if updated.current != dest || updated.limit < 100 || !updated.verified.contains(&dest) {
         return Err(io::Error::other("Falha ao verificar plano"));
-    }
-    if restore {
-        std::fs::remove_file(library::data(BACKUP)?)?;
-        updated.undo = None;
     }
     Ok(updated)
 }
 
 fn warning() -> String {
     localized!(
-        "O perfil incluído define o estado mínimo do processador em 100%, inclusive na bateria. Pode aumentar consumo, temperatura e ruído. O ganho depende do PC.",
-        "The included plan sets minimum processor state to 100%, even on battery. Power use, heat and noise may increase. Gains vary by PC.",
-        "El plan incluido fija el estado mínimo del procesador al 100%, incluso con batería. Puede aumentar el consumo, la temperatura y el ruido. El resultado depende del equipo."
+        "Estado mínimo e máximo da CPU em 100%, sem estacionamento de núcleos e com boost agressivo na tomada e na bateria. Pode aumentar o consumo, a temperatura e o ruído.",
+        "100% CPU state and unparked cores, aggressive boost and performance priority on AC and battery. Power use, heat and noise may increase.",
+        "Estado de CPU y núcleos disponibles al 100%, boost agresivo y prioridad al rendimiento con corriente y batería. Puede aumentar el consumo, la temperatura y el ruido."
     )
 }
 
@@ -230,6 +304,9 @@ fn warning() -> String {
 pub struct Energy {
     state: Option<Plans>,
     pending: bool,
+    restoring: bool,
+    parking: Option<(u32, u32)>,
+    sampled: Option<std::time::Instant>,
     msg: String,
     job: Option<JoinHandle<io::Result<Plans>>>,
     offer: Option<bool>,
@@ -238,6 +315,8 @@ pub struct Energy {
 impl Energy {
     fn refresh(&mut self) {
         self.pending = false;
+        self.restoring = false;
+        self.sampled = None;
         self.state = None;
         self.msg.clear();
         self.job = Some(std::thread::spawn(plans));
@@ -275,7 +354,10 @@ impl Energy {
         };
         self.pending = false;
         self.msg.clear();
-        self.job = Some(std::thread::spawn(move || apply_plan(view)));
+        let restore = self.restoring;
+        self.restoring = false;
+        self.sampled = None;
+        self.job = Some(std::thread::spawn(move || apply_plan(view, restore)));
         ui.ctx().request_repaint();
     }
 
@@ -283,7 +365,7 @@ impl Energy {
         let Some(view) = &self.state else {
             return false;
         };
-        let action = view.action();
+        let action = view.selected(self.restoring);
         let mut apply = false;
         let mut cancel = false;
         let modal = egui::Modal::new(egui::Id::unique("power-plan")).show(ui.ctx(), |ui| {
@@ -291,15 +373,30 @@ impl Energy {
             ui.label(egui::RichText::new(PLAN_NAME).font(bold(21.)));
             let dest = match action {
                 Action::Restore(id) => view.name(id),
-                _ => PLAN_NAME,
+                Action::Activate(id)=>view.name(id),
+                _ => MAX_PLAN,
             };
             ui.colored_label(CYAN, format!("{}  →  {dest}", view.name(&view.current)));
             if !matches!(action, Action::Restore(_)) {
                 ui.label(warning());
+                if view.limit==0 {
+                    ui.colored_label(CYAN, localized!(
+                        "O Windows limita CPMinCores a 0%. A correção altera esse limite global para 100% e pode exigir administrador.",
+                        "Windows caps CPMinCores at 0%. This changes the system-wide limit to 100% and may require administrator rights.",
+                        "Windows limita CPMinCores al 0%. La corrección cambia el límite global al 100% y puede requerir administrador."
+                    ));
+                }
                 ui.weak(localized!(
                     "Você pode voltar ao plano anterior em Otimização do PC → Energia.",
                     "Restore your previous plan in PC optimization → Power.",
                     "Vuelve al plan anterior en Optimización del PC → Energía."
+                ));
+            }
+            if matches!(action,Action::Restore(_)) && view.undo.as_ref().is_some_and(|b|b.fixed_limit) {
+                ui.weak(localized!(
+                    "A restauração também devolve o limite global de CPMinCores a 0%.",
+                    "Restoring also returns the global CPMinCores limit to 0%.",
+                    "Al restaurar, el límite global de CPMinCores vuelve al 0%."
                 ));
             }
             ui.add_space(6.);
@@ -319,6 +416,7 @@ impl Energy {
         });
         if cancel || modal.should_close() {
             self.pending = false;
+            self.restoring = false;
             false
         } else if apply {
             self.apply(ui);
@@ -365,9 +463,9 @@ impl Energy {
             "\u{e945}",
             PLAN_NAME,
             &localized!(
-                "Plano de energia incluído no CacheVoid",
-                "Power plan included with CacheVoid",
-                "Plan de energía incluido en CacheVoid"
+                "Desempenho máximo",
+                "Maximum performance",
+                "Máximo rendimiento"
             ),
             IRIS,
         );
@@ -401,6 +499,26 @@ impl Energy {
             ui.colored_label(crate::RED, &self.msg);
         }
         let Some(view) = &self.state else { return };
+        let interval = std::time::Duration::from_secs(1);
+        if self.sampled.is_none_or(|last| last.elapsed() >= interval) {
+            self.parking = profile::parking().ok();
+            self.sampled = Some(std::time::Instant::now());
+        }
+        ui.ctx().request_repaint_after(interval);
+        if let Some((parked, total)) = self.parking {
+            let available = total - parked;
+            ui.colored_label(if parked==0 {CYAN} else {egui::Color32::from_rgb(255,190,96)},localized!(
+                "{available}/{total} processadores lógicos disponíveis   ·   {parked} estacionados",
+                "{available}/{total} logical processors unparked   ·   {parked} parked",
+                "{available}/{total} procesadores lógicos disponibles   ·   {parked} aparcados"
+            ));
+        } else {
+            ui.weak(localized!(
+                "Leitura de núcleos indisponível",
+                "Core status unavailable",
+                "Estado de núcleos no disponible"
+            ));
+        }
         frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
@@ -430,9 +548,17 @@ impl Energy {
                 }
                 _ => {
                     if ui.add(button(&action.label(), true)).clicked() {
+                        self.restoring = false;
                         self.pending = true;
                     }
                 }
+            }
+            if !matches!(action, Action::Restore(_))
+                && let Some(id) = view.restore()
+                && ui.button(Action::Restore(id).label()).clicked()
+            {
+                self.restoring = true;
+                self.pending = true;
             }
         });
         if self.pending {
@@ -465,6 +591,25 @@ mod tests {
         }
     }
     #[test]
+    fn early_plans_are_checked_before_reuse() {
+        let list = format!("GUID: {PREVIOUS} (Original)\nGUID: {PLAN_ID} ({PLAN_NAME})");
+        let mut state = parse_plans(&list, PLAN_ID).unwrap();
+        let legacy = format!(r#"{{"old":"{PREVIOUS}","new":"{PLAN_ID}"}}"#);
+        state.undo = Some(serde_json::from_str(&legacy).unwrap());
+        assert_eq!(state.action(), Action::Install);
+        assert_eq!(state.selected(true), Action::Restore(PREVIOUS));
+        state.verified.push(PLAN_ID.into());
+        state.limit = 0;
+        assert_eq!(state.action(), Action::Install);
+        state.limit = 100;
+        assert_eq!(state.action(), Action::Restore(PREVIOUS));
+        state.current = PREVIOUS.into();
+        assert_eq!(state.action(), Action::Activate(PLAN_ID));
+        state.verified.clear();
+        assert_eq!(state.action(), Action::Install);
+    }
+
+    #[test]
     fn validate_power_ids() {
         assert!(!guid("/setactive"));
         assert!(!guid("00000000-0000-0000-0000-00000000000z"));
@@ -473,18 +618,21 @@ mod tests {
         assert_eq!(missing.action(), Action::Install);
         list.push_str(&format!("\nGUID: {PLAN_ID} ({PLAN_NAME})"));
         let mut state = parse_plans(&list, PREVIOUS).unwrap();
+        assert_eq!(state.action(), Action::Install);
+        state.verified.push(PLAN_ID.into());
         assert_eq!(state.action(), Action::Activate(PLAN_ID));
         state.current = PLAN_ID.into();
         assert_eq!(state.action(), Action::Active);
         state.undo = Some(Change {
             old: PREVIOUS.into(),
             new: PLAN_ID.into(),
+            fixed_limit: false,
         });
         assert_eq!(state.action(), Action::Restore(PREVIOUS));
         state.current = "other".into();
         assert_eq!(state.action(), Action::Conflict);
         state.undo = None;
-        state.choices.push(state.choices[1].clone());
+        state.verified.push(PLAN_ID.into());
         assert_eq!(state.action(), Action::Conflict);
         assert!(plans().is_ok());
     }

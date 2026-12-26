@@ -21,7 +21,7 @@ impl Profile {
     pub fn label(self) -> &'static str {
         match self {
             Self::Quick => crate::l10n::t("Rápida"),
-            Self::Balanced => crate::l10n::t("Equilibrada"),
+            Self::Balanced => crate::l10n::t("Padrão"),
             Self::Deep => crate::l10n::t("Profunda"),
             Self::Custom => crate::l10n::t("Personalizada"),
         }

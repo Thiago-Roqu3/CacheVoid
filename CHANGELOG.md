@@ -1,5 +1,23 @@
 # Histórico de versões
 
+## 2.2.1 · 26 de dezembro de 2026
+
+### Desempenho máximo
+
+- **Energia** agora mostra a quantidade de processadores lógicos estacionados e disponíveis, atualizada a cada segundo. A medição usa os dados do Windows.
+- **Dynamic Boost Performance - Max** define os estados mínimo e máximo da CPU e os limites de núcleos em 100% na tomada e na bateria. Solicita boost agressivo e prioridade de desempenho nos dispositivos compatíveis.
+- **Correção do estacionamento** verifica o limite global de CPMinCores. Se estiver travado em zero, o app informa a correção antes de aplicar e salva o estado anterior para restauração. A alteração pode exigir administrador.
+- **Planos anteriores** passam por verificação dos parâmetros. Quando um perfil antigo está incompleto, o app oferece uma nova cópia sem sobrescrever o original.
+- **Ajustes** reúne os perfis PC leve e Jogos e resposta em Desempenho máximo. O perfil de limpeza Equilibrada passa a se chamar Padrão e mantém a seleção de categorias.
+- **Limpeza** protege as pastas de código-fonte chamadas `src`, inclusive quando contêm módulos com o nome `cache`.
+- **Atualizador** tenta novamente por um curto intervalo quando o Windows mantém o executável temporariamente em uso. Backups existentes continuam protegidos.
+
+### Como usar
+
+Saia do CacheVoid pela bandeja, confira o SHA-256 e substitua o executável. Abra **Otimização do PC → Energia**, confirme a ativação e confira os contadores. Para desfazer, use **Restaurar anterior**.
+
+Manter os núcleos disponíveis pode aumentar o consumo, a temperatura e o ruído, sobretudo em notebooks. A frequência efetiva depende da carga de trabalho e dos limites do hardware. As proteções do Windows permanecem independentes do perfil.
+
 ## 2.2.0 · 26 de dezembro de 2026
 
 ### O que mudou

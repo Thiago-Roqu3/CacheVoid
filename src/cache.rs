@@ -136,6 +136,7 @@ fn protected_name(p: &Path, n: &str) -> bool {
             | "trash"
             | ".trash"
             | ".git"
+            | "src"
             | "localhistory"
             | ".svn"
     ) || n.starts_with(".trash-")
@@ -1000,6 +1001,22 @@ fn snapshot_includes_current_executable() {
         .to_ascii_lowercase();
     assert!(processes().unwrap().contains(&stem));
 }
+#[test]
+fn source_modules_named_cache_are_not_cleanup_targets() {
+    let tmp = tempfile::tempdir().unwrap();
+    let module = tmp.path().join("src/cache");
+    fs::create_dir_all(&module).unwrap();
+    fs::write(module.join("ide.rs"), "mod example;").unwrap();
+    assert!(
+        scan(&[tmp.path().into()], &AtomicBool::new(false))
+            .unwrap()
+            .items
+            .is_empty()
+    );
+    let review = inspect(&module, &AtomicBool::new(false)).unwrap();
+    assert!(validate(&[tmp.path().into()], &review).is_err());
+}
+
 #[test]
 fn bulk_cannot_remove_protected_descendants_or_project_roots() {
     let tmp = tempfile::tempdir().unwrap();
