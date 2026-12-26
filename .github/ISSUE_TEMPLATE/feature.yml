@@ -1,0 +1,16 @@
+name: Sugerir melhoria
+description: Proponha uma mudança no CacheVoid.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Qual problema você quer resolver?
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Como seria o resultado ideal?
+    validations:
+      required: true

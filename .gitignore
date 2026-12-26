@@ -1,0 +1,13 @@
+/target/
+/dist/
+/CacheVoid.exe
+/.cargo/
+/.vscode/
+/.idea/
+.env
+.env.*
+*.pfx
+*.pem
+*.log
+Thumbs.db
+Desktop.ini

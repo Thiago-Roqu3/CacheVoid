@@ -1,0 +1,26 @@
+name: Relatar problema
+description: Informe um comportamento inesperado no Windows.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remova dados pessoais. Para falhas de segurança, consulte SECURITY.md.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do CacheVoid e do Windows
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir usando dados de teste
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: O que você esperava e o que aconteceu
+    validations:
+      required: true
