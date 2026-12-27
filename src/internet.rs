@@ -135,7 +135,7 @@ impl Panel {
         if let Some(job) = &self.job {
             if !job.is_finished() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::ui::motion::loading(ui);
                     ui.weak(localized!(
                         "Consultando a rede…",
                         "Reading network settings…",

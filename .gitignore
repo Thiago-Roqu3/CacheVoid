@@ -2,7 +2,9 @@
 /dist/
 /CacheVoid.exe
 /src/dynamic-boost-performance.pow
-/.cargo/
+/.cargo/*
+!/.cargo/config.toml
+/TRTweaks.exe
 /.vscode/
 /.idea/
 .env

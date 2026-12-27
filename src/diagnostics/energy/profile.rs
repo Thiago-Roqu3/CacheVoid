@@ -263,7 +263,7 @@ pub(super) fn create(previous: &str, name: &str) -> io::Result<Draft> {
     })?);
     settings_match(&draft.0, true)?;
     let title: Vec<_> = name.encode_utf16().chain([0]).collect();
-    let desc: Vec<_> = "CacheVoid · Dynamic Boost Performance"
+    let desc: Vec<_> = "TR Tweaks · Dynamic Boost Performance"
         .encode_utf16()
         .chain([0])
         .collect();
@@ -307,11 +307,11 @@ mod tests {
             return;
         }
         let before = super::super::plans().unwrap();
-        let draft = create(&before.current, "CacheVoid temporary test").unwrap();
+        let draft = create(&before.current, "TR Tweaks temporary test").unwrap();
         assert!(configured(&draft.id()).unwrap());
         let after = super::super::plans().unwrap();
         assert_eq!(after.current, before.current);
-        assert_eq!(after.name(&draft.id()), "CacheVoid temporary test");
+        assert_eq!(after.name(&draft.id()), "TR Tweaks temporary test");
         drop(draft);
         assert!(super::super::plans().unwrap() == before);
     }

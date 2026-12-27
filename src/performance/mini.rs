@@ -103,9 +103,9 @@ impl Mini {
         let data = Arc::clone(&worker.data);
         let close = Arc::clone(&worker.close);
         ctx.show_viewport_deferred(
-            egui::ViewportId::from_hash_of("cachevoid-mini"),
+            egui::ViewportId::from_hash_of("tr-tweaks-mini"),
             egui::ViewportBuilder::default()
-                .with_title("CacheVoid")
+                .with_title("TR Tweaks")
                 .with_taskbar(false)
                 .with_decorations(false)
                 .with_inner_size([316., 64.])

@@ -152,42 +152,69 @@ pub(crate) fn toggle(ui: &mut Ui, on: &mut bool, label: &str) -> egui::Response 
     p.galley(rect.left_center() - vec2(0., text.size().y / 2.), text, FG);
     hit.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
-// A stack of open contours echoes the C in the CacheVoid mark.
-pub(super) fn contours(ui: &Ui, r: Rect, phase: f32) {
+pub(crate) fn register_logo(ctx: &egui::Context, logo: egui::TextureId) {
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tr.logo"), logo));
+}
+
+pub(crate) fn loading(ui: &mut Ui) {
+    let (rect, _) = ui.allocate_exact_size(vec2(36., 36.), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let phase = if enabled(ui) {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(33));
+        ui.input(|i| i.time as f32) * 3.
+    } else {
+        0.
+    };
+    if let Some(id) = ui
+        .ctx()
+        .data(|d| d.get_temp::<egui::TextureId>(egui::Id::unique("tr.logo")))
+    {
+        emblem(ui, rect.center(), 28., id);
+    }
+    arc(ui.painter(), rect.center(), 16., phase, 3.4, 2., CYAN);
+    arc(
+        ui.painter(),
+        rect.center(),
+        16.,
+        phase + 3.7,
+        2.25,
+        2.,
+        BLUE,
+    );
+}
+
+pub(super) fn emblem(ui: &Ui, center: egui::Pos2, size: f32, logo: egui::TextureId) {
+    let area = Rect::from_center_size(center, vec2(size, size));
+    egui::Image::new((logo, area.size()))
+        .corner_radius(size * 0.5)
+        .paint_at(ui, area);
+}
+
+pub(super) fn signature(ui: &Ui, r: Rect, phase: f32, logo: egui::TextureId) {
     if !ui.is_rect_visible(r) {
         return;
     }
     let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-    let scale = r.height().min(r.width() * 0.63);
-    let center = r.center();
-    for i in 0..30 {
-        let f = i as f32 / 29.;
-        let c = if f < 0.5 {
-            mix(CYAN, BLUE, f * 2.)
-        } else {
-            mix(BLUE, IRIS, 2. * f - 1.)
-        };
-        let a = 0.36 + phase + f * 0.95;
-        let pts = (0..=68)
-            .map(|j| {
-                let t = a + 5.08 * j as f32 / 68.;
-                let radius = scale * (0.225 + 0.245 * f + 0.037 * (3. * t - 5. * f + phase).sin());
-                center
-                    + vec2(
-                        (f - 0.5) * scale * 0.32 + t.cos() * radius * 1.18,
-                        t.sin() * radius * 0.93,
-                    )
-            })
-            .collect();
-        p.add(egui::Shape::line(
-            pts,
-            Stroke::new(
-                1.25_f32,
-                c.gamma_multiply(0.5 + 0.46 * (f * 8. + phase).cos().abs()),
-            ),
-        ));
+    let radius = r.width().min(r.height()) * 0.47;
+    for (i, color) in [CYAN, BLUE, IRIS].into_iter().enumerate() {
+        let start = phase + i as f32 * std::f32::consts::TAU / 3.;
+        arc(&p, r.center(), radius, start, 1.92, 2.5, color);
+        arc(
+            &p,
+            r.center(),
+            radius - 5.,
+            start + 0.35,
+            1.06,
+            1.,
+            color.gamma_multiply(0.6),
+        );
     }
+    emblem(ui, r.center(), (radius - 8.) * 2., logo);
 }
+
 pub(crate) fn banner(ui: &mut Ui, glyph: &str, title: &str, subtitle: &str, color: C) {
     frame(tint(color), 18).corner_radius(21.).show(ui, |ui| {
         ui.set_width(ui.available_width());

@@ -20,7 +20,7 @@ $games=@(Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.SessionI
     $path=$null
     try { $path=$_.Path } catch {}
     if ($path -and ($known.ContainsKey($path) -or $path -match '\\steamapps\\common\\') -and
-        !$path.StartsWith($env:SystemRoot+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -ne 'CacheVoid') {
+        !$path.StartsWith($env:SystemRoot+'\',[StringComparison]::OrdinalIgnoreCase) -and $_.Name -notin @('TRTweaks','CacheVoid')) {
         @{pid=[uint32]$_.Id; path=$path}
     }
 })
@@ -199,7 +199,7 @@ impl Panel {
                 } else if let Some(game) = self.pending.clone() {
                     ui.label(format!("{}   ·   PID {}", game.label(), game.pid));
                     ui.weak(game.path.display().to_string());
-                    ui.label(tr!("Normal → Acima do normal. Pode afetar áudio e outros apps. A prioridade volta ao normal ao encerrar o CacheVoid normalmente ou ao restaurar aqui.","Normal → Above normal. May affect audio or other apps. Restore here or exit CacheVoid normally.","Normal → Superior a normal. Puede afectar al audio. Restaura aquí o cierra CacheVoid normalmente."));
+                    ui.label(tr!("Normal → Acima do normal. Pode afetar áudio e outros apps. A prioridade volta ao normal ao encerrar o TR Tweaks normalmente ou ao restaurar aqui.","Normal → Above normal. May affect audio or other apps. Restore here or exit TR Tweaks normally.","Normal → Superior a normal. Puede afectar al audio. Restaura aquí o cierra TR Tweaks normalmente."));
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .add(button(&tr!("Confirmar", "Confirm", "Confirmar"), true))

@@ -332,7 +332,7 @@ impl eframe::App for App {
                 ui.horizontal(|ui| {
                     ui.add_space(3.);
                     ui.image((self.logo.as_ref().unwrap().id(), vec2(44., 44.)));
-                    ui.label(T::new("CacheVoid").font(bold(23.)).color(FG));
+                    ui.label(T::new("TR Tweaks").font(bold(23.)).color(FG));
                 });
                 ui.add_space(10.);
                 ui.spacing_mut().item_spacing.y = 4.;
@@ -418,7 +418,7 @@ impl eframe::App for App {
                     });
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.label(
-                        T::new(format!("   CacheVoid    v{}", env!("CARGO_PKG_VERSION")))
+                        T::new(format!("   TR Tweaks    v{}", env!("CARGO_PKG_VERSION")))
                             .size(12.)
                             .color(DIM),
                     );
@@ -603,15 +603,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
                 color,
             );
         }
-        p.image(
-            logo.id(),
-            Rect::from_center_size(
-                center,
-                egui::Vec2::splat(96. + 4. * (phase_time * 2.8).sin()),
-            ),
-            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            C::WHITE,
-        );
+        motion::emblem(ui, center, 136. + 4. * (phase_time * 2.8).sin(), logo.id());
         ui.add_space(12.);
         ui.label(
             T::new(if cleaning {
@@ -1409,12 +1401,13 @@ fn cleanup_and_settings_use_the_app_logo() {
     app.center.page = tools::Page::Settings;
     let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"));
     let logo = ctx.load_texture(
-        "CacheVoid",
+        "TR Tweaks",
         egui::ColorImage::from_rgba_unmultiplied([128, 128], rgba),
         egui::TextureOptions::LINEAR,
     );
     app.logo = Some(logo.clone());
-    for cleaning in [false, true] {
+    motion::register_logo(&ctx, logo.id());
+    for mode in 0..=3 {
         let output = test_frame(
             &ctx,
             egui::RawInput {
@@ -1422,17 +1415,15 @@ fn cleanup_and_settings_use_the_app_logo() {
                 ..Default::default()
             },
             |root| {
-                egui::CentralPanel::default().show(root, |ui| {
-                    if cleaning {
-                        scanning(ui, &logo, 1., true)
-                    } else {
-                        app.page_ui(ui, 1.)
-                    }
+                egui::CentralPanel::default().show(root, |ui| match mode {
+                    0 => app.page_ui(ui, 1.),
+                    1 => motion::loading(ui),
+                    _ => scanning(ui, &logo, 1., mode == 3),
                 });
             },
         );
         let primitives = ctx.tessellate(output.shapes.clone(), output.pixels_per_point);
-        assert!(primitives.iter().any(|s| matches!(&s.primitive,egui::epaint::Primitive::Mesh(m) if m.texture_id==logo.id())), "cleaning={cleaning}");
+        assert!(primitives.iter().any(|s| matches!(&s.primitive,egui::epaint::Primitive::Mesh(m) if m.texture_id==logo.id())), "mode={mode}");
         assert!(!output.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==crate::l10n::t("Perfil de limpeza"))));
     }
 }

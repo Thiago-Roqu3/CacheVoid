@@ -479,7 +479,7 @@ impl Energy {
         );
         if self.job.is_some() {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::ui::motion::loading(ui);
                 ui.label(localized!(
                     "Verificando plano…",
                     "Checking plan…",

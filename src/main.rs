@@ -218,11 +218,29 @@ impl App {
         }
     }
 }
+fn sha512_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha512};
+    hex(&Sha512::digest(bytes))
+}
+
+#[test]
+fn standard_sha512_vector() {
+    assert_eq!(
+        sha512_hex(b"abc"),
+        concat!(
+            "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a",
+            "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+        )
+    );
+}
 fn sha256_hex(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
+    hex(&Sha256::digest(bytes))
+}
+fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write;
-    let mut hex = String::with_capacity(64);
-    for byte in Sha256::digest(bytes) {
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
         write!(&mut hex, "{byte:02x}").unwrap();
     }
     hex
@@ -278,16 +296,17 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "CacheVoid",
+        "TR Tweaks",
         opts,
         Box::new(move |cc| {
             ui::theme(&cc.egui_ctx);
             tray::install(cc);
             app.logo = Some(cc.egui_ctx.load_texture(
-                "CacheVoid",
+                "TR Tweaks",
                 egui::ColorImage::from_rgba_unmultiplied([128, 128], rgba),
                 egui::TextureOptions::LINEAR,
             ));
+            ui::motion::register_logo(&cc.egui_ctx, app.logo.as_ref().unwrap().id());
             app.records = library::load("reports.json").unwrap_or_default();
             app.overview.load();
             app.scope = tray::take_request(true).unwrap_or_default();

@@ -1,4 +1,4 @@
-# CacheVoid e desempenho em jogos
+# TR Tweaks e desempenho em jogos
 
 Amostra de oito publicações do [Ingenuo](https://www.youtube.com/@IngenuonoPC/videos). A avaliação usa descrições e capítulos públicos. As legendas vieram vazias. Não validei as gravações integrais nem reproduzi os resultados de bancada. Os tempos indicam onde conferir o assunto.
 

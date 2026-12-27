@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.4.0 · TR Tweaks · 27 de dezembro de 2026
+
+- CacheVoid passa a se chamar **TR Tweaks**. A nova marca aparece no Windows, na bandeja, na tela inicial, na análise, na limpeza e nos indicadores de espera.
+- Instalações reconhecidas mantêm os dados locais, a pasta de instalação e as referências de inicialização. O atalho e o nome exibido no Painel de Controle passam a usar a nova marca.
+- As atualizações exigem o manifesto SHA-512 e os hashes de ambos os arquivos informados pelo GitHub. O instalador compara o conteúdo antes de abrir a cópia instalada.
+- A compilação para distribuição usa CFG, ASLR de alta entropia, DEP, verificação de estouro aritmético e otimização entre módulos. O empacotamento remove símbolos de depuração e verifica caminhos locais.
+
 ## 2.3.1 · 27 de dezembro de 2026
 
 - **Ao vivo** ganhou um monitor flutuante de CPU, RAM e atividade 3D, com atualização a cada segundo.

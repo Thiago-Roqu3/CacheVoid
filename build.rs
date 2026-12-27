@@ -3,7 +3,7 @@ use std::{env, fs, io::Cursor, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=images");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let logo = image::open("images/CacheVoid.png").expect("images/CacheVoid.png");
+    let logo = image::open("images/TR.png").expect("images/TR.png");
     let mut ico = vec![0, 0, 1, 0, 5, 0];
     let mut data = Vec::new();
     for size in [16u32, 32, 48, 128, 256] {
@@ -37,10 +37,10 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "CacheVoid\0"
+      VALUE "FileDescription", "TR Tweaks\0"
       VALUE "FileVersion", "{version}\0"
-      VALUE "OriginalFilename", "CacheVoid.exe\0"
-      VALUE "ProductName", "CacheVoid\0"
+      VALUE "OriginalFilename", "TRTweaks.exe\0"
+      VALUE "ProductName", "TR Tweaks\0"
       VALUE "ProductVersion", "{version}\0"
     END
   END
@@ -69,7 +69,7 @@ END
         .expect("Windows SDK rc.exe");
     assert!(status.success());
     println!(
-        "cargo:rustc-link-arg-bin=cachevoid={}",
+        "cargo:rustc-link-arg-bin=trtweaks={}",
         out.join("app.res").display()
     );
 }

@@ -149,22 +149,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
-name = "cachevoid"
-version = "2.3.1"
-dependencies = [
- "eframe",
- "getrandom",
- "image",
- "raw-window-handle",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "walkdir",
- "windows-sys 0.101.0",
-]
-
-[[package]]
 name = "calloop"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1933,6 +1917,22 @@ name = "tracing-core"
 version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
+
+[[package]]
+name = "trtweaks"
+version = "2.4.0"
+dependencies = [
+ "eframe",
+ "getrandom",
+ "image",
+ "raw-window-handle",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "walkdir",
+ "windows-sys 0.101.0",
+]
 
 [[package]]
 name = "typenum"

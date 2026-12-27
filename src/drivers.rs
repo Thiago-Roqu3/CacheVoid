@@ -322,7 +322,7 @@ impl Panel {
                 .take()
                 .unwrap()
                 .join()
-                .unwrap_or_else(|_| Err(io::Error::other("CacheVoid")));
+                .unwrap_or_else(|_| Err(io::Error::other("TR Tweaks")));
             if self.working {
                 self.working = false;
                 self.info = None;

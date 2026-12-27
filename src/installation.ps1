@@ -1,9 +1,10 @@
 $config = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
 $name = $config.name
+$display = if ($config.display) { $config.display } else { $name }
 $dest = $config.dest
 $dir = [IO.Path]::GetDirectoryName($dest)
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
-$link = Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
+$link = Join-Path ([Environment]::GetFolderPath('Programs')) "$display.lnk"
 $command = '"' + $dest + '" --uninstall'
 $old = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
 if ($config.pid) {
@@ -11,8 +12,8 @@ if ($config.pid) {
         $parent = Get-Process -Id $config.pid -ErrorAction SilentlyContinue
         if ($parent) { [void]$parent.WaitForExit(5000) }
         if ($old.UninstallString -ne $command) { throw 'Registro de instalação inválido.' }
-        if (Get-Process -Name CacheVoid -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dest }) {
-            throw 'Feche o CacheVoid pela bandeja e tente novamente.'
+        if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($dest)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dest }) {
+            throw 'Feche o TR Tweaks pela bandeja e tente novamente.'
         }
         [IO.File]::Delete($dest)
         if ([IO.File]::Exists($link)) {
@@ -25,7 +26,7 @@ if ($config.pid) {
         }
     } catch {
         if ($config.test) { throw }
-        (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message,0,$name,16) | Out-Null
+        (New-Object -ComObject WScript.Shell).Popup($_.Exception.Message,0,$display,16) | Out-Null
         exit 1
     }
     return
@@ -39,14 +40,14 @@ if ($config.source -ne $dest) {
         try {
             [IO.File]::Copy($config.source,$tmp,$false)
             if ($exists) {
-                $backup = Join-Path $dir ("CacheVoid.v" + ([version]$old.DisplayVersion).ToString() + ".bak")
+                $backup = Join-Path $dir ("TRTweaks.v" + ([version]$old.DisplayVersion).ToString() + ".bak")
                 if ([IO.File]::Exists($backup)) { throw "Backup já existente." }
                 [IO.File]::Replace($tmp,$dest,$backup)
             } else {
                 [IO.File]::Move($tmp,$dest)
             }
         } finally { [IO.File]::Delete($tmp) }
-    } elseif (!$old -and (Get-FileHash -LiteralPath $dest).Hash -ne (Get-FileHash -LiteralPath $config.source).Hash) {
+    } elseif (!$old -and (Get-FileHash -Algorithm SHA512 -LiteralPath $dest).Hash -ne (Get-FileHash -Algorithm SHA512 -LiteralPath $config.source).Hash) {
         throw 'Já existe outro arquivo na pasta de instalação.'
     } elseif ($old) {
         return
@@ -57,10 +58,17 @@ if ($shortcut.TargetPath -and [IO.Path]::GetFullPath($shortcut.TargetPath) -ne [
 $shortcut.TargetPath = $dest
 $shortcut.WorkingDirectory = $dir
 $shortcut.Save()
+if ($name -ne $display) {
+    $previous = Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
+    if ([IO.File]::Exists($previous)) {
+        $prior = (New-Object -ComObject WScript.Shell).CreateShortcut($previous)
+        if ($prior.TargetPath -eq $dest) { [IO.File]::Delete($previous) }
+    }
+}
 if (!$old) { New-Item -Path $key -Force | Out-Null }
 $fields = @{
     UninstallString=$command
-    DisplayName=$name
+    DisplayName=$display
     DisplayIcon='"' + $dest + '",0'
     Publisher='Thiago-Roqu3'
     InstallLocation=$dir

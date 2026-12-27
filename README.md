@@ -1,6 +1,6 @@
 <div align="center">
-  <img src="images/CacheVoid.png" width="104" alt="Logo do CacheVoid">
-  <h1>CacheVoid</h1>
+  <img src="images/TR.png" width="104" alt="Logo do TR Tweaks">
+  <h1>TR Tweaks</h1>
   <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo com instalação automática.</p>
   <p>
     <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/CacheVoid?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
@@ -8,16 +8,14 @@
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest/download/CacheVoid.exe">Baixar CacheVoid.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest/download/TRTweaks.exe">Baixar TRTweaks.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
-O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
+O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.3.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.4.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
-![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
-
-<sub>Demonstração da versão 2.0.0 em português. O espaço recuperável varia conforme os arquivos em uso e o perfil escolhido.</sub>
+A partir da versão 2.4.0, o CacheVoid passa a se chamar **TR Tweaks**. O repositório e a pasta de dados mantêm os nomes anteriores. Em instalações existentes reconhecidas, o atalho e o Painel de Controle exibem a nova marca e o executável permanece no caminho antigo. Instalações novas usam `%LOCALAPPDATA%\Programs\TR Tweaks\TRTweaks.exe`.
 
 ## Como atualizar
 
@@ -27,9 +25,9 @@ A partir da versão 2.2.3, a atualização é instalada automaticamente ao abrir
 
 ## Como começar
 
-Abra o executável para instalar o CacheVoid automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → CacheVoid → Desinstalar**. As configurações, o histórico, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
+Abra o executável para instalar o TR Tweaks automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → TR Tweaks → Desinstalar**. As configurações, o histórico, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
 
-Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\CacheVoid.exe -Algorithm SHA256`. Compare o resultado com a linha de `CacheVoid.exe` no arquivo `SHA256.txt` da mesma versão. O executável desta versão não tem assinatura Authenticode.
+Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\TRTweaks.exe -Algorithm SHA512`. Compare o resultado com a linha de `TRTweaks.exe` no arquivo `SHA512.txt` da mesma versão. O executável desta versão não tem assinatura Authenticode.
 
 | Quero… | Onde começar |
 |---|---|
@@ -45,7 +43,7 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 
 ## Primeira limpeza
 
-1. Abra **CacheVoid.exe**. A análise inicial percorre os discos locais. Feche os aplicativos que pretende limpar.
+1. Abra **TRTweaks.exe**. A análise inicial percorre os discos locais. Feche os aplicativos que pretende limpar.
 2. Entre em **Todos os discos**, escolha uma unidade ou use os atalhos da bandeja para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** preserva os shaders, inclui os demais itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
@@ -54,7 +52,7 @@ A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome 
 
 ## Central de atualizações
 
-Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, placa-mãe, processador, memória, BIOS e dispositivos presentes. **Reler PC** refaz o inventário. A atualização do próprio CacheVoid continua em **Ajustes**.
+Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, placa-mãe, processador, memória, BIOS e dispositivos presentes. **Reler PC** refaz o inventário. A atualização do próprio TR Tweaks continua em **Ajustes**.
 
 | Área | Como usar |
 | --- | --- |
@@ -68,7 +66,7 @@ Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, 
 A busca depende do serviço Windows Update e das políticas do computador. O catálogo pode omitir versões disponíveis no site do fabricante. Um resultado vazio significa que a consulta não encontrou ofertas elegíveis. Use o canal do fabricante para pacotes completos de chipset e recursos específicos de vídeo.
 
 1. Salve seu trabalho. Para instalar, execute a cópia instalada como administrador. Escolha um pacote por vez. Pacotes beta, firmware e instaladores que exigem interação ficam fora da instalação pelo app. Licenças pendentes devem ser revistas no Windows.
-2. O CacheVoid confere de novo a identidade e revisão da oferta. Controladores de armazenamento exigem confirmação adicional. Se não conseguir exportar os pacotes OEM atuais, a operação para antes da instalação. A cópia fica em uma pasta **CacheVoid-Backup-…** em Arquivos de Programas.
+2. O TR Tweaks confere de novo a identidade e revisão da oferta. Controladores de armazenamento exigem confirmação adicional. Se não conseguir exportar os pacotes OEM atuais, a operação para antes da instalação. A cópia fica em uma pasta **TRTweaks-Backup-…** em Arquivos de Programas.
 3. O Windows Update baixa, valida e instala. Aguarde a conclusão sem fechar o aplicativo. Reinicie quando indicado e confira a versão e o dispositivo. Se houver falha parcial, consulte o histórico antes de repetir.
 4. **Reverter pelo Windows** solicita o pacote anterior disponível no sistema. A reversão depende do driver e do Windows. O arquivo exportado não é aplicado à força. Para armazenamento, casos sem reversão e dispositivos não reconhecidos, siga a recuperação do fabricante. Mantenha também um backup dos seus arquivos.
 
@@ -76,7 +74,7 @@ A busca depende do serviço Windows Update e das políticas do computador. O cat
 
 A compactação continua no estado atual até a confirmação. O teste de desativação exige mais de 8 GiB instalados e ao menos 20% livres no momento da verificação. Esses limites são critérios do aplicativo. Desativar a compactação pode aumentar a paginação. Para desfazer, escolha a ação inversa. A configuração do arquivo de paginação permanece intacta.
 
-A comparação automática de BIOS e o download de ZIP com verificação SHA-256 atendem inicialmente à **ASUS PRIME B550M-A** com identificação exata. Para as demais placas, confira manualmente o modelo e a revisão na página oficial do fabricante. Não use arquivos de variantes parecidas. O CacheVoid não extrai nem grava firmware. Preserve a chave de recuperação do BitLocker antes de alterações no UEFI.
+A comparação automática de BIOS e o download de ZIP com verificação SHA-256 atendem inicialmente à **ASUS PRIME B550M-A** com identificação exata. Para as demais placas, confira manualmente o modelo e a revisão na página oficial do fabricante. Não use arquivos de variantes parecidas. O TR Tweaks não extrai nem grava firmware. Preserve a chave de recuperação do BitLocker antes de alterações no UEFI.
 
 ### Medindo o resultado
 
@@ -94,9 +92,9 @@ Em **Visão geral → Ao vivo**, ligue o **Monitor flutuante** e arraste a logo 
 
 Abra **Revisar configurações de jogos** para conferir as preferências de Modo de Jogo, captura e aceleração do mouse. **Padrão** indica ausência de valor explícito. **Revisar** abre o ajuste correspondente. Use **Atualizar** depois de mudar alguma opção fora do app.
 
-Em **Procurar jogos abertos**, o CacheVoid lista janelas desta sessão com executáveis reconhecidos pelo Windows ou localizados na pasta de jogos Steam. Confira o caminho antes de confirmar. Somente um processo com prioridade normal pode passar para **Acima do normal**. Isso pode prejudicar o áudio ou outros programas. Use **Comparar** para medir o efeito na mesma tarefa.
+Em **Procurar jogos abertos**, o TR Tweaks lista janelas desta sessão com executáveis reconhecidos pelo Windows ou localizados na pasta de jogos Steam. Confira o caminho antes de confirmar. Somente um processo com prioridade normal pode passar para **Acima do normal**. Isso pode prejudicar o áudio ou outros programas. Use **Comparar** para medir o efeito na mesma tarefa.
 
-Use **Restaurar prioridade** ou saia normalmente pela bandeja. Minimizar mantém a sessão ativa. Se o CacheVoid encerrar de forma inesperada, reiniciar o jogo desfaz a alteração. A prioridade de um processo que mudou para outra classe é preservada.
+Use **Restaurar prioridade** ou saia normalmente pela bandeja. Minimizar mantém a sessão ativa. Se o TR Tweaks encerrar de forma inesperada, reiniciar o jogo desfaz a alteração. A prioridade de um processo que mudou para outra classe é preservada.
 
 ### Medições por hardware
 
@@ -112,33 +110,28 @@ Abra **Otimização do PC → Visão geral**. As leituras ficam na sessão e nã
 
 **Comparar** usa duas leituras de CPU e uma amostra de memória por segundo. Os aplicativos acessíveis nas duas pontas são agrupados pelo nome do executável. A memória privada por aplicativo é a do fim de cada coleta. O total de memória privada não equivale ao consumo de RAM física. O aplicativo continua a medição se for minimizado. Encerrar o processo descarta os resultados não salvos.
 
-**Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e `MsBetweenPresents` ou `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O CacheVoid não captura a tela nem instala o PresentMon.
+**Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e `MsBetweenPresents` ou `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O TR Tweaks não captura a tela nem instala o PresentMon.
 
 As temperaturas são instantâneas e dependem do provedor do LibreHardwareMonitor ou do utilitário NVIDIA instalado no diretório do sistema. A indicação de HAGS consulta o driver da tela principal. A capacidade BAR1 sozinha não confirma Resizable BAR. Verifique o estado no painel do fabricante e teste Reflex dentro de cada jogo. Nenhuma dessas verificações altera o firmware ou instala drivers.
 
 ### Ações do Windows
 
-O **Gerenciador de inicialização** funciona dentro do CacheVoid. Os atalhos para o Gerenciador de Tarefas e o painel de energia continuam disponíveis.
+O **Gerenciador de inicialização** funciona dentro do TR Tweaks. Os atalhos para o Gerenciador de Tarefas e o painel de energia continuam disponíveis.
 
 - **Inicialização** reúne em uma lista as entradas Run, as pastas de inicialização e os aplicativos empacotados. Busque pelo nome ou caminho. As entradas compatíveis permitem ativar e desativar após confirmação. Itens sem permissão ou sem suporte aparecem para consulta.
 - **Saúde do SSD** aparece apenas na tela da unidade selecionada. O Windows informa o estado e, quando disponíveis, temperatura e desgaste consumido. Não há estimativa de vida útil.
 
-<details>
-<summary>Visão geral de CPU e memória com dados de demonstração da versão 2.0.0</summary>
 
-![Visão geral da otimização](docs/otimizacao.png)
-
-</details>
 
 ### Ajustes
 
-O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo CacheVoid, restaure esse ajuste antes de aplicar 0 ms. O grupo **Jogos** permite ocultar o painel inicial da Game Bar. O grupo **Privacidade** permite desativar a personalização com dados de diagnóstico.
+O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo TR Tweaks, restaure esse ajuste antes de aplicar 0 ms. O grupo **Jogos** permite ocultar o painel inicial da Game Bar. O grupo **Privacidade** permite desativar a personalização com dados de diagnóstico.
 
 Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Marque os ajustes diretamente na lista. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
 
-Tema escuro dos aplicativos e do Windows, barras de rolagem sempre visíveis, encaixe de janelas e exibição de arquivos ocultos são escolhas individuais em **Ajustes → Minha conta**. A seleção em lote ignora essas opções. Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
+Tema escuro dos aplicativos e do Windows, barras de rolagem sempre visíveis, encaixe de janelas e exibição de arquivos ocultos são escolhas individuais em **Ajustes → Minha conta**. A seleção em lote ignora essas opções. Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O TR Tweaks preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
 
-Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo CacheVoid se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
+Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo TR Tweaks se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
 
 Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\CacheVoid precisam ser preservados até a restauração.
 
@@ -146,10 +139,10 @@ Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo
 
 Em **Otimização do PC → Ajustes → Computador**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. A seleção em lote não inclui essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
 
-- **VBS** mostra o [estado informado pelo Windows](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity). Quando está habilitado, o CacheVoid permite solicitar a desativação por política local. Isso pode afetar o isolamento de credenciais e a integridade da memória. O app respeita políticas existentes e bloqueios do firmware.
+- **VBS** mostra o [estado informado pelo Windows](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity). Quando está habilitado, o TR Tweaks permite solicitar a desativação por política local. Isso pode afetar o isolamento de credenciais e a integridade da memória. O app respeita políticas existentes e bloqueios do firmware.
 - **Mitigações de CPU** usa a configuração documentada pela Microsoft para [Spectre v2 e Meltdown](https://support.microsoft.com/help/4073119). A desativação reduz a proteção contra exposição de dados e pode afetar outras mitigações. O cartão indica a configuração gravada. O estado efetivo depende do Windows, do processador e do microcódigo.
 
-Reinicie manualmente para aplicar ou restaurar. A opção **Restaurar** remove apenas as configurações criadas pelo CacheVoid que continuam com os valores esperados. Não substitui políticas externas. O aplicativo não executa o script de referência.
+Reinicie manualmente para aplicar ou restaurar. A opção **Restaurar** remove apenas as configurações criadas pelo TR Tweaks que continuam com os valores esperados. Não substitui políticas externas. O aplicativo não executa o script de referência.
 
 ### Internet
 
@@ -165,13 +158,13 @@ Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv
 
 - **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. A prévia mede 5 amostras por IP e serve para comparar provedores. Marque **Completo** e teste o perfil escolhido para habilitar a aplicação após 5.000 tentativas por IP. Até seis endereços são medidos em paralelo, com intervalo mínimo de 200 ms por fila. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
 - Os resultados mostram a mediana das respostas válidas e o número de respostas por endereço. A lista prioriza a taxa de resposta e depois a mediana do primário. A medição não comprova a segurança do provedor.
-- **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\CacheVoid`. O CacheVoid não sobrescreve um valor divergente alterado fora do aplicativo.
+- **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\CacheVoid`. O TR Tweaks não sobrescreve um valor divergente alterado fora do aplicativo.
 
 O painel usa as APIs de configuração de DNS do Windows 10 build 19041 ou posterior. O catálogo é embutido. O executável do DNS Jumper não é necessário.
 
 ### Dynamic Boost Performance
 
-Abra **Otimização do PC → Energia** para ativar o **Dynamic Boost Performance - Max**. Na primeira abertura desta versão, o CacheVoid também oferece a ativação se o perfil precisar ser instalado ou atualizado. O plano só muda após confirmação.
+Abra **Otimização do PC → Energia** para ativar o **Dynamic Boost Performance - Max**. Na primeira abertura desta versão, o TR Tweaks também oferece a ativação se o perfil precisar ser instalado ou atualizado. O plano só muda após confirmação.
 
 1. **Instalar e ativar** cria uma cópia do plano atual, preservando as configurações de tela, disco e botões. O app confere os parâmetros antes de reutilizar um plano existente. Se houver mais de um plano compatível e a escolha for ambígua, ele interrompe a operação.
 2. **Desempenho máximo** define os estados mínimo e máximo da CPU em 100% e solicita que todos os núcleos permaneçam disponíveis na tomada e na bateria. Em dispositivos compatíveis, também solicita boost agressivo, prioridade de desempenho e remove o teto de frequência do plano. A frequência real varia com o hardware, a temperatura e a carga.
@@ -182,11 +175,11 @@ O uso de energia, a temperatura e o ruído podem aumentar. Em notebooks, a bater
 
 ### Manutenção
 
-**Criar ponto de restauração** exige privilégios de administrador e Proteção do Sistema ativa. O app consulta o Windows para confirmar o identificador do novo ponto. Se o Windows limitar a frequência de criação, o CacheVoid mantém esse limite. A restauração é feita pelo próprio Windows.
+**Criar ponto de restauração** exige privilégios de administrador e Proteção do Sistema ativa. O app consulta o Windows para confirmar o identificador do novo ponto. Se o Windows limitar a frequência de criação, o TR Tweaks mantém esse limite. A restauração é feita pelo próprio Windows.
 
 **Consultar integridade da imagem** consulta o estado conhecido pelo DISM. **Verificar arquivos sem reparar** executa o SFC em modo de verificação. As duas ações são independentes dos reparos.
 
-Antes de limpar versões substituídas, analise o espaço dos componentes. A limpeza usa DISM sem `/ResetBase` e não pode ser desfeita pelo CacheVoid. O app pede confirmação separada para limpar o cache DNS e para cada reparo. DISM pode baixar componentes. SFC e DISM exigem administrador, podem demorar e não têm restauração pelo aplicativo. Aguarde até o final.
+Antes de limpar versões substituídas, analise o espaço dos componentes. A limpeza usa DISM sem `/ResetBase` e não pode ser desfeita pelo TR Tweaks. O app pede confirmação separada para limpar o cache DNS e para cada reparo. DISM pode baixar componentes. SFC e DISM exigem administrador, podem demorar e não têm restauração pelo aplicativo. Aguarde até o final.
 
 Veja a [comparação com o painel de referência](COBERTURA.md) para conhecer os limites de cada área.
 
@@ -197,9 +190,9 @@ Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais op
 - **Ajustes** permite proteger caminhos, alterar o idioma e reduzir animações. Salve os ajustes antes de sair.
 - **Histórico** registra até 100 limpezas, com grupos, falhas e espaço livre por unidade.
 
-Ao iniciar com `--tray`, o CacheVoid usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.
+Ao iniciar com `--tray`, o TR Tweaks usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.
 
-Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com o direito para todos os atalhos. **Sair do CacheVoid** encerra o monitor.
+Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com o direito para todos os atalhos. **Sair do TR Tweaks** encerra o monitor.
 
 ## Dados locais e atualizações
 
@@ -207,7 +200,7 @@ Preferências e histórico ficam em `%LOCALAPPDATA%\CacheVoid` e podem incluir c
 
 ### Atualização automática
 
-Ao abrir sem elevação, o CacheVoid verifica a versão estável no GitHub e instala a atualização após validar o arquivo. A nova versão entra em uso na próxima inicialização. Se a pasta estiver bloqueada ou a rede indisponível, o app tenta novamente ao iniciar. Em **Ajustes**, você pode antecipar a verificação.
+Ao abrir sem elevação, o TR Tweaks verifica a versão estável no GitHub e instala a atualização após validar o arquivo. A nova versão entra em uso na próxima inicialização. Se a pasta estiver bloqueada ou a rede indisponível, o app tenta novamente ao iniciar. Em **Ajustes**, você pode antecipar a verificação.
 
 ## Compilação no Windows
 
@@ -220,5 +213,7 @@ cargo test --locked
 cargo test --release --locked
 cargo build --release --locked
 ```
+
+Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O pipeline produz `TRTweaks.exe`, o ZIP e `SHA512.txt`. A cópia adicional `CacheVoid.exe` serve à atualização de clientes antigos.
 
 Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

@@ -237,7 +237,7 @@ impl Backup {
             return Err(io::Error::other("Backup incompatível"));
         }
         if current != &self.old && current.as_ref() != Some(&self.applied) {
-            return Err(io::Error::other("Alterado fora do CacheVoid"));
+            return Err(io::Error::other("Alterado fora do TR Tweaks"));
         }
         Ok(())
     }
@@ -810,7 +810,7 @@ mod tests {
     fn isolated_registry_roundtrip() {
         let path = Box::leak(
             format!(
-                r"Software\CacheVoidFixture-{}-{}",
+                r"Software\TR TweaksFixture-{}-{}",
                 std::process::id(),
                 std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)

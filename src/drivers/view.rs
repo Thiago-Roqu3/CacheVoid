@@ -175,7 +175,7 @@ fn hardware(
                 }
             }
         }
-        ui.weak(tr!("Confirme modelo e revisão na placa. Guarde a chave BitLocker antes de seguir o manual do fabricante. O CacheVoid não grava firmware.","Verify board and revision. Save your BitLocker key before following OEM instructions. CacheVoid never flashes firmware.","Comprueba modelo y revisión. Guarda la clave BitLocker antes de seguir el manual. CacheVoid no graba firmware."));
+        ui.weak(tr!("Confirme modelo e revisão na placa. Guarde a chave BitLocker antes de seguir o manual do fabricante. O TR Tweaks não grava firmware.","Verify board and revision. Save your BitLocker key before following OEM instructions. TR Tweaks never flashes firmware.","Comprueba modelo y revisión. Guarda la clave BitLocker antes de seguir el manual. TR Tweaks no graba firmware."));
     });
     card(ui, &d.cpu, |ui| {
         let (c, n) = (d.cores, d.threads);
@@ -241,7 +241,7 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
                     amount(o.size)
                 ));
                 ui.weak(&o.hw);
-                ui.label(tr!("O Windows pode atualizar vários dispositivos compatíveis. O CacheVoid exportará os pacotes atuais antes de instalar. Salve seu trabalho. Pode ser necessário reiniciar.","Windows may update multiple matching devices. Existing packages will be exported first. Save your work. A restart may be needed.","Windows puede actualizar varios dispositivos. Se exportarán los paquetes primero. Guarda tu trabajo. Puede requerir reinicio."));
+                ui.label(tr!("O Windows pode atualizar vários dispositivos compatíveis. O TR Tweaks exportará os pacotes atuais antes de instalar. Salve seu trabalho. Pode ser necessário reiniciar.","Windows may update multiple matching devices. Existing packages will be exported first. Save your work. A restart may be needed.","Windows puede actualizar varios dispositivos. Se exportarán los paquetes primero. Guarda tu trabajo. Puede requerir reinicio."));
             }
             Action::Rollback(c) => {
                 ui.label(format!("{}   →   {}", c.new, c.old));
@@ -333,9 +333,9 @@ impl Panel {
         if busy {
             let text = if self.working {
                 tr!(
-                    "Aplicando. Mantenha o CacheVoid aberto.",
-                    "Applying. Keep CacheVoid open.",
-                    "Aplicando. Mantén CacheVoid abierto."
+                    "Aplicando. Mantenha o TR Tweaks aberto.",
+                    "Applying. Keep TR Tweaks open.",
+                    "Aplicando. Mantén TR Tweaks abierto."
                 )
             } else {
                 tr!("Consultando…", "Checking…", "Consultando…")

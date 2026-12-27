@@ -1,6 +1,6 @@
 # The configured Windows Update service selects compatible, non-hidden offers.
 $session = New-Object -ComObject Microsoft.Update.Session
-$session.ClientApplicationID = 'CacheVoid'
+$session.ClientApplicationID = 'TR Tweaks'
 $searcher = $session.CreateUpdateSearcher()
 $searcher.Online = $true
 $filter = "IsInstalled=0 and IsHidden=0 and Type='Driver'"

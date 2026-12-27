@@ -1,12 +1,12 @@
-# Cobertura do CacheVoid 2.3.1
+# Cobertura do TR Tweaks 2.4.0
 
 Este documento compara as funções disponíveis com versões específicas do Raul Otimização e do WinUtil. Consulte o [guia de uso](README.md) e a [política de segurança](SECURITY.md) antes de aplicar alterações.
 
-Análise estática da [revisão ae6ddb7](https://github.com/Raultrinask/painelraulteste/tree/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa). A revisão incluiu o [menu](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/menu.mjs), o [catálogo](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/tweaksCatalog.js), scripts e módulos de integração. O instalador e os binários externos não foram executados nem distribuídos. O código do CacheVoid é uma implementação própria em Rust. A análise cobre as funções identificadas no código público, sem validar o instalador ou recursos remotos.
+Análise estática da [revisão ae6ddb7](https://github.com/Raultrinask/painelraulteste/tree/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa). A revisão incluiu o [menu](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/menu.mjs), o [catálogo](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/tweaksCatalog.js), scripts e módulos de integração. O instalador e os binários externos não foram executados nem distribuídos. O código do TR Tweaks é uma implementação própria em Rust. A análise cobre as funções identificadas no código público, sem validar o instalador ou recursos remotos.
 
-Também foram comparados o [script de ajustes do Raul](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/resources/scripts/optimize.ps1) e as [69 entradas de configuração do WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). O CacheVoid reúne 52 preferências de conta, 6 políticas de atividade em segundo plano e 2 controles de proteção separados.
+Também foram comparados o [script de ajustes do Raul](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/resources/scripts/optimize.ps1) e as [69 entradas de configuração do WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). O TR Tweaks reúne 52 preferências de conta, 6 políticas de atividade em segundo plano e 2 controles de proteção separados.
 
-A revisão do Rcn Tweaks Avaliação 5.0.0 foi estática. O [site do Rcn Tweaks](https://rcntweaks.com/) apresenta recursos de monitoramento e jogos. O CacheVoid implementa uma janela flutuante própria, consulta preferências de jogos e ajusta a prioridade de um processo após confirmação. O executável de terceiros não faz parte do pacote.
+A revisão do Rcn Tweaks Avaliação 5.0.0 foi estática. O [site do Rcn Tweaks](https://rcntweaks.com/) apresenta recursos de monitoramento e jogos. O TR Tweaks implementa uma janela flutuante própria, consulta preferências de jogos e ajusta a prioridade de um processo após confirmação. O executável de terceiros não faz parte do pacote.
 
 | Referência no WinUtil | Implementação |
 |---|---|
@@ -22,7 +22,7 @@ A validação dos ajustes confere o valor gravado. Para comparar o desempenho, u
 
 ## Cobertura por área
 
-| Área de referência | Disponível no CacheVoid | Limite |
+| Área de referência | Disponível no TR Tweaks | Limite |
 |---|---|---|
 | Início | CPU, RAM, volumes, estimativa de limpeza | Sem pontuação de desempenho |
 | FPS Boost | Ajustes de conta, energia, entrada, efeitos e prioridade temporária | Não promete aumento de FPS |
@@ -38,7 +38,7 @@ A validação dos ajustes confere o valor gravado. Para comparar o desempenho, u
 
 ## Os 37 itens do catálogo
 
-Cada linha descreve o tratamento no CacheVoid. Ajustes de conta e de computador têm confirmações distintas.
+Cada linha descreve o tratamento no TR Tweaks. Ajustes de conta e de computador têm confirmações distintas.
 
 | Identificador na referência | Tratamento |
 |---|---|
@@ -61,7 +61,7 @@ Cada linha descreve o tratamento no CacheVoid. Ajustes de conta e de computador 
 | `disable_start_recommendations` | Preferência de recomendações do Iniciar |
 | `disable_wpbt` | Sem alteração da tabela de firmware |
 | `disable_wu_p2p` | Downloads sem pares |
-| `disable_telemetry` | Sem alteração pelo CacheVoid |
+| `disable_telemetry` | Sem alteração pelo TR Tweaks |
 | `disable_advertising_id` | Preferência do ID de publicidade |
 | `disable_suggested_content` | Sugestões e instalação de apps sugeridos |
 | `disable_bing_websearch` | Sugestões online da busca |
@@ -70,10 +70,10 @@ Cada linha descreve o tratamento no CacheVoid. Ajustes de conta e de computador 
 | `disable_animations` | Animações de barra e janela |
 | `visualfx_performance` | Preferência de efeitos visuais |
 | `disable_office_telemetry` | Preferências de registro e feedback do Office 16 |
-| `disable_sysmain` | Sem alteração pelo CacheVoid |
-| `disable_wsearch` | Sem alteração pelo CacheVoid |
+| `disable_sysmain` | Sem alteração pelo TR Tweaks |
+| `disable_wsearch` | Sem alteração pelo TR Tweaks |
 | `disable_usb_selective_suspend` | Planos de energia, sem mudar suspensão USB individual |
-| `disable_reserved_storage` | Sem alteração pelo CacheVoid |
+| `disable_reserved_storage` | Sem alteração pelo TR Tweaks |
 | `dxgi_flip_model` | Jogos em janela no Windows 11 com preservação das demais opções |
 | `disable_telemetry_tasks` | Tarefas agendadas preservadas |
 | `detailed_bsod` | Sem mudar o comportamento da tela azul |

@@ -106,7 +106,7 @@ impl Panel {
             ui.horizontal_wrapped(|ui| {
                 ui.label(T::new("\u{eda2}").font(icon(18.)).color(CYAN));
                 let Some((at, result)) = &self.result else {
-                    ui.spinner();
+                    crate::ui::motion::loading(ui);
                     ui.weak(localized!(
                         "Consultando unidade…",
                         "Checking drive…",

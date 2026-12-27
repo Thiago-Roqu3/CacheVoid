@@ -40,7 +40,7 @@ pub fn wait_for_open() -> bool {
         let hwnd = CreateWindowExW(
             WS_EX_TOOLWINDOW,
             windows_sys::w!("STATIC"),
-            windows_sys::w!("CacheVoid"),
+            windows_sys::w!("TR Tweaks"),
             WS_POPUP,
             0,
             0,
@@ -107,7 +107,7 @@ fn attach(hwnd: HWND) {
 
 fn notify(hwnd: HWND, operation: NOTIFY_ICON_MESSAGE) -> bool {
     let mut tip = [0; 128];
-    for (dst, src) in tip.iter_mut().zip("CacheVoid".encode_utf16()) {
+    for (dst, src) in tip.iter_mut().zip("TR Tweaks".encode_utf16()) {
         *dst = src;
     }
     // Resource 1 is embedded by build.rs. LoadIconW returns a shared icon.
@@ -180,7 +180,7 @@ fn popup(hwnd: HWND, compact: bool) {
             menu,
             MF_STRING,
             SHOW as usize,
-            crate::l10n::t("Abrir CacheVoid")
+            crate::l10n::t("Abrir TR Tweaks")
                 .encode_utf16()
                 .chain([0])
                 .collect::<Vec<_>>()
@@ -200,7 +200,7 @@ fn popup(hwnd: HWND, compact: bool) {
             menu,
             MF_STRING,
             EXIT as usize,
-            crate::l10n::t("Sair do CacheVoid")
+            crate::l10n::t("Sair do TR Tweaks")
                 .encode_utf16()
                 .chain([0])
                 .collect::<Vec<_>>()

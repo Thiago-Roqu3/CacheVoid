@@ -45,10 +45,10 @@ fn decode(bytes: &[u8]) -> String {
 }
 const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
 const RESTORE_POINT: &str = r#"
-$name='CacheVoid '+[guid]::NewGuid().ToString('N').Substring(0,8)
+$name='TR Tweaks '+[guid]::NewGuid().ToString('N').Substring(0,8)
 Checkpoint-Computer -Description $name -RestorePointType MODIFY_SETTINGS -WarningAction Stop
 $point=Get-ComputerRestorePoint | Where-Object { $_.Description -eq $name } | Select-Object -First 1
-if (!$point -or !$point.SequenceNumber) { throw 'Windows System Restore / CacheVoid' }
+if (!$point -or !$point.SequenceNumber) { throw 'Windows System Restore / TR Tweaks' }
 [Console]::Write($name+' #'+$point.SequenceNumber)
 "#;
 
@@ -56,9 +56,9 @@ fn report(r: &Report) -> io::Result<String> {
     if r.1 == POWERSHELL {
         if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0 {
             return Err(io::Error::other(localized!(
-                "Abra o CacheVoid como administrador.",
-                "Run CacheVoid as administrator.",
-                "Abre CacheVoid como administrador."
+                "Abra o TR Tweaks como administrador.",
+                "Run TR Tweaks as administrator.",
+                "Abre TR Tweaks como administrador."
             )));
         }
         return crate::shell::run(RESTORE_POINT);
@@ -102,7 +102,7 @@ impl Diagnostics {
     fn result(&mut self, ui: &mut egui::Ui) {
         ui.colored_label(CYAN, &self.title);
         if self.job.is_some() {
-            ui.spinner();
+            crate::ui::motion::loading(ui);
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(250));
         }
@@ -219,9 +219,9 @@ impl Diagnostics {
                 "Mantenimiento de Windows"
             ),
             &localized!(
-                "Execute reparos apenas em caso de falhas. SFC e DISM exigem administrador, podem alterar arquivos protegidos e levar vários minutos. DISM pode baixar arquivos. Sem reversão pelo CacheVoid. Aguarde a conclusão.",
-                "Use repairs for faults only. SFC and DISM require admin, may change protected files and take several minutes. DISM may download files. No undo in CacheVoid. Wait for completion.",
-                "Repara solo ante fallos. SFC y DISM requieren administrador, pueden cambiar archivos protegidos y tardar varios minutos. DISM puede descargar archivos. Sin reversión en CacheVoid. Espera al final."
+                "Execute reparos apenas em caso de falhas. SFC e DISM exigem administrador, podem alterar arquivos protegidos e levar vários minutos. DISM pode baixar arquivos. Sem reversão pelo TR Tweaks. Aguarde a conclusão.",
+                "Use repairs for faults only. SFC and DISM require admin, may change protected files and take several minutes. DISM may download files. No undo in TR Tweaks. Wait for completion.",
+                "Repara solo ante fallos. SFC y DISM requieren administrador, pueden cambiar archivos protegidos y tardar varios minutos. DISM puede descargar archivos. Sin reversión en TR Tweaks. Espera al final."
             ),
             CYAN,
         );
@@ -310,7 +310,7 @@ fn verify_restore_point_with_simulated_windows() {
 function Get-MockPoints { [pscustomobject]@{Description=$script:created;SequenceNumber=42} }
 "#;
     let result = crate::shell::run(&format!("{mock}{script}")).unwrap();
-    assert!(result.starts_with("CacheVoid ") && result.ends_with(" #42"));
+    assert!(result.starts_with("TR Tweaks ") && result.ends_with(" #42"));
     let stale = mock.replace("Description=$script:created", "Description='old'");
     assert!(crate::shell::run(&format!("{stale}{script}")).is_err());
 }

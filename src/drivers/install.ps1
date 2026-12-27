@@ -10,7 +10,7 @@ if ($before.Count -ne $matchesNow.Count -or !$before.Count) { throw 'Backup indi
 $installer = $session.CreateUpdateInstaller()
 if ($installer.IsBusy -or $installer.RebootRequiredBeforeInstallation) {throw 'Windows Update ocupado ou reinício pendente.'}
 if (@($before | Where-Object { $_.InfName -notmatch '^oem[0-9]+\.inf$' }).Count) {throw 'Driver sem backup exportável. Use o Windows Update.'}
-$folder = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'),'CacheVoid-Backup-'+[guid]::NewGuid().ToString('D'))
+$folder = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'),'TRTweaks-Backup-'+[guid]::NewGuid().ToString('D'))
 [void][IO.Directory]::CreateDirectory($folder)
 $tool = [IO.Path]::Combine([Environment]::SystemDirectory,'pnputil.exe')
 foreach ($inf in @($before.InfName | Sort-Object -Unique)) {

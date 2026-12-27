@@ -276,7 +276,7 @@ impl App {
             ui.horizontal(|ui|{
                 ui.image((self.logo.as_ref().unwrap().id(),egui::vec2(40.,40.)));
                 ui.vertical(|ui|{
-                    ui.label(T::new("CacheVoid").font(bold(17.)));
+                    ui.label(T::new("TR Tweaks").font(bold(17.)));
                     ui.label(T::new(concat!("v",env!("CARGO_PKG_VERSION"))).color(crate::DIM));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -286,9 +286,9 @@ impl App {
                 });
             });
             ui.label(T::new(crate::localized!(
-                "O CacheVoid instala atualizações ao abrir. A nova versão entra em uso na próxima inicialização.",
-                "CacheVoid installs updates at startup. The new version runs on the next launch.",
-                "CacheVoid instala actualizaciones al abrirse. La nueva versión se usa en el próximo inicio."
+                "O TR Tweaks instala atualizações ao abrir. A nova versão entra em uso na próxima inicialização.",
+                "TR Tweaks installs updates at startup. The new version runs on the next launch.",
+                "TR Tweaks instala actualizaciones al abrirse. La nueva versión se usa en el próximo inicio."
             )).color(crate::DIM));
             if !self.center.update.note.is_empty() {
                 ui.label(&self.center.update.note);

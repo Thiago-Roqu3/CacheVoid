@@ -11,7 +11,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Versão do CacheVoid e do Windows
+      label: Versão do TR Tweaks e do Windows
     validations:
       required: true
   - type: textarea

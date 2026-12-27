@@ -552,7 +552,7 @@ impl Panel {
                         } else {
                             ui.label(localized!(
                                 "Configuração diferente do backup.",
-                                "Settings changed outside CacheVoid.",
+                                "Settings changed outside TR Tweaks.",
                                 "Configuración distinta de la copia."
                             ));
                         }

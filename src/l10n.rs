@@ -189,8 +189,8 @@ pub fn t(pt: &'static str) -> &'static str {
             "Browser open. Close it before cleaning.",
             "Navegador abierto. Ciérralo antes de limpiar.",
         ],
-        "Abrir CacheVoid" => ["Open CacheVoid", "Abrir CacheVoid"],
-        "Sair do CacheVoid" => ["Exit CacheVoid", "Salir de CacheVoid"],
+        "Abrir TR Tweaks" => ["Open TR Tweaks", "Abrir TR Tweaks"],
+        "Sair do TR Tweaks" => ["Exit TR Tweaks", "Salir de TR Tweaks"],
         "Excluindo e verificando…" => ["Deleting and verifying…", "Eliminando y verificando…"],
         "Falha ao gravar histórico" => ["Could not save history", "Error al guardar historial"],
         "Falha ao ler as proteções" => [

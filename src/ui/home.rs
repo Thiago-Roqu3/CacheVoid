@@ -101,7 +101,12 @@ impl App {
                             } else {
                                 hover * 0.35
                             };
-                            motion::contours(ui, r, phase - 0.7 * (1. - progress));
+                            motion::signature(
+                                ui,
+                                r,
+                                phase - 0.7 * (1. - progress),
+                                self.logo.as_ref().unwrap().id(),
+                            );
                         });
                     });
                 ui.add_space(3.);

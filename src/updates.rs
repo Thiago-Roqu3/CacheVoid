@@ -27,7 +27,7 @@ pub(crate) fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
     // WinHTTP keeps default certificate verification. All calls are synchronous.
     unsafe {
         let session = handle(WinHttpOpen(
-            windows_sys::w!("CacheVoid"),
+            windows_sys::w!("TR Tweaks"),
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
             null(),
             null(),
@@ -102,25 +102,82 @@ fn version(tag: &str) -> Option<[u32; 3]> {
     numbers.try_into().ok()
 }
 const MAX_EXE: usize = 32 * 1024 * 1024;
+const EXE: &str = "TRTweaks.exe";
+const CHECKSUMS: &str = "SHA512.txt";
+const MAX_MANIFEST: usize = 4096;
+
+fn download_asset(
+    release: &serde_json::Value,
+    repo: &str,
+    tag: &str,
+    name: &str,
+) -> io::Result<Vec<u8>> {
+    let (digest, size) = release_asset(release, repo, tag, name)?;
+    let data = get(
+        "github.com",
+        &format!("/{repo}/releases/download/{tag}/{name}"),
+        size,
+    )?;
+    if data.len() != size || format!("sha256:{}", crate::sha256_hex(&data)) != digest {
+        return Err(Error::other("Download incompleto ou inválido"));
+    }
+    Ok(data)
+}
+
+fn executable_digest(manifest: &[u8]) -> io::Result<&str> {
+    let invalid = || Error::other("SHA512.txt inválido ou ambíguo");
+    if manifest.len() > MAX_MANIFEST || !manifest.is_ascii() {
+        return Err(invalid());
+    }
+    let mut expected = None;
+    let mut names = std::collections::HashSet::new();
+    for line in std::str::from_utf8(manifest)
+        .map_err(|_| invalid())?
+        .lines()
+    {
+        let (hex, name) = line.split_once("  ").ok_or_else(invalid)?;
+        if hex.len() != 128
+            || !hex.bytes().all(|x| x.is_ascii_hexdigit())
+            || name.is_empty()
+            || !name
+                .bytes()
+                .all(|x| x.is_ascii_alphanumeric() || b"._-".contains(&x))
+            || !names.insert(name.to_ascii_lowercase())
+        {
+            return Err(invalid());
+        }
+        if name == EXE {
+            expected = Some(hex);
+        }
+    }
+    expected.ok_or_else(invalid)
+}
+
 fn release_asset<'a>(
     release: &'a serde_json::Value,
     repo: &str,
     tag: &str,
+    name: &str,
 ) -> io::Result<(&'a str, usize)> {
     let invalid = || Error::other("Arquivo de atualização inválido");
+    let limit = match name {
+        EXE => MAX_EXE,
+        CHECKSUMS => MAX_MANIFEST,
+        _ => return Err(invalid()),
+    };
     let mut matches = release["assets"]
         .as_array()
         .ok_or_else(invalid)?
         .iter()
-        .filter(|a| a["name"] == "CacheVoid.exe");
+        .filter(|a| a["name"] == name);
     let asset = matches.next().ok_or_else(invalid)?;
-    let url = format!("https://github.com/{repo}/releases/download/{tag}/CacheVoid.exe");
+    let url = format!("https://github.com/{repo}/releases/download/{tag}/{name}");
     let size = asset["size"].as_u64().ok_or_else(invalid)?;
     let digest = asset["digest"].as_str().ok_or_else(invalid)?;
     if matches.next().is_some()
         || asset["state"] != "uploaded"
         || asset["browser_download_url"] != url
-        || !(1..=MAX_EXE as u64).contains(&size)
+        || !(1..=limit as u64).contains(&size)
         || !digest
             .strip_prefix("sha256:")
             .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit()))
@@ -142,7 +199,7 @@ fn verify(bytes: &[u8], digest: &str) -> io::Result<()> {
         || !header.starts_with(b"PE\0\0\x64\x86")
         || header[24..26] != [0x0b,0x02] // PE32+
         || u16::from_le_bytes([header[22],header[23]]) & 0x2002 != 0x0002 // executable, not DLL
-        || format!("sha256:{}", crate::sha256_hex(bytes)) != digest
+        || !crate::sha512_hex(bytes).eq_ignore_ascii_case(digest)
     {
         return Err(Error::other("Falha na verificação do arquivo"));
     }
@@ -176,7 +233,8 @@ fn update(closing: &Mutex<bool>) -> io::Result<String> {
             "Ya tienes la última versión."
         ));
     }
-    let (digest, size) = release_asset(&release, repo, tag)?;
+    release_asset(&release, repo, tag, EXE)?;
+    release_asset(&release, repo, tag, CHECKSUMS)?;
     let exe = std::env::current_exe()?;
     if repo != "Thiago-Roqu3/CacheVoid" {
         return Err(Error::other("Repositório de atualização não autorizado"));
@@ -188,24 +246,19 @@ fn update(closing: &Mutex<bool>) -> io::Result<String> {
             "Actualización pendiente. Se instalará automáticamente al abrir sin privilegios de administrador."
         ));
     }
-    let current = crate::sha256_hex(&std::fs::read(&exe)?);
-    if digest.strip_prefix("sha256:") == Some(current.as_str()) {
+    let manifest = download_asset(&release, repo, tag, CHECKSUMS)?;
+    let digest = executable_digest(&manifest)?;
+    let current = crate::sha512_hex(&std::fs::read(&exe)?);
+    if digest.eq_ignore_ascii_case(&current) {
         return Ok(crate::localized!(
-            "Reabra o CacheVoid para usar {tag}.",
-            "Reopen CacheVoid to use {tag}.",
-            "Vuelve a abrir CacheVoid para usar {tag}."
+            "Reabra o TR Tweaks para usar {tag}.",
+            "Reopen TR Tweaks to use {tag}.",
+            "Vuelve a abrir TR Tweaks para usar {tag}."
         ));
     }
-    let bytes = get(
-        "github.com",
-        &format!("/{repo}/releases/download/{tag}/CacheVoid.exe"),
-        size,
-    )?;
-    if bytes.len() != size {
-        return Err(Error::other("Download incompleto"));
-    }
+    let bytes = download_asset(&release, repo, tag, EXE)?;
     verify(&bytes, digest)?;
-    if crate::sha256_hex(&std::fs::read(&exe)?) != current {
+    if crate::sha512_hex(&std::fs::read(&exe)?) != current {
         return Err(Error::other("O executável mudou durante a atualização."));
     }
     install(&exe, &bytes, closing)?;
@@ -254,9 +307,9 @@ fn install(dest: &Path, bytes: &[u8], closing: &Mutex<bool>) -> io::Result<()> {
     let backup = dest.with_extension(format!("v{}.bak", env!("CARGO_PKG_VERSION")));
     write_pending(dest, bytes, |tmp| {
         // Keep shutdown from interrupting the two same-directory renames.
-        let guard = closing.lock().map_err(|_| Error::other("CacheVoid"))?;
+        let guard = closing.lock().map_err(|_| Error::other("TR Tweaks"))?;
         if *guard {
-            return Err(Error::other("CacheVoid encerrado"));
+            return Err(Error::other("TR Tweaks encerrado"));
         }
         swap(dest, tmp, &backup)
     })
@@ -339,15 +392,15 @@ fn legacy_settings_do_not_disable_updates() {
 fn release_requires_one_complete_matching_asset() {
     use serde_json::json;
     let asset = json!({
-        "name":"CacheVoid.exe", "state":"uploaded", "size": 1024,
-        "browser_download_url":"https://github.com/a/b/releases/download/v2.2.0/CacheVoid.exe",
+        "name":"TRTweaks.exe", "state":"uploaded", "size": 1024,
+        "browser_download_url":"https://github.com/a/b/releases/download/v2.2.0/TRTweaks.exe",
         "digest":format!("sha256:{}", "a".repeat(64))
     });
     let valid = json!({"assets":[asset]});
-    let check = |release: &serde_json::Value| release_asset(release, "a/b", "v2.2.0").is_ok();
+    let check = |release: &serde_json::Value| release_asset(release, "a/b", "v2.2.0", EXE).is_ok();
     assert!(check(&valid));
     assert!(!check(&json!({"assets":[asset,asset]})));
-    assert!(release_asset(&valid, "a/b", "v2.2.1").is_err());
+    assert!(release_asset(&valid, "a/b", "v2.2.1", EXE).is_err());
     for (key, value) in [
         ("size", json!(0)),
         ("size", json!(MAX_EXE + 1)),
@@ -361,18 +414,41 @@ fn release_requires_one_complete_matching_asset() {
     }
 }
 #[test]
+fn requires_unambiguous_sha512_manifest() {
+    let hex = crate::sha512_hex(b"test").to_uppercase();
+    let row = format!("{hex}  TRTweaks.exe");
+    assert_eq!(
+        executable_digest(format!("{row}\r\n{hex}  TRTweaks-2.4.0-Windows-x64.zip\r\n").as_bytes())
+            .unwrap(),
+        hex
+    );
+    for bad in [
+        format!("{row}\n{row}"),
+        format!("{row}\n{hex}  trtweaks.exe"),
+        format!("{hex}  other.exe"),
+        format!("{row}\n{hex}  ../TRTweaks.exe"),
+        format!("{}  TRTweaks.exe", "g".repeat(128)),
+        format!("{}  TRTweaks.exe", "a".repeat(64)),
+        " ".repeat(MAX_MANIFEST + 1),
+    ] {
+        assert!(executable_digest(bad.as_bytes()).is_err());
+    }
+}
+#[test]
 fn verifies_x64_and_digest() {
     let mut bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
-    let digest = format!("sha256:{}", crate::sha256_hex(&bytes));
+    let digest = crate::sha512_hex(&bytes);
     verify(&bytes, &digest).unwrap();
+    verify(&bytes, &digest.to_uppercase()).unwrap();
+    assert!(verify(&bytes, &crate::sha512_hex(b"other")).is_err());
     assert!(verify(&bytes, "sha256:bad").is_err());
     assert!(verify(&bytes[..63], &digest).is_err());
     let offset = u32::from_le_bytes(bytes[60..64].try_into().unwrap()) as usize;
     bytes[offset + 23] |= 0x20;
-    assert!(verify(&bytes, &format!("sha256:{}", crate::sha256_hex(&bytes))).is_err());
+    assert!(verify(&bytes, &crate::sha512_hex(&bytes)).is_err());
     bytes[offset + 23] &= !0x20;
     bytes[60..64].fill(255);
-    assert!(verify(&bytes, &format!("sha256:{}", crate::sha256_hex(&bytes))).is_err());
+    assert!(verify(&bytes, &crate::sha512_hex(&bytes)).is_err());
 }
 #[test]
 fn replace_running_copy() {
@@ -383,7 +459,7 @@ fn replace_running_copy() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let dest = dir.path().join("CacheVoid teste.exe");
+    let dest = dir.path().join("TR Tweaks teste.exe");
     let exe = std::env::current_exe().unwrap();
     std::fs::copy(&exe, &dest).unwrap();
     let mut child = Command::new(&dest)

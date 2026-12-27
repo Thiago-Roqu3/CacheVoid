@@ -59,16 +59,17 @@ jobs:
       - name: Testes
         run: cargo test --release --locked
       - name: Compilação
-        run: cargo build --release --locked
+        shell: pwsh
+        run: ./build-release.ps1
       - name: Conferir executável e consultar Defender quando disponível
         shell: pwsh
         run: |
-          $exe = (Resolve-Path target/release/cachevoid.exe).Path
+          $exe = (Resolve-Path target/release/trtweaks.exe).Path
           $bytes = [IO.File]::ReadAllBytes($exe)
           $pe = [BitConverter]::ToInt32($bytes, 60)
           $flags = [BitConverter]::ToUInt16($bytes, $pe + 94)
-          if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664 -or ($flags -band 0x140) -ne 0x140) {
-            throw 'Esperado executável x64 com ASLR e DEP'
+          if ([BitConverter]::ToUInt16($bytes, $pe + 4) -ne 0x8664 -or ($flags -band 0x4160) -ne 0x4160) {
+            throw 'Esperado executável x64 com CFG, ASLR de alta entropia e DEP'
           }
           $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
           if ((Test-Path $scanner) -and (Get-Service WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running') {
@@ -80,17 +81,25 @@ jobs:
       - name: Pacote portátil
         shell: pwsh
         run: |
-          Copy-Item target/release/cachevoid.exe CacheVoid.exe
+          Copy-Item target/release/trtweaks.exe TRTweaks.exe
           $version = (cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
-          if ((Get-Item CacheVoid.exe).VersionInfo.ProductVersion -ne $version) { throw 'Versão do executável incorreta' }
-          $zip = "CacheVoid-$version-Windows-x64.zip"
-          Compress-Archive -Path CacheVoid.exe,README.md,CHANGELOG.md,COBERTURA.md,SECURITY.md,CONTRIBUTING.md,docs,images -DestinationPath $zip
-          Get-FileHash CacheVoid.exe,$zip | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA256.txt -Encoding ascii
+          if ((Get-Item TRTweaks.exe).VersionInfo.ProductVersion -ne $version) { throw 'Versão do executável incorreta' }
+          $zip = "TRTweaks-$version-Windows-x64.zip"
+          $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ([guid]::NewGuid().ToString('N')))
+          New-Item -ItemType Directory -Path "$stage/images","$stage/docs" | Out-Null
+          Copy-Item TRTweaks.exe,README.md,CHANGELOG.md,COBERTURA.md,SECURITY.md,CONTRIBUTING.md -Destination $stage.FullName
+          Copy-Item images/TR.png "$stage/images/"
+          Copy-Item docs/desempenho-jogos.md "$stage/docs/"
+          Compress-Archive -Path "$stage/*" -DestinationPath $zip
+          # Legacy 2.3 clients look up this exact asset name during migration.
+          Copy-Item TRTweaks.exe CacheVoid.exe
+          Get-FileHash -Algorithm SHA512 TRTweaks.exe,$zip,CacheVoid.exe | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content SHA512.txt -Encoding ascii
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: CacheVoid-Windows-x64
+          name: TRTweaks-Windows-x64
           if-no-files-found: error
           path: |
+            TRTweaks.exe
             CacheVoid.exe
-            CacheVoid-*-Windows-x64.zip
-            SHA256.txt
+            TRTweaks-*-Windows-x64.zip
+            SHA512.txt

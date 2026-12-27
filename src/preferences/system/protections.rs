@@ -293,7 +293,7 @@ impl Panel {
                 ));
                 motion::toggle(ui,&mut self.acknowledged,&localized!("Entendo que isso reduz a segurança do PC.","I understand this reduces PC security.","Entiendo que esto reduce la seguridad del equipo."));
             }else{
-                ui.label(localized!("Remover apenas as alterações do CacheVoid e voltar ao padrão do Windows.","Remove only CacheVoid changes and restore Windows defaults.","Quitar solo los cambios de CacheVoid y restaurar los valores predeterminados."));
+                ui.label(localized!("Remover apenas as alterações do TR Tweaks e voltar ao padrão do Windows.","Remove only TR Tweaks changes and restore Windows defaults.","Quitar solo los cambios de TR Tweaks y restaurar los valores predeterminados."));
             }
             ui.weak(localized!("Reinicie manualmente para concluir.","Restart manually to finish.","Reinicia manualmente para finalizar."));
             ui.horizontal(|ui|{

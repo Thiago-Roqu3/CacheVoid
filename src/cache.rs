@@ -218,8 +218,8 @@ fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
         }
         "component_crx_cache" if p.join("metadata.json").is_file() => Web,
         "browsercache" if key == "eosoverlay" => return None,
-        "cachevoid" | "localcache" | "cachestorage" | "appcache" | "application cache"
-        | "package cache" | "cache_storage" => return None,
+        "trtweaks" | "tr tweaks" | "cachevoid" | "localcache" | "cachestorage" | "appcache"
+        | "application cache" | "package cache" | "cache_storage" => return None,
 
         "shadercache" if key == "steamapps" => Shaders,
         "dxcache" | "glcache" | "computecache" | "dxccache" | "vulkan_cache" | "dxcscache"
@@ -259,6 +259,7 @@ fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
                 !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
             }))
             && !p.join("CacheVoid.exe").is_file()
+            && !p.join("TRTweaks.exe").is_file()
             && ![
                 "Cargo.toml",
                 "package.json",

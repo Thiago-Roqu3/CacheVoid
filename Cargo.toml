@@ -1,7 +1,13 @@
 [package]
-name = "cachevoid"
-version = "2.3.1"
+name = "trtweaks"
+version = "2.4.0"
 edition = "2024"
+
+[profile.release]
+strip = "symbols"
+debug = false
+lto = "thin"
+overflow-checks = true
 
 [dependencies]
 getrandom = '0.4'

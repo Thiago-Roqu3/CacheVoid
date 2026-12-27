@@ -273,7 +273,7 @@ impl Panel {
         ui.horizontal(|ui| {
             ui.label(T::new(t("Gerenciador de inicialização")).font(bold(19.)));
             if busy {
-                ui.spinner();
+                crate::ui::motion::loading(ui);
                 ui.ctx().request_repaint_after(Duration::from_millis(150));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
