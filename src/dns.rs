@@ -139,7 +139,7 @@ fn probe(addr: SocketAddr, index: u32) -> io::Result<f32> {
         }
     }
     socket.connect(addr)?;
-    socket.set_read_timeout(Some(Duration::from_millis(1300)))?;
+    socket.set_read_timeout(Some(TIMEOUT))?;
     let mut id = [0; 2];
     getrandom::fill(&mut id).map_err(|_| io::Error::other("RNG"))?;
     let mut packet = vec![id[0], id[1], 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
@@ -153,7 +153,11 @@ fn probe(addr: SocketAddr, index: u32) -> io::Result<f32> {
     }
     Ok(start.elapsed().as_secs_f32() * 1000.)
 }
-const SAMPLES: usize = 5000;
+const QUICK: usize = 3;
+const SAMPLES: usize = 10;
+const CONCURRENCY: usize = 16;
+const TIMEOUT: Duration = Duration::from_millis(800);
+const SPACING: Duration = Duration::from_millis(150);
 struct Run {
     rx: mpsc::Receiver<(IpAddr, Option<f32>)>,
     _stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -161,8 +165,8 @@ struct Run {
     done: usize,
 }
 fn start(ips: Vec<IpAddr>, index: u32, full: bool) -> Run {
-    let count = if full { SAMPLES } else { 5 };
-    parallel(ips, count, Duration::from_millis(200), move |ip| {
+    let count = if full { SAMPLES } else { QUICK };
+    parallel(ips, count, SPACING, move |ip| {
         probe(SocketAddr::new(ip, 53), index).ok()
     })
 }
@@ -172,22 +176,41 @@ fn parallel(
     interval: Duration,
     measure: impl Fn(IpAddr) -> Option<f32> + Copy + Send + 'static,
 ) -> Run {
-    let workers = ips.len().clamp(1, 6);
     let (run, tx, stop) = Run::empty(ips.len() * count);
-    for i in 0..workers {
-        let chunk = ips.iter().copied().skip(i).step_by(workers).collect();
-        worker(chunk, count, interval, tx.clone(), stop.clone(), measure);
+    // One owner per IP. Slow resolvers occupy only their own slot.
+    let workers = ips.len().min(CONCURRENCY);
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(ips.into_iter()));
+    for _ in 0..workers {
+        let (queue, tx, stop) = (queue.clone(), tx.clone(), stop.clone());
+        std::thread::spawn(move || {
+            use std::sync::atomic::Ordering::Relaxed;
+            loop {
+                let ip = queue.lock().unwrap().next();
+                let Some(ip) = ip else { return };
+                for attempt in 0..count {
+                    if stop.load(Relaxed) {
+                        return;
+                    }
+                    let now = Instant::now();
+                    if tx.send((ip, measure(ip))).is_err() {
+                        return;
+                    }
+                    if attempt + 1 < count {
+                        while now.elapsed() < interval {
+                            if stop.load(Relaxed) {
+                                return;
+                            }
+                            std::thread::sleep(
+                                interval
+                                    .saturating_sub(now.elapsed())
+                                    .min(Duration::from_millis(25)),
+                            );
+                        }
+                    }
+                }
+            }
+        });
     }
-    run
-}
-#[cfg(test)]
-fn schedule(
-    ips: Vec<IpAddr>,
-    interval: Duration,
-    measure: impl Fn(IpAddr) -> Option<f32> + Send + 'static,
-) -> Run {
-    let (run, tx, stop) = Run::empty(ips.len() * SAMPLES);
-    worker(ips, SAMPLES, interval, tx, stop, measure);
     run
 }
 type Stop = std::sync::Arc<std::sync::atomic::AtomicBool>;
@@ -213,39 +236,6 @@ impl Drop for Run {
         self._stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
-fn worker(
-    ips: Vec<IpAddr>,
-    count: usize,
-    interval: Duration,
-    tx: Sender,
-    stop: Stop,
-    measure: impl Fn(IpAddr) -> Option<f32> + Send + 'static,
-) {
-    let total = ips.len() * count;
-    std::thread::spawn(move || {
-        for ip in ips.into_iter().cycle().take(total) {
-            if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                break;
-            }
-            let now = Instant::now();
-            let time = measure(ip);
-            if tx.send((ip, time)).is_err() {
-                break;
-            }
-            while now.elapsed() < interval {
-                if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    return;
-                }
-                std::thread::sleep(
-                    interval
-                        .saturating_sub(now.elapsed())
-                        .min(Duration::from_millis(40)),
-                );
-            }
-        }
-    });
-}
-
 struct Adapter {
     index: u32,
     guid: GUID,
@@ -504,17 +494,25 @@ impl Panel {
         }
     }
     fn score(&self, i: usize) -> (usize, u32) {
-        let first = self.results.get(&self.providers[i].ips[0]);
-        let loss = first.map_or(SAMPLES + 1, |r| SAMPLES - r.ms.len());
-        (
-            loss,
-            first
-                .and_then(ResultRow::median)
-                .map_or(u32::MAX, |n| (n * 1000.) as u32),
-        )
+        let ips = &self.providers[i].ips;
+        // Compare percentages, not counts, because quick and validated rows coexist.
+        let loss = ips
+            .iter()
+            .map(|ip| {
+                self.results
+                    .get(ip)
+                    .filter(|r| r.attempts > 0)
+                    .map_or(1001, |r| 1000 - 1000 * r.ms.len() / r.attempts)
+            })
+            .max()
+            .unwrap_or(1001);
+        let median = self.results.get(&ips[0]).and_then(ResultRow::median);
+        (loss, median.map_or(u32::MAX, |n| (n * 1000.) as u32))
     }
-    fn launch(&mut self, ids: &[usize]) {
-        if !self.udp_consent
+    fn launch(&mut self, ids: &[usize], validate: bool) {
+        if self.run.is_some()
+            || ids.is_empty()
+            || !self.udp_consent
             || (!self.legacy
                 && ids
                     .iter()
@@ -530,7 +528,8 @@ impl Panel {
             .collect();
         self.results.retain(|ip, _| !seen.contains(ip));
         if let Some(adapter) = self.adapters.get(self.adapter) {
-            self.run = Some(start(ips, adapter.index, self.full));
+            self.confirm = None;
+            self.run = Some(start(ips, adapter.index, validate));
         }
     }
     pub fn show(&mut self, ui: &mut Ui) {
@@ -707,6 +706,19 @@ impl Panel {
             .collect();
         if self.run.is_none() {
             ids.sort_by_key(|&i| self.score(i));
+            if let Some(&i) = ids.first()
+                && self.score(i).0 <= 100
+            {
+                let best = self.providers[i].name;
+                ui.colored_label(
+                    CYAN,
+                    localized!(
+                        "Melhor resultado visível • {best}",
+                        "Top visible result • {best}",
+                        "Mejor resultado visible • {best}"
+                    ),
+                );
+            }
         }
         ui.horizontal_wrapped(|ui| {
             if let Some(run) = &self.run {
@@ -736,18 +748,14 @@ impl Panel {
                     )
                     .clicked()
                 {
-                    self.launch(&ids)
+                    self.launch(&ids, self.full)
                 }
             }
             ui.add_enabled_ui(self.run.is_none() && !busy, |ui| {
                 if ui
                     .checkbox(
                         &mut self.full,
-                        localized!(
-                            "Completo · 5.000/IP",
-                            "Full · 5,000/IP",
-                            "Completo · 5.000/IP"
-                        ),
+                        localized!("Completo · 10/IP", "Full · 10/IP", "Completo · 10/IP"),
                     )
                     .changed()
                 {
@@ -757,12 +765,12 @@ impl Panel {
             });
             ui.weak(if self.full {
                 localized!(
-                    "Até 6 IPs em paralelo",
-                    "Up to 6 parallel IPs",
-                    "Hasta 6 IP en paralelo"
+                    "Até 16 IPs em paralelo",
+                    "Up to 16 parallel IPs",
+                    "Hasta 16 IP en paralelo"
                 )
             } else {
-                localized!("Prévia · 5/IP", "Preview · 5/IP", "Vista previa · 5/IP")
+                localized!("Rápido · 3/IP", "Quick · 3/IP", "Rápido · 3/IP")
             })
             .on_hover_text(localized!(
                 "example.com  ·  UDP 53  ·  Catálogo de 2023",
@@ -833,9 +841,9 @@ impl Panel {
         let mut test = None;
         ui.add_space(4.);
         ui.weak(localized!(
-            "DoH usa a rota padrão. O ranking UDP mede desempenho, sem avaliar confiança.",
-            "DoH uses the default route. UDP ranking measures performance only.",
-            "DoH usa la ruta predeterminada. UDP mide solo rendimiento."
+            "Valide o perfil escolhido antes de aplicar. DoH usa a rota padrão. Latência não indica confiança.",
+            "Validate before applying. DoH uses the default route. Latency does not indicate trust.",
+            "Valida antes de aplicar. DoH usa la ruta predeterminada. La latencia no indica confianza."
         ));
         if ids.is_empty() {
             ui.label(localized!(
@@ -856,9 +864,9 @@ impl Panel {
                 && self.backup.is_none()
                 && ready;
             let hint = localized!(
-                "Requer 5.000 tentativas e 90% de respostas por IP e nenhum backup pendente.",
-                "Needs 5,000 attempts and 90% replies per IP and no pending backup.",
-                "Requiere 5.000 intentos y 90% de respuestas por IP y ninguna copia pendiente."
+                "Clique em Validar. Exige 9 de 10 respostas por IP e nenhum backup pendente.",
+                "Click Validate. Needs 9 of 10 replies per IP and no pending backup.",
+                "Pulsa Validar. Requiere 9 de 10 respuestas por IP y ninguna copia pendiente."
             );
             frame(CARD, 14).corner_radius(16.).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -888,7 +896,7 @@ impl Panel {
                         if ui
                             .add_enabled(
                                 !busy,
-                                egui::Button::new(localized!("Testar", "Test", "Probar")),
+                                egui::Button::new(localized!("Validar", "Validate", "Validar")),
                             )
                             .clicked()
                         {
@@ -928,7 +936,7 @@ impl Panel {
             });
         }
         if let Some(i) = test {
-            self.launch(&[i])
+            self.launch(&[i], true)
         }
     }
 }
@@ -966,7 +974,7 @@ mod tests {
             providers,
             ..Default::default()
         };
-        panel.launch(&[0]);
+        panel.launch(&[0], true);
         assert!(panel.run.is_none());
     }
     #[test]
@@ -990,6 +998,7 @@ mod tests {
     }
     #[test]
     fn validate_replies_and_measure_locally() {
+        const LOOPBACK_COUNT: usize = 5000;
         for bind in ["127.0.0.1:0", "[::1]:0"] {
             let socket = UdpSocket::bind(bind).unwrap();
             socket
@@ -998,7 +1007,7 @@ mod tests {
             let addr = socket.local_addr().unwrap();
             let server = std::thread::spawn(move || {
                 let mut input = [0; 512];
-                for _ in 0..SAMPLES {
+                for _ in 0..LOOPBACK_COUNT {
                     let (n, client) = socket.recv_from(&mut input).unwrap();
                     assert_eq!(&input[12..n], QUESTION);
                     let mut reply = input[..n].to_vec();
@@ -1015,7 +1024,7 @@ mod tests {
                     assert!(!valid(&reply, &input[..2]));
                 }
             });
-            for _ in 0..SAMPLES {
+            for _ in 0..LOOPBACK_COUNT {
                 assert!(probe(addr, 0).unwrap() >= 0.);
             }
             server.join().unwrap();
@@ -1038,23 +1047,60 @@ mod tests {
         assert!(decoded.old.is_empty());
     }
     #[test]
+    fn full_catalog_timing() {
+        let ips: Vec<_> = catalog()
+            .into_iter()
+            .filter(|p| p.group == 0 && p.ips[0].is_ipv4())
+            .flat_map(|p| p.ips)
+            .collect::<HashSet<_>>()
+            .into_iter()
+            .collect();
+        assert_eq!(ips.len(), 68);
+        assert!(
+            (TIMEOUT * (ips.len().div_ceil(CONCURRENCY) * SAMPLES) as u32)
+                < Duration::from_secs(60)
+        );
+        let now = Instant::now();
+        let run = parallel(ips, QUICK, SPACING, |_| {
+            std::thread::sleep(Duration::from_millis(20));
+            Some(20.)
+        });
+        assert_eq!(run.rx.iter().count(), 204);
+        eprintln!("68 IPs (20ms simulated): {:?}", now.elapsed());
+    }
+    #[test]
+    #[ignore = "Timing benchmark using a silent UDP socket on loopback"]
+    fn silent_loopback_benchmark() {
+        let sink = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = sink.local_addr().unwrap();
+        let ips: Vec<_> = (1..=68).map(|i| IpAddr::from([127, 0, 0, i])).collect();
+        for count in [QUICK, SAMPLES] {
+            let now = Instant::now();
+            let run = parallel(ips.clone(), count, SPACING, move |_| probe(addr, 0).ok());
+            assert_eq!(run.rx.iter().filter(|r| r.1.is_none()).count(), 68 * count);
+            eprintln!("68 silent UDP targets x {count}: {:?}", now.elapsed());
+        }
+    }
+    #[test]
     fn preview_counts_each_address_once_per_round() {
         let ips: Vec<IpAddr> = (1..=68).map(|n| IpAddr::from([127, 0, 0, n])).collect();
-        let run = parallel(ips.clone(), 5, Duration::ZERO, |_| Some(2.));
+        let run = parallel(ips.clone(), QUICK, Duration::ZERO, |_| Some(2.));
         let rows: Vec<_> = run.rx.iter().collect();
-        assert_eq!(run.total, 340);
+        assert_eq!(run.total, 204);
         for ip in ips {
-            assert_eq!(rows.iter().filter(|r| r.0 == ip).count(), 5);
+            assert_eq!(rows.iter().filter(|r| r.0 == ip).count(), QUICK);
         }
     }
     #[test]
     fn scheduling_and_cancel() {
         let ips: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
-        let run = schedule(ips.clone(), Duration::ZERO, |_| Some(1.));
+        let run = parallel(ips.clone(), SAMPLES, Duration::ZERO, |_| Some(1.));
         let rows: Vec<_> = run.rx.iter().collect();
         assert_eq!(rows.len(), SAMPLES * 2);
-        assert!(rows.iter().enumerate().all(|(i, x)| x.0 == ips[i % 2]));
-        let run = schedule(ips, Duration::from_secs(60), |_| None);
+        for ip in &ips {
+            assert_eq!(rows.iter().filter(|x| x.0 == *ip).count(), SAMPLES);
+        }
+        let run = parallel(vec![ips[0]], SAMPLES, Duration::from_secs(60), |_| None);
         run.rx.recv_timeout(Duration::from_secs(2)).unwrap();
         run._stop.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
@@ -1070,11 +1116,11 @@ mod tests {
         r.record(Some(3.));
         r.record(Some(5.));
         assert_eq!(r.median(), Some(4.));
-        for _ in 4..4500 {
+        for _ in 4..9 {
             r.record(Some(9.))
         }
         assert!(!r.ready());
-        for _ in 4500..SAMPLES {
+        for _ in 9..SAMPLES {
             r.record(None)
         }
         assert!(r.ready());
@@ -1100,7 +1146,34 @@ mod tests {
                 },
             );
         }
+        for i in 0..3 {
+            let ips = &panel.providers[i].ips;
+            panel.results.insert(ips[1], panel.results[&ips[0]].clone());
+        }
         assert!(panel.score(0) < panel.score(1) && panel.score(1) < panel.score(2));
-        assert_eq!(panel.score(0), (SAMPLES - 3, 6000));
+        assert_eq!(panel.score(0), (700, 6000));
+        let a = &panel.providers[0].ips;
+        let b = &panel.providers[1].ips;
+        for ip in a {
+            panel.results.insert(
+                *ip,
+                ResultRow {
+                    ms: vec![7.; QUICK],
+                    attempts: QUICK,
+                },
+            );
+        }
+        for ip in b {
+            panel.results.insert(
+                *ip,
+                ResultRow {
+                    ms: vec![1.; 9],
+                    attempts: SAMPLES,
+                },
+            );
+        }
+        assert!(panel.score(0) < panel.score(1));
+        panel.results.get_mut(&a[1]).unwrap().ms.clear();
+        assert!(panel.score(1) < panel.score(0));
     }
 }

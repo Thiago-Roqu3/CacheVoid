@@ -1,5 +1,9 @@
 # Histórico de versões
 
+## 2.5.2 · Preview 1
+
+- DNS compara três amostras por IP em até 16 medições simultâneas. A validação usa dez tentativas por endereço e exige pelo menos nove respostas válidas. O ranking considera também a disponibilidade do DNS secundário.
+
 ## 2.5.1 · Segurança
 
 - O canal assinado valida a identidade do publicador e vincula a versão aos hashes. O CI gera uma prévia portátil separada.
