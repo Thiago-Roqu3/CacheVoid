@@ -313,7 +313,7 @@ pub struct Energy {
     state: Option<Plans>,
     pending: bool,
     restoring: bool,
-    parking: Option<(u32, u32)>,
+    parking: Option<(u32, u32, usize, usize)>,
     cpu: Option<[[Option<u32>; 5]; 2]>,
     sampled: Option<std::time::Instant>,
     msg: String,
@@ -513,7 +513,14 @@ impl Energy {
             self.sampled = Some(std::time::Instant::now());
         }
         ui.ctx().request_repaint_after(interval);
-        if let Some((parked, total)) = self.parking {
+        if let Some((parked, total, fast, efficient)) = self.parking {
+            if fast > 0 && efficient > 0 {
+                ui.weak(localized!(
+                    "Classes de CPU · {fast} de desempenho e {efficient} de eficiência",
+                    "CPU classes · {fast} performance and {efficient} efficiency",
+                    "Clases de CPU · {fast} rendimiento y {efficient} eficiencia"
+                ));
+            }
             let available = total - parked;
             ui.colored_label(if parked==0 {CYAN} else {egui::Color32::from_rgb(255,190,96)},localized!(
                 "{available}/{total} processadores lógicos disponíveis   ·   {parked} estacionados",

@@ -25,7 +25,18 @@ if ($media -eq 3) { return }
 if ($media -ne 4) { throw 'Unknown media' }
 $c = $null
 try { $c = Get-StorageReliabilityCounter -PhysicalDisk $p } catch {}
-@{status=$p.CimInstanceProperties['HealthStatus'].Value; temperature=$c.Temperature; wear=$c.Wear} | ConvertTo-Json -Compress
+$trim = $null
+$volume=$null
+try {
+    $volume=Get-Volume -DriveLetter $env:CACHEVOID_INPUT
+    $fs=$volume.FileSystem
+    if ($fs -in 'NTFS','ReFS') {
+        $tool=[IO.Path]::Combine([Environment]::SystemDirectory,'fsutil.exe')
+        $line= & $tool behavior query DisableDeleteNotify | Where-Object {$_ -match "^$fs\s+DisableDeleteNotify\s*=\s*[01]"} | Select-Object -First 1
+        if ($line -match '=\s*([01])') { $trim=($Matches[1] -eq '0') }
+    }
+} catch {}
+@{bus=[string]$p.BusType; firmware=[string]$p.FirmwareVersion; trim=$trim; free=$volume.SizeRemaining; total=$volume.Size; status=$p.CimInstanceProperties['HealthStatus'].Value; temperature=$c.Temperature; wear=$c.Wear} | ConvertTo-Json -Compress
 "#;
 
 #[derive(serde::Deserialize)]
@@ -33,6 +44,11 @@ struct Health {
     status: u16,
     temperature: Option<i32>,
     wear: Option<u32>,
+    bus: String,
+    firmware: String,
+    trim: Option<bool>,
+    free: Option<u64>,
+    total: Option<u64>,
 }
 
 fn read(letter: char) -> Result<Option<Health>, ()> {
@@ -126,6 +142,42 @@ impl Panel {
                 if let Some(t) = h.temperature.filter(|t| (1..=150).contains(t)) {
                     ui.label(format!("  ·  {t} °C"));
                 }
+                ui.label(format!("{} · Firmware {}", h.bus, h.firmware));
+                if let Some(on) = h.trim {
+                    ui.label(if on {
+                        localized!("TRIM permitido", "TRIM allowed", "TRIM permitido")
+                    } else {
+                        localized!("TRIM desativado", "TRIM disabled", "TRIM desactivado")
+                    });
+                }
+                if let (Some(free), Some(total)) = (h.free, h.total) {
+                    ui.weak(format!(
+                        "{} / {}",
+                        crate::amount(free),
+                        crate::amount(total)
+                    ));
+                }
+                if h.status != 0 || h.wear.is_some_and(|w| (90..=100).contains(&w)) {
+                    ui.colored_label(
+                        crate::RED,
+                        localized!(
+                            "Faça backup e confira o diagnóstico do fabricante.",
+                            "Back up and check manufacturer diagnostics.",
+                            "Haz copia de seguridad y revisa el diagnóstico del fabricante."
+                        ),
+                    );
+                }
+                if ui
+                    .button(localized!(
+                        "Otimizar unidades",
+                        "Optimize drives",
+                        "Optimizar unidades"
+                    ))
+                    .clicked()
+                    && let Some(exe) = crate::performance::system_file("dfrgui.exe")
+                {
+                    let _ = std::process::Command::new(exe).spawn();
+                }
                 if let Some(w) = h.wear.filter(|w| *w <= 100) {
                     ui.label(localized!(
                         "  ·  Desgaste {w}%",
@@ -145,7 +197,10 @@ fn local_ssd_status() {
     for drive in crate::cache::disks().unwrap() {
         let letter = drive_letter(&drive).unwrap();
         match read(letter) {
-            Ok(Some(health)) => println!("{letter} SSD status={}", health.status),
+            Ok(Some(health)) => println!(
+                "{letter} SSD {} trim={:?} status={}",
+                health.bus, health.trim, health.status
+            ),
             Ok(None) => println!("{letter} HDD"),
             Err(()) => println!("{letter} unavailable"),
         }

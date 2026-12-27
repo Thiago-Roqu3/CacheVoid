@@ -179,7 +179,7 @@ pub(super) fn change_limit(expected: u32, new: u32) -> io::Result<()> {
 
 /// A processor can be idle and still unparked. Sample the actual Windows
 /// CPU-set flags rather than inferring parking from usage or the plan name.
-pub(super) fn parking() -> io::Result<(u32, u32)> {
+pub(super) fn parking() -> io::Result<(u32, u32, usize, usize)> {
     use windows_sys::Win32::System::SystemInformation::{
         CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION as Record,
     };
@@ -198,6 +198,8 @@ pub(super) fn parking() -> io::Result<(u32, u32)> {
     let mut offset = 0;
     let mut total = 0;
     let mut parked = 0;
+    let mut classes =
+        std::collections::BTreeMap::<u8, std::collections::BTreeSet<(u16, u8)>>::new();
     while offset < len as usize {
         if len as usize - offset < size_of::<Record>() {
             return Err(io::ErrorKind::InvalidData.into());
@@ -209,6 +211,11 @@ pub(super) fn parking() -> io::Result<(u32, u32)> {
             return Err(io::ErrorKind::InvalidData.into());
         }
         if record.Type == CpuSetInformation {
+            let set = unsafe { record.Anonymous.CpuSet };
+            classes
+                .entry(set.EfficiencyClass)
+                .or_default()
+                .insert((set.Group, set.CoreIndex));
             total += 1;
             parked += u32::from(unsafe { record.Anonymous.CpuSet.Anonymous1.AllFlags } & 1);
         }
@@ -217,7 +224,15 @@ pub(super) fn parking() -> io::Result<(u32, u32)> {
     if total == 0 {
         return Err(io::ErrorKind::NotFound.into());
     }
-    Ok((parked, total))
+    let (fast, efficient) = if classes.len() == 2 {
+        (
+            classes.last_key_value().unwrap().1.len(),
+            classes.first_key_value().unwrap().1.len(),
+        )
+    } else {
+        (0, 0)
+    };
+    Ok((parked, total, fast, efficient))
 }
 
 // Remove only this newly created, inactive scheme if setup or validation fails.
@@ -278,7 +293,7 @@ mod tests {
     use super::*;
     #[test]
     fn logical_processors_have_a_valid_parking_count() {
-        let (parked, total) = parking().unwrap();
+        let (parked, total, ..) = parking().unwrap();
         assert!(total > 0 && parked <= total);
     }
     #[test]

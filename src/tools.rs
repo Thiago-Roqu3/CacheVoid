@@ -10,6 +10,7 @@ pub enum Page {
     #[default]
     None,
     Performance,
+    Drivers,
     History,
     Settings,
 }
@@ -17,6 +18,7 @@ impl Page {
     pub fn label(self) -> &'static str {
         match self {
             Self::None => crate::l10n::t("Voltar"),
+            Self::Drivers => crate::l10n::t("Atualizações"),
             Self::Performance => crate::l10n::t("Otimização do PC"),
             Self::History => crate::l10n::t("Histórico"),
             Self::Settings => crate::l10n::t("Ajustes"),
@@ -27,6 +29,7 @@ impl Page {
 pub struct Center {
     pub page: Page,
     performance: crate::performance::Monitor,
+    drivers: crate::drivers::Panel,
     pub message: String,
     excluded: String,
     pub update: updates::Updater,
@@ -139,7 +142,7 @@ impl App {
     pub fn page_ui(&mut self, ui: &mut Ui, progress: f32) {
         ui.horizontal(|ui| {
             ui.label(T::new(self.center.page.label()).font(bold(28.)));
-            if self.center.page != Page::Performance {
+            if !matches!(self.center.page, Page::Performance | Page::Drivers) {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if self.center.page == Page::Settings
                         && ui
@@ -161,6 +164,9 @@ impl App {
         if !self.center.message.is_empty() {
             ui.colored_label(CYAN, &self.center.message);
         }
+        if self.center.page == Page::Drivers {
+            return self.center.drivers.show(ui);
+        }
         if self.center.page == Page::Performance {
             return self.center.performance.show(ui, &self.disks);
         }
@@ -168,7 +174,7 @@ impl App {
             .id_salt(self.center.page as u8)
             .auto_shrink([false, false])
             .show(ui, |ui| match self.center.page {
-                Page::Performance => unreachable!(),
+                Page::Performance | Page::Drivers => unreachable!(),
 
                 Page::Settings => self.settings(ui, progress),
 

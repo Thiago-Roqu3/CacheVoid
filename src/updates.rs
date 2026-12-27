@@ -22,7 +22,7 @@ fn handle(p: *mut c_void) -> io::Result<Handle> {
         Ok(Handle(p))
     }
 }
-fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
+pub(crate) fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     // WinHTTP keeps default certificate verification. All calls are synchronous.
     unsafe {
@@ -63,7 +63,7 @@ fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
         ) == 0
             || status != 200
         {
-            return Err(Error::other(format!("GitHub HTTP {status}")));
+            return Err(Error::other(format!("{host} HTTP {status}")));
         }
         let mut bytes = Vec::new();
         let mut buffer = vec![0u8; 65536];

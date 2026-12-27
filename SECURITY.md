@@ -35,9 +35,11 @@ A limpeza revalida a seleção, recusa pontos de nova análise e usa identificad
 
 ## Dados e rede
 
-Preferências, exclusões, histórico, downloads e backups locais ficam em `%LOCALAPPDATA%\CacheVoid`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
+A central de atualizações usa o serviço Windows Update configurado. A consulta de BIOS usa HTTPS da ASUS para o modelo compatível. O ZIP é comparado com o digest publicado pelo próprio fabricante e nunca é executado. Exportações de drivers e o manifesto de dispositivos ficam em pastas CacheVoid-Backup em Arquivos de Programas. Preserve os backups até validar a instalação. Não compartilhe o manifesto, pois IDs de dispositivos podem incluir identificadores exclusivos.
 
-A análise de armazenamento é local. O painel de hardware consulta o Windows, sensores disponíveis e, em máquinas NVIDIA compatíveis, o nvidia-smi do sistema. A comparação lê nomes de processos e contadores de uso. O teste do mouse conta eventos de movimento na janela. Os CSVs de desempenho são lidos localmente mediante solicitação. Os resultados dessas medições ficam na memória durante a sessão. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
+Preferências, exclusões, histórico, downloads e demais backups locais ficam em `%LOCALAPPDATA%\CacheVoid`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
+
+A análise de armazenamento é local. O painel de hardware consulta o Windows, sensores disponíveis e, em máquinas NVIDIA compatíveis, o nvidia-smi do sistema. A comparação lê nomes de processos e contadores de uso. O teste do mouse conta eventos de movimento na janela. Os CSVs de desempenho são lidos localmente mediante solicitação. A opção Salvar A persiste médias e data em before.json. O histórico device-history.json inclui informações de dispositivos e caminhos. Demais medições ficam na memória durante a sessão. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
 
 ## Verificações do projeto
 

@@ -20,6 +20,9 @@ struct Thermal {
     gpu: String,
     temp: String,
     bar: String,
+    vram: String,
+    used: String,
+    clock: String,
     throttled: bool,
 }
 #[derive(Deserialize)]
@@ -327,6 +330,10 @@ impl Hardware {
                 }
             });
             for sensor in &d.thermal {
+                ui.label(format!(
+                    "VRAM {} / {}   ·   {}",
+                    sensor.used, sensor.vram, sensor.clock
+                ));
                 ui.label(format!(
                     "{}   ·   {}   ·   BAR1  {}",
                     sensor.gpu, sensor.temp, sensor.bar

@@ -13,7 +13,7 @@
 
 O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.2.4](CHANGELOG.md)** · [Comparação de desempenho](#medições-por-hardware), sensores e proteção de shaders. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.3.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -52,6 +52,38 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 
 A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por nome, caminho e processo é uma estimativa. Mantenha backups. A validação pode rejeitar arquivos em uso ou alterados. Pastas parcialmente removidas podem gerar uma falha. A variação de espaço livre também depende de outras gravações no disco.
 
+## Central de atualizações
+
+Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, placa-mãe, processador, memória, BIOS e dispositivos presentes. **Reler PC** refaz o inventário. A atualização do próprio CacheVoid continua em **Ajustes**.
+
+| Área | Como usar |
+| --- | --- |
+| Visão geral | Confira dispositivos com problemas e os canais oficiais AMD, Intel, NVIDIA e do fabricante do PC. Game Ready e Studio indicam o canal a escolher no NVIDIA App. |
+| Drivers | Busque por nome, classe, INF ou ID. Use **Buscar drivers** para consultar o catálogo configurado no Windows. Confira fornecedor, tamanho e hardware antes de revisar um pacote. |
+| Hardware | Confira módulos de RAM, versão do firmware e recomendações para a CPU. A compactação é uma escolha experimental com confirmação. |
+| Histórico | Revise as últimas 100 operações e o caminho dos backups. Quando a versão mudou, solicite a reversão pelo Windows nos dispositivos compatíveis. |
+
+### Instalação e recuperação
+
+A busca depende do serviço Windows Update e das políticas do computador. O catálogo pode omitir versões disponíveis no site do fabricante. Um resultado vazio significa que a consulta não encontrou ofertas elegíveis. Use o canal do fabricante para pacotes completos de chipset e recursos específicos de vídeo.
+
+1. Salve seu trabalho. Para instalar, execute a cópia instalada como administrador. Escolha um pacote por vez. Pacotes beta, firmware e instaladores que exigem interação ficam fora da instalação pelo app. Licenças pendentes devem ser revistas no Windows.
+2. O CacheVoid confere de novo a identidade e revisão da oferta. Controladores de armazenamento exigem confirmação adicional. Se não conseguir exportar os pacotes OEM atuais, a operação para antes da instalação. A cópia fica em uma pasta **CacheVoid-Backup-…** em Arquivos de Programas.
+3. O Windows Update baixa, valida e instala. Aguarde a conclusão sem fechar o aplicativo. Reinicie quando indicado e confira a versão e o dispositivo. Se houver falha parcial, consulte o histórico antes de repetir.
+4. **Reverter pelo Windows** solicita o pacote anterior disponível no sistema. A reversão depende do driver e do Windows. O arquivo exportado não é aplicado à força. Para armazenamento, casos sem reversão e dispositivos não reconhecidos, siga a recuperação do fabricante. Mantenha também um backup dos seus arquivos.
+
+### Memória e BIOS
+
+A compactação continua no estado atual até a confirmação. O teste de desativação exige mais de 8 GiB instalados e ao menos 20% livres no momento da verificação. Esses limites são critérios do aplicativo. Desativar a compactação pode aumentar a paginação. Para desfazer, escolha a ação inversa. A configuração do arquivo de paginação permanece intacta.
+
+A comparação automática de BIOS e o download de ZIP com verificação SHA-256 atendem inicialmente à **ASUS PRIME B550M-A** com identificação exata. Para as demais placas, confira manualmente o modelo e a revisão na página oficial do fabricante. Não use arquivos de variantes parecidas. O CacheVoid não extrai nem grava firmware. Preserve a chave de recuperação do BitLocker antes de alterações no UEFI.
+
+### Medindo o resultado
+
+Em **Otimização do PC → Visão geral → Comparar**, use **Salvar A** antes de atualizar e **Carregar A** depois da reinicialização. O app guarda as médias locais sem nomes de processos. O painel mostra indícios de saturação da CPU, GPU 3D e disco conforme a disponibilidade dos contadores do Windows. Leituras NVIDIA ao final da rodada dependem do driver. Uma amostra isolada não identifica a causa de um gargalo.
+
+Em **Quadros**, uma piora superior a 5% no FPS médio, no 1% low ou no p99 gera um alerta. Repita a mesma cena antes de decidir pela reversão. Para consultar SSD, firmware, desgaste, interface, temperatura, espaço livre e política de TRIM, selecione a unidade no menu lateral. O botão de manutenção abre o utilitário do Windows.
+
 ## Otimização do PC
 
 Acesse **Otimização do PC** logo abaixo de Início no menu lateral. O painel atualiza o uso de CPU, RAM física e espaço ocupado nos discos a cada segundo enquanto está aberto. A primeira leitura de CPU precisa de duas amostras. O uso de disco indica capacidade ocupada, não velocidade de leitura ou escrita.
@@ -68,7 +100,7 @@ Abra **Otimização do PC → Visão geral**. As leituras ficam na sessão e nã
 | Mouse | Mova o mouse dentro da janela por 10 segundos. Repita o mesmo movimento com outra configuração. A taxa mede eventos recebidos pelo app e pode diferir da frequência USB. |
 | Quadros | Arraste ou cole o caminho de uma captura CSV do PresentMon e importe como A. Repita com outra captura do mesmo jogo em B. |
 
-**Comparar** usa duas leituras de CPU e uma amostra de memória por segundo. Os aplicativos acessíveis nas duas pontas são agrupados pelo nome do executável. A memória privada por aplicativo é a do fim de cada coleta. O total de memória privada não equivale ao consumo de RAM física. O aplicativo continua a medição se for minimizado. Encerrar o processo descarta os resultados.
+**Comparar** usa duas leituras de CPU e uma amostra de memória por segundo. Os aplicativos acessíveis nas duas pontas são agrupados pelo nome do executável. A memória privada por aplicativo é a do fim de cada coleta. O total de memória privada não equivale ao consumo de RAM física. O aplicativo continua a medição se for minimizado. Encerrar o processo descarta os resultados não salvos.
 
 **Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e `MsBetweenPresents` ou `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O CacheVoid não captura a tela nem instala o PresentMon.
 

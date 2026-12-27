@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 2.3.0 · 26 de dezembro de 2026
+
+- **Atualizações** identifica placa-mãe, CPU, RAM, GPU e dispositivos. Consulta ofertas do Windows Update para chipset, vídeo, rede, áudio, Bluetooth, USB e armazenamento. A instalação é individual e exige confirmação.
+- **Backup e histórico** exportam os drivers OEM atuais antes da troca. A reversão depende do suporte do Windows. Controladores de armazenamento têm confirmação adicional.
+- **Hardware** traz orientações AMD e Intel, canais de drivers oficiais e controle reversível de compactação de memória. A quantidade de RAM por si só não altera a configuração.
+- **BIOS** identifica versão e fabricante. A consulta automática e a verificação SHA-256 do ZIP começam pela ASUS PRIME B550M-A. O app não grava firmware.
+- **Desempenho** inclui comparação de duas rodadas de 30 segundos, médias salvas entre reinicializações, indicadores de saturação, sensores disponíveis e alertas de regressão em CSVs do PresentMon.
+- **Discos** mostram interface SATA ou NVMe, firmware e política TRIM ao selecionar uma unidade. Shaders exigem marcação individual.
+- **Interface** simplifica os ajustes, remove os menus de perfis e grupos e restaura a logo animada durante a limpeza.
+
+A distribuição continua gratuita, sem licenças de assinatura. A versão inclui as melhorias locais da 2.2.4. O executável não tem assinatura Authenticode. Confira o SHA-256 publicado e consulte o [guia de uso](https://github.com/Thiago-Roqu3/CacheVoid#central-de-atualizações).
+
 ## 2.2.4 · 26 de dezembro de 2026
 
 - Visão geral com recomendações de hardware e monitoramento de memória comprometida.

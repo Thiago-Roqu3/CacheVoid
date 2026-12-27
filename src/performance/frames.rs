@@ -10,6 +10,9 @@ struct Stats {
     low: f32,
     p99: f32,
 }
+fn regression(a: &Stats, b: &Stats) -> bool {
+    b.p99 > a.p99 * 1.05 || b.low < a.low * 0.95 || b.fps < a.fps * 0.95
+}
 fn parse(csv: &str) -> Option<Stats> {
     let mut lines = csv.trim_start_matches('\u{feff}').lines();
     let header = lines.next()?;
@@ -219,6 +222,18 @@ impl Frames {
                             ("p99 (ms)", a.p99, b.map(|s| s.p99)),
                         ],
                     );
+                    if let Some(b) = b
+                        && regression(a, b)
+                    {
+                        tip(
+                            ui,
+                            tr!(
+                                "Possível regressão acima de 5% no FPS, 1% low ou p99. Repita antes de reverter um driver.",
+                                "Possible regression over 5% in FPS, 1% low or p99. Repeat before rolling back a driver.",
+                                "Posible regresión superior al 5% en FPS, 1% low o p99. Repite antes de revertir."
+                            ),
+                        );
+                    }
                     ui.weak(tr!("1% low usa o tempo médio do 1% mais lento. Menor p99 indica menos demora na ponta lenta. Repita para avaliar variação.","1% low uses mean time of the slowest 1%. Lower p99 means shorter tail latency. Repeat to check variation.","1% low usa el tiempo medio del 1% más lento. Menor p99 indica menos demora. Repite para evaluar variación."));
                 }
             },
@@ -259,6 +274,16 @@ fn import_presentmon_file() {
     let stats = read(&path).unwrap();
     assert_eq!(stats.name, "game.exe");
     assert_eq!(stats.fps, 125.);
+    assert!(!regression(&stats, &stats));
+    let worse = Stats {
+        p99: 20.,
+        name: String::new(),
+        metric: String::new(),
+        count: 150,
+        low: 125.,
+        fps: 125.,
+    };
+    assert!(regression(&stats, &worse));
     assert!(
         parse(&format!(
             "Application,FrameTime,FrameTime\n{}",

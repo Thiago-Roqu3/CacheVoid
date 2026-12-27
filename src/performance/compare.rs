@@ -73,14 +73,21 @@ fn processes() -> HashMap<(u32, u64), Process> {
     rows
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Sample {
+    date: String,
+    pressure: [Option<f32>; 3],
+    #[serde(skip)]
+    sensors: Vec<String>,
     cpu: f32,
     ram: f32,
     commit: f32,
+    #[serde(skip)]
     apps: Vec<(String, f32, Option<u64>)>,
 }
 
 fn capture(cancel: &AtomicBool, seconds: u32) -> Option<Sample> {
+    let mut counters = pressure::Counters::open();
     let first = processes();
     let start = Instant::now();
     let (total, idle) = cpu_times()?;
@@ -91,6 +98,9 @@ fn capture(cancel: &AtomicBool, seconds: u32) -> Option<Sample> {
         thread::sleep(due.saturating_duration_since(Instant::now()));
         if cancel.load(Ordering::Relaxed) || due.elapsed() > Duration::from_secs(2) {
             return None;
+        }
+        if let Some(c) = &mut counters {
+            c.sample();
         }
         let m = memory_info()?;
         ram += (m.PhysicalTotal.checked_sub(m.PhysicalAvailable)?) as f64 * m.PageSize as f64;
@@ -112,12 +122,48 @@ fn capture(cancel: &AtomicBool, seconds: u32) -> Option<Sample> {
         .collect();
     apps.sort_by(|a, b| b.1.total_cmp(&a.1).then(b.2.cmp(&a.2)));
     let divisor = seconds as f64 * 1073741824.;
+    let sensors = gpu_snapshot();
     Some(Sample {
+        date: crate::overview::now(),
+        pressure: counters.map(|v| v.means()).unwrap_or_default(),
+        sensors,
         cpu,
         ram: (ram / divisor) as f32,
         commit: (commit / divisor) as f32,
         apps,
     })
+}
+fn gpu_snapshot() -> Vec<String> {
+    use std::os::windows::process::CommandExt;
+    let Some(tool) = system_file("nvidia-smi.exe").filter(|p| p.is_file()) else {
+        return vec![];
+    };
+    let Ok(out) = std::process::Command::new(&tool)
+        .current_dir(tool.parent().unwrap())
+        .args([
+            "--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu",
+            "--format=csv,noheader",
+        ])
+        .creation_flags(0x08000000)
+        .output()
+    else {
+        return vec![];
+    };
+    if !out.status.success() {
+        return vec![];
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| {
+            let fields = line.split(", ").collect::<Vec<_>>();
+            let [gpu, load, used, total, temp] = fields.as_slice() else {
+                return None;
+            };
+            Some(format!(
+                "{gpu}   ·   {load}   ·   VRAM {used} / {total}   ·   {temp} °C"
+            ))
+        })
+        .collect()
 }
 const SECONDS: u32 = 30;
 struct Run {
@@ -132,6 +178,7 @@ pub(super) struct Compare {
     run: Option<Run>,
     failed: bool,
     sort_ram: bool,
+    note: String,
 }
 impl Compare {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
@@ -152,7 +199,7 @@ impl Compare {
             ui,
             &tr!("Antes e depois", "Before and after", "Antes y después"),
             |ui| {
-                ui.label(tr!("Meça 30 s, faça um ajuste e repita a mesma atividade. Você pode minimizar o app. Os resultados duram até sair.","Measure 30 s, change one setting and repeat the same activity. You can minimize the app. Results last until exit.","Mide 30 s, cambia un ajuste y repite la misma actividad. Puedes minimizar la aplicación. Los datos duran hasta salir."));
+                ui.label(tr!("Meça 30 s, faça um ajuste e repita a mesma atividade. Você pode minimizar o app. Salve A para comparar após reiniciar.","Measure 30 s, change one setting and repeat the same activity. You can minimize the app. Save A to compare after reboot.","Mide 30 s, cambia un ajuste y repite la misma actividad. Puedes minimizar la aplicación. Guarda A para comparar al reiniciar."));
                 if let Some(r) = &self.run {
                     ui.ctx().request_repaint_after(Duration::from_millis(150));
                     let elapsed = r.start.elapsed().as_secs_f32().min(SECONDS as f32);
@@ -203,6 +250,40 @@ impl Compare {
                         }
                     });
                 }
+                if self.run.is_none() {
+                    ui.horizontal_wrapped(|ui| {
+                        if let Some(a) = &self.samples[0]
+                            && ui.button(tr!("Salvar A", "Save A", "Guardar A")).clicked()
+                        {
+                            self.note = match crate::library::save("before.json", a) {
+                                Ok(()) => tr!(
+                                    "Médias salvas sem nomes dos processos.",
+                                    "Averages saved without process names.",
+                                    "Medias guardadas sin nombres de procesos."
+                                ),
+                                Err(e) => e.to_string(),
+                            };
+                        }
+                        if ui.button(tr!("Carregar A", "Load A", "Cargar A")).clicked() {
+                            match crate::library::load_optional::<Sample>("before.json", 16384) {
+                                Ok(Some(a)) => {
+                                    self.samples = [Some(a), None];
+                                    self.note.clear();
+                                }
+                                _ => {
+                                    self.note = tr!(
+                                        "Nenhuma medição válida salva.",
+                                        "No valid saved run.",
+                                        "Sin mediciones guardadas."
+                                    )
+                                }
+                            }
+                        }
+                    });
+                    if !self.note.is_empty() {
+                        ui.weak(&self.note);
+                    }
+                }
                 if self.failed {
                     tip(
                         ui,
@@ -215,6 +296,11 @@ impl Compare {
                 }
                 if let Some(a) = &self.samples[0] {
                     let b = self.samples[1].as_ref();
+                    ui.label(format!(
+                        "A   {}     B   {}",
+                        a.date,
+                        b.map_or("—", |s| &s.date)
+                    ));
                     table(
                         ui,
                         &[
@@ -223,6 +309,36 @@ impl Compare {
                             ("Commit (GiB)", a.commit, b.map(|s| s.commit)),
                         ],
                     );
+                    let current = b.unwrap_or(a);
+                    let labels = [
+                        tr!(
+                            "Processador lógico mais ocupado",
+                            "Busiest logical CPU",
+                            "Procesador lógico más ocupado"
+                        ),
+                        "GPU 3D".into(),
+                        tr!("Disco mais ocupado", "Busiest drive", "Disco más ocupado"),
+                    ];
+                    for (i, label) in labels.iter().enumerate() {
+                        if let Some(value) = current.pressure[i] {
+                            let color = if value >= 90. { IRIS } else { MUTED };
+                            ui.colored_label(color, format!("{label}   ·   {value:.1}%"));
+                        }
+                    }
+                    if current.pressure.iter().flatten().any(|v| *v >= 90.) {
+                        tip(
+                            ui,
+                            tr!(
+                                "Possível saturação acima de 90%. Repita a mesma cena e confira o p99 em Quadros.",
+                                "Possible saturation above 90%. Repeat the scene and check p99 in Frames.",
+                                "Posible saturación por encima de 90%. Repite la escena y comprueba p99."
+                            ),
+                        );
+                    }
+                    for line in &current.sensors {
+                        ui.label(line);
+                    }
+                    ui.weak(tr!("Última rodada · médias dos maiores usos por segundo quando disponíveis. NVIDIA e VRAM no fim da coleta.","Last run · mean of busiest counters per second when available. NVIDIA and VRAM at end.","Última ronda · promedio del mayor uso por segundo si está disponible. NVIDIA y VRAM al final."));
                     ui.weak(tr!("Médias do sistema. A diferença de CPU é em pontos percentuais. Menor uso não prova ganho de FPS.","System averages. CPU delta is in percentage points. Lower usage does not prove higher FPS.","Promedios del sistema. CPU en puntos porcentuales. Menor uso no garantiza más FPS."));
                 }
             },
@@ -286,6 +402,15 @@ fn complete_comparison() {
             s.cpu,
             s.ram
         );
+        println!(
+            "Optional counters {:?}, sensor rows {}",
+            s.pressure,
+            s.sensors.len()
+        );
+        let json = serde_json::to_string(&s).unwrap();
+        assert!(!json.contains("apps") && !json.contains("sensors"));
+        let loaded: Sample = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.cpu, s.cpu);
         *slot = Some(s);
     }
     let ctx = egui::Context::default();

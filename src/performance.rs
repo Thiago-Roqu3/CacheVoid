@@ -134,6 +134,7 @@ mod compare;
 mod frames;
 mod hardware;
 mod lab;
+mod pressure;
 use lab::{card, table, tip};
 
 fn cpu_times() -> Option<(u64, u64)> {

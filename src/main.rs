@@ -2,6 +2,7 @@
 mod cache;
 mod diagnostics;
 mod dns;
+mod drivers;
 mod health;
 mod installation;
 mod internet;

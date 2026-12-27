@@ -362,6 +362,16 @@ impl eframe::App for App {
                             ) {
                                 self.open_page(Page::Performance);
                             }
+                            if nav(
+                                ui,
+                                Page::Drivers.label(),
+                                "\u{e895}",
+                                self.center.page == Page::Drivers,
+                                None,
+                                None,
+                            ) {
+                                self.open_page(Page::Drivers);
+                            }
                             category(ui, crate::l10n::t("Armazenamento"));
                             if nav(
                                 ui,

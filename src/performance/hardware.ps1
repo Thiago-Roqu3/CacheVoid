@@ -25,7 +25,7 @@ try {
         [xml]$report = & $smi -q -x
         $thermal = @($report.nvidia_smi_log.gpu | ForEach-Object {
             $reasons = $_.clocks_event_reasons
-            @{ gpu=[string]$_.product_name; temp=[string]$_.temperature.gpu_temp; bar=[string]$_.bar1_memory_usage.total
+            @{ gpu=[string]$_.product_name; temp=[string]$_.temperature.gpu_temp; bar=[string]$_.bar1_memory_usage.total; vram=[string]$_.fb_memory_usage.total; used=[string]$_.fb_memory_usage.used; clock=[string]$_.clocks.graphics_clock
                throttled=($reasons.clocks_event_reason_sw_thermal_slowdown -eq 'Active' -or $reasons.clocks_event_reason_hw_thermal_slowdown -eq 'Active') }
         })
     }

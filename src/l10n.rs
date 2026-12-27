@@ -59,6 +59,7 @@ pub fn t(pt: &'static str) -> &'static str {
             "Buscar por app, archivo o ruta",
         ],
         "Todas as categorias" => ["All categories", "Todas las categorías"],
+        "Atualizações" => ["Updates", "Actualizaciones"],
         "Selecionar tudo" => ["Select all", "Seleccionar todo"],
         "Inclui revisão manual. Marque shaders individualmente para evitar recompilações." => [
             "Includes manual review items. Select shaders individually to avoid recompilation.",
