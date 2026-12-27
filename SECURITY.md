@@ -16,7 +16,7 @@ As correções são destinadas à [versão estável mais recente](https://github
 
 O binário não tem assinatura Authenticode. O hash e o arquivo vêm da mesma publicação. A comparação detecta divergências, mas não comprova a identidade do publicador de forma independente.
 
-A verificação ao abrir e a instalação automática são opcionais. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64 e o SHA-256. A troca automática exige o repositório oficial configurado na compilação, consentimento salvo e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
+O CacheVoid verifica e instala atualizações ao abrir. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64 e o SHA-256. A troca automática exige o repositório oficial configurado na compilação e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
 
 Se a troca falhar, confira o aviso em Ajustes. Para recuperar a versão anterior, encerre todas as instâncias, preserve o arquivo atual e restaure a cópia `.bak` com o nome do executável. Confira o hash da versão correspondente antes de abrir.
 

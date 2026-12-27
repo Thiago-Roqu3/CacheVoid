@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 2.2.3 · 26 de dezembro de 2026
+
+- **Instalação automática**. Abra o executável uma vez. O CacheVoid instala uma cópia no seu perfil e cria um atalho no menu Iniciar.
+- **Atualizações**. Ao abrir sem elevação, o app busca a versão estável no GitHub e valida o tamanho, o formato e o SHA-256 antes de substituir o executável. A nova versão entra em uso na próxima abertura. As opções antigas de atualização foram removidas.
+- **Desinstalação**. Saia pela bandeja e escolha **Painel de Controle → Programas e Recursos → CacheVoid → Desinstalar**. A remoção pede confirmação e preserva configurações, histórico e backups. Ajustes aplicados ao Windows continuam em vigor.
+
+Para migrar de versões anteriores, feche a versão antiga pela bandeja e abra o novo `CacheVoid.exe`. Depois, use o atalho do menu Iniciar. A versão estável continua gratuita e sem exigência de chave. O executável não possui assinatura Authenticode.
+
 ## 2.2.2 · 26 de dezembro de 2026
 
 - **Discos** reúne os controles de seleção no rodapé da lista. **Desmarcar itens** remove as marcações sem excluir arquivos.

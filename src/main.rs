@@ -3,6 +3,7 @@ mod cache;
 mod diagnostics;
 mod dns;
 mod health;
+mod installation;
 mod internet;
 mod l10n;
 mod library;
@@ -250,6 +251,9 @@ fn amount(n: u64) -> String {
 }
 
 fn main() -> eframe::Result {
+    if installation::handled() {
+        return Ok(());
+    }
     let mut app = App::default();
     match library::load("settings.json") {
         Ok(p) => app.prefs = p,

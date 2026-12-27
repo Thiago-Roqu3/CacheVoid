@@ -77,9 +77,7 @@ impl App {
     }
     pub fn init_tools(&mut self) {
         l10n::set(self.prefs.language);
-        if self.prefs.updates {
-            self.center.update.check(self.prefs.auto_install);
-        }
+        self.center.update.check();
     }
     fn persist(&mut self) {
         match library::save("settings.json", &self.prefs) {
@@ -299,34 +297,14 @@ impl App {
                 &mut self.prefs.reduced_motion,
                 &crate::localized!("Reduzir animações", "Reduce motion", "Reducir animaciones"),
             );
-            if motion::toggle(
-                ui,
-                &mut self.prefs.updates,
-                crate::l10n::t("Verificar atualizações no GitHub ao abrir"),
-            ).changed() && !self.prefs.updates {
-                self.prefs.auto_install=false;
-            }
-            if motion::toggle(ui,&mut self.prefs.auto_install,&crate::localized!(
-                "Instalar novas versões automaticamente","Install new versions automatically","Instalar nuevas versiones automáticamente"
-            )).changed() && self.prefs.auto_install{
-                self.prefs.updates=true;
-            }
-            let hint=if self.prefs.auto_install{crate::localized!(
+            let hint=crate::localized!(
                 "Ao iniciar, o CacheVoid verifica a versão estável e substitui o executável após conferir o SHA-256. A nova versão entra em uso ao reabrir o app.",
                 "At startup, CacheVoid checks for a stable release and replaces the app after SHA-256 verification. Reopen the app to use it.",
                 "Al iniciar, CacheVoid busca una versión estable y reemplaza el ejecutable tras verificar el SHA-256. Vuelve a abrir la aplicación para usarla."
-            )}else if self.prefs.updates {crate::localized!(
-                "As versões novas são baixadas para instalação manual.",
-                "New versions are downloaded for manual installation.",
-                "Las nuevas versiones se descargan para instalación manual."
-            )}else{crate::localized!(
-                "Verificação manual. Salve os ajustes para mudar o comportamento ao iniciar.",
-                "Manual checks only. Save settings to change startup behavior.",
-                "Verificación manual. Guarda los ajustes para cambiar el comportamiento al iniciar."
-            )};
+            );
             ui.label(T::new(hint).color(crate::DIM));
             if ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked() {
-                self.center.update.check(self.prefs.auto_install && self.prefs.updates);
+                self.center.update.check();
             }
             if !self.center.update.note.is_empty() {
                 ui.label(&self.center.update.note);

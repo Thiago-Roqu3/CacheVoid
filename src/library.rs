@@ -35,8 +35,6 @@ pub struct Prefs {
     pub folders: Vec<PathBuf>,
     pub apps: Vec<String>,
     pub language: u8,
-    pub updates: bool,
-    pub auto_install: bool,
     pub reduced_motion: bool,
 }
 pub fn data(name: &str) -> io::Result<PathBuf> {

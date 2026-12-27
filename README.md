@@ -1,7 +1,7 @@
 <div align="center">
   <img src="images/CacheVoid.png" width="104" alt="Logo do CacheVoid">
   <h1>CacheVoid</h1>
-  <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo portátil.</p>
+  <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo com instalação automática.</p>
   <p>
     <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/CacheVoid?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
     <a href="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml"><img alt="Testes no Windows" src="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml/badge.svg"></a>
@@ -11,9 +11,9 @@
   <p><strong><a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest/download/CacheVoid.exe">Baixar CacheVoid.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
-O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, funciona sem instalação e permite limpar arquivos offline.
+O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.2.2](CHANGELOG.md)** · [Desempenho máximo](#dynamic-boost-performance), verificação do estacionamento de núcleos em tempo real e proteção de pastas de código-fonte. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.2.3](CHANGELOG.md)** · Instalação automática, atalho no menu Iniciar e desinstalação pelo Painel de Controle. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -21,13 +21,13 @@ O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e m
 
 ## Como atualizar
 
-Feche o aplicativo pela bandeja e substitua o executável. Mantenha `%LOCALAPPDATA%\CacheVoid` para preservar as exclusões, o histórico e os backups. A versão 2.2 reúne a limpeza no Início e nas unidades. As telas Guard, Aplicativos, Analisador, Developer e Gamer foram removidas. Se usava o Guard, revise a entrada de inicialização. O parâmetro `--tray` continua disponível.
+A partir da versão 2.2.3, a atualização é instalada automaticamente ao abrir o app sem elevação. A próxima inicialização usa a versão nova. Mantenha `%LOCALAPPDATA%\CacheVoid` para preservar as exclusões, o histórico e os backups. A versão 2.2 reúne a limpeza no Início e nas unidades. As telas Guard, Aplicativos, Analisador, Developer e Gamer foram removidas. Se usava o Guard, revise a entrada de inicialização. O parâmetro `--tray` continua disponível.
 
-**Atualizando da v1?** [Veja o que mudou na v2.0.0](CHANGELOG.md) e confira a orientação sobre preferências de GPU antes de substituir o executável. Para diminuir o movimento da interface, abra **Ajustes → Reduzir animações → Salvar ajustes**.
+**Atualizando da v1?** [Veja o que mudou na v2.0.0](CHANGELOG.md) e confira a orientação sobre preferências de GPU antes de atualizar. Para diminuir o movimento da interface, abra **Ajustes → Reduzir animações → Salvar ajustes**.
 
 ## Como começar
 
-Baixe o executável ou extraia o pacote ZIP em uma pasta própria. Não há instalador. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
+Abra o executável para instalar o CacheVoid automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → CacheVoid → Desinstalar**. As configurações, o histórico, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
 
 Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\CacheVoid.exe -Algorithm SHA256`. Compare o resultado com a linha de `CacheVoid.exe` no arquivo `SHA256.txt` da mesma versão. O executável desta versão não tem assinatura Authenticode.
 
@@ -139,15 +139,9 @@ Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com
 
 Preferências e histórico ficam em `%LOCALAPPDATA%\CacheVoid` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
 
-### Escolher como atualizar
+### Atualização automática
 
-Em **Ajustes → Idioma e atualizações**, escolha uma opção e clique em **Salvar ajustes**.
-
-- **Manual**. Deixe os dois controles desligados. Use **Verificar atualização** quando quiser.
-- **Verificar ao abrir**. Se existir uma versão estável mais nova, o app baixa o executável em `%LOCALAPPDATA%\CacheVoid` para instalação manual.
-- **Instalar novas versões automaticamente**. Também ativa a verificação ao iniciar. O CacheVoid confere o formato do executável e o SHA-256 informado pelo GitHub, guarda a versão anterior em um arquivo `.bak` na mesma pasta e troca o executável sem fechar a sessão atual. Saia pela bandeja e reabra o programa para usar a atualização. Em caso de falha da troca, consulte a mensagem em Ajustes para localizar o download manual.
-
-A instalação automática vem desligada, inclusive para quem já verificava atualizações. Ela exige execução sem elevação, requer permissão de escrita na pasta e só funciona em compilações com `CACHEVOID_RELEASE_REPO=Thiago-Roqu3/CacheVoid`. O app valida nome, URL, tamanho, formato PE x64 e hash. O hash vem da mesma publicação. Veja [como verificar o binário e recuperar a versão anterior](SECURITY.md).
+Ao abrir sem elevação, o CacheVoid verifica a versão estável no GitHub e instala a atualização após validar o arquivo. A nova versão entra em uso na próxima inicialização. Se a pasta estiver bloqueada ou a rede indisponível, o app tenta novamente ao iniciar. Em **Ajustes**, você pode antecipar a verificação.
 
 ## Compilação no Windows
 

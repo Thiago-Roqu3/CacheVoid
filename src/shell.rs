@@ -6,21 +6,24 @@ pub fn run(script: &str) -> io::Result<String> {
 }
 
 // Keep data separate from PowerShell syntax, including names containing quotes.
-pub fn with_input(script: &str, input: &str) -> io::Result<String> {
+pub fn command(script: &str, input: &str) -> io::Result<Command> {
     let exe =
         system_file(r"WindowsPowerShell\v1.0\powershell.exe").ok_or(io::ErrorKind::NotFound)?;
     let script = format!(
         "$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.UTF8Encoding]::new();{script}"
     );
     let system = system_file("").ok_or(io::ErrorKind::NotFound)?;
-    let out = Command::new(&exe)
-        .current_dir(system)
+    let mut cmd = Command::new(&exe);
+    cmd.current_dir(system)
         .env("PSModulePath", exe.with_file_name("Modules"))
         .stdin(std::process::Stdio::null())
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
         .env("CACHEVOID_INPUT", input)
-        .creation_flags(0x08000000)
-        .output()?;
+        .creation_flags(0x08000000);
+    Ok(cmd)
+}
+pub fn with_input(script: &str, input: &str) -> io::Result<String> {
+    let out = command(script, input)?.output()?;
     if !out.status.success() {
         return Err(io::Error::other(
             String::from_utf8_lossy(&out.stderr).trim().to_owned(),

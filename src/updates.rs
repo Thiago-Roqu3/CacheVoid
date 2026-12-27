@@ -148,7 +148,7 @@ fn verify(bytes: &[u8], digest: &str) -> io::Result<()> {
     }
     Ok(())
 }
-fn update(auto: bool, closing: &Mutex<bool>) -> io::Result<String> {
+fn update(closing: &Mutex<bool>) -> io::Result<String> {
     let Some(repo) = option_env!("CACHEVOID_RELEASE_REPO") else {
         return Ok(crate::localized!(
             "Esta compilação não tem um repositório de atualizações.",
@@ -178,22 +178,24 @@ fn update(auto: bool, closing: &Mutex<bool>) -> io::Result<String> {
     }
     let (digest, size) = release_asset(&release, repo, tag)?;
     let exe = std::env::current_exe()?;
-    let original = if auto
-        && repo == "Thiago-Roqu3/CacheVoid"
-        && unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() == 0 }
-    {
-        let current = crate::sha256_hex(&std::fs::read(&exe)?);
-        if digest.strip_prefix("sha256:") == Some(current.as_str()) {
-            return Ok(crate::localized!(
-                "Reabra o CacheVoid para usar {tag}.",
-                "Reopen CacheVoid to use {tag}.",
-                "Vuelve a abrir CacheVoid para usar {tag}."
-            ));
-        }
-        Some(current)
-    } else {
-        None
-    };
+    if repo != "Thiago-Roqu3/CacheVoid" {
+        return Err(Error::other("Repositório de atualização não autorizado"));
+    }
+    if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 } {
+        return Ok(crate::localized!(
+            "Atualização pendente. A instalação será automática na próxima abertura sem privilégios de administrador.",
+            "Update pending. Installation will run automatically on the next non-administrator launch.",
+            "Actualización pendiente. Se instalará automáticamente al abrir sin privilegios de administrador."
+        ));
+    }
+    let current = crate::sha256_hex(&std::fs::read(&exe)?);
+    if digest.strip_prefix("sha256:") == Some(current.as_str()) {
+        return Ok(crate::localized!(
+            "Reabra o CacheVoid para usar {tag}.",
+            "Reopen CacheVoid to use {tag}.",
+            "Vuelve a abrir CacheVoid para usar {tag}."
+        ));
+    }
     let bytes = get(
         "github.com",
         &format!("/{repo}/releases/download/{tag}/CacheVoid.exe"),
@@ -203,40 +205,15 @@ fn update(auto: bool, closing: &Mutex<bool>) -> io::Result<String> {
         return Err(Error::other("Download incompleto"));
     }
     verify(&bytes, digest)?;
-    let mut failure = None;
-    if let Some(previous) = original {
-        // Never install based on an unsaved toggle, or after another instance
-        // has replaced this executable during the download.
-        let saved = crate::library::load::<crate::library::Prefs>("settings.json")?;
-        if saved.updates && saved.auto_install {
-            let current = crate::sha256_hex(&std::fs::read(&exe)?);
-            if current != previous {
-                return Err(Error::other("O executável mudou. Reabra o CacheVoid."));
-            }
-            match install(&exe, &bytes, closing) {
-                Ok(()) => {
-                    return Ok(crate::localized!(
-                        "{tag} instalada. Saia pela bandeja e reabra o CacheVoid.",
-                        "{tag} installed. Exit from the tray and reopen CacheVoid.",
-                        "{tag} instalada. Sal desde la bandeja y vuelve a abrir CacheVoid."
-                    ));
-                }
-                Err(err) => failure = Some(err),
-            }
-        }
+    if crate::sha256_hex(&std::fs::read(&exe)?) != current {
+        return Err(Error::other("O executável mudou durante a atualização."));
     }
-    let dest = crate::library::data(&format!("CacheVoid-{tag}.exe"))?;
-    stage(&dest, &bytes)?;
-    let path = dest.display();
-    let note = crate::localized!(
-        "Instalação manual • {path}",
-        "Manual installation • {path}",
-        "Instalación manual • {path}"
-    );
-    Ok(match failure {
-        Some(err) => format!("{err}\n{note}"),
-        None => note,
-    })
+    install(&exe, &bytes, closing)?;
+    Ok(crate::localized!(
+        "{tag} instalada. A nova versão será usada na próxima inicialização.",
+        "{tag} installed. The new version will run on next launch.",
+        "{tag} instalada. La nueva versión se usará en el próximo inicio."
+    ))
 }
 fn move_new(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
@@ -284,6 +261,7 @@ fn install(dest: &Path, bytes: &[u8], closing: &Mutex<bool>) -> io::Result<()> {
         swap(dest, tmp, &backup)
     })
 }
+#[cfg(test)]
 fn stage(dest: &Path, bytes: &[u8]) -> io::Result<()> {
     write_pending(dest, bytes, |tmp| std::fs::rename(tmp, dest))
 }
@@ -329,11 +307,11 @@ impl Updater {
     pub fn busy(&self) -> bool {
         self.job.is_some()
     }
-    pub fn check(&mut self, auto: bool) {
+    pub fn check(&mut self) {
         if !self.busy() {
             self.note = crate::localized!("Verificando…", "Checking…", "Verificando…");
             let closing = self.closing.clone();
-            self.job = Some(thread::spawn(move || update(auto, &closing)))
+            self.job = Some(thread::spawn(move || update(&closing)))
         }
     }
     pub fn poll(&mut self) {
@@ -349,9 +327,13 @@ impl Updater {
     }
 }
 #[test]
-fn update_preferences_are_opt_in() {
-    let prefs: crate::library::Prefs = serde_json::from_str(r#"{"updates":true}"#).unwrap();
-    assert!(prefs.updates && !prefs.auto_install);
+fn legacy_settings_do_not_disable_updates() {
+    let prefs: crate::library::Prefs =
+        serde_json::from_str(r#"{"updates":false,"auto_install":false,"reduced_motion":true}"#)
+            .unwrap();
+    assert!(prefs.reduced_motion);
+    let value = serde_json::to_value(prefs).unwrap();
+    assert!(value.get("updates").is_none() && value.get("auto_install").is_none());
 }
 #[test]
 fn release_requires_one_complete_matching_asset() {
