@@ -13,7 +13,7 @@
 
 O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.3.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.3.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -88,6 +88,16 @@ Em **Quadros**, uma piora superior a 5% no FPS médio, no 1% low ou no p99 gera 
 
 Acesse **Otimização do PC** logo abaixo de Início no menu lateral. O painel atualiza o uso de CPU, RAM física e espaço ocupado nos discos a cada segundo enquanto está aberto. A primeira leitura de CPU precisa de duas amostras. O uso de disco indica capacidade ocupada, não velocidade de leitura ou escrita.
 
+### Monitor flutuante e jogos
+
+Em **Visão geral → Ao vivo**, ligue o **Monitor flutuante** e arraste a logo para reposicionar a janela. Ela exibe CPU, memória física e a leitura mais alta de um motor 3D por processo, a cada segundo. Um traço indica que a leitura está indisponível. A janela pode ficar oculta em tela cheia exclusiva. Feche pelo × para encerrar a coleta.
+
+Abra **Revisar configurações de jogos** para conferir as preferências de Modo de Jogo, captura e aceleração do mouse. **Padrão** indica ausência de valor explícito. **Revisar** abre o ajuste correspondente. Use **Atualizar** depois de mudar alguma opção fora do app.
+
+Em **Procurar jogos abertos**, o CacheVoid lista janelas desta sessão com executáveis reconhecidos pelo Windows ou localizados na pasta de jogos Steam. Confira o caminho antes de confirmar. Somente um processo com prioridade normal pode passar para **Acima do normal**. Isso pode prejudicar o áudio ou outros programas. Use **Comparar** para medir o efeito na mesma tarefa.
+
+Use **Restaurar prioridade** ou saia normalmente pela bandeja. Minimizar mantém a sessão ativa. Se o CacheVoid encerrar de forma inesperada, reiniciar o jogo desfaz a alteração. A prioridade de um processo que mudou para outra classe é preservada.
+
 ### Medições por hardware
 
 Abra **Otimização do PC → Visão geral**. As leituras ficam na sessão e não são enviadas ao GitHub.
@@ -126,7 +136,7 @@ O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arr
 
 Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Marque os ajustes diretamente na lista. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
 
-Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
+Tema escuro dos aplicativos e do Windows, barras de rolagem sempre visíveis, encaixe de janelas e exibição de arquivos ocultos são escolhas individuais em **Ajustes → Minha conta**. A seleção em lote ignora essas opções. Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
 
 Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo CacheVoid se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
 
@@ -171,6 +181,10 @@ Abra **Otimização do PC → Energia** para ativar o **Dynamic Boost Performanc
 O uso de energia, a temperatura e o ruído podem aumentar. Em notebooks, a bateria pode durar menos. As proteções térmicas e os ajustes de segurança do Windows permanecem independentes do plano.
 
 ### Manutenção
+
+**Criar ponto de restauração** exige privilégios de administrador e Proteção do Sistema ativa. O app consulta o Windows para confirmar o identificador do novo ponto. Se o Windows limitar a frequência de criação, o CacheVoid mantém esse limite. A restauração é feita pelo próprio Windows.
+
+**Consultar integridade da imagem** consulta o estado conhecido pelo DISM. **Verificar arquivos sem reparar** executa o SFC em modo de verificação. As duas ações são independentes dos reparos.
 
 Antes de limpar versões substituídas, analise o espaço dos componentes. A limpeza usa DISM sem `/ResetBase` e não pode ser desfeita pelo CacheVoid. O app pede confirmação separada para limpar o cache DNS e para cada reparo. DISM pode baixar componentes. SFC e DISM exigem administrador, podem demorar e não têm restauração pelo aplicativo. Aguarde até o final.
 

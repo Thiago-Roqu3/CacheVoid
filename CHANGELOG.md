@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.3.1 · 27 de dezembro de 2026
+
+- **Ao vivo** ganhou um monitor flutuante de CPU, RAM e atividade 3D, com atualização a cada segundo.
+- **Revisar configurações de jogos** mostra quatro preferências e abre cada ajuste para revisão. A prioridade de um jogo aberto pode ser alterada temporariamente após confirmação.
+- **Minha conta** oferece cinco opções individuais com backup e restauração para temas, rolagem, encaixe de janelas e arquivos ocultos.
+- **Manutenção** permite criar e verificar um ponto de restauração, consultar a integridade da imagem e verificar arquivos do sistema sem iniciar reparos.
+
 ## 2.3.0 · 26 de dezembro de 2026
 
 - **Atualizações** identifica placa-mãe, CPU, RAM, GPU e dispositivos. Consulta ofertas do Windows Update para chipset, vídeo, rede, áudio, Bluetooth, USB e armazenamento. A instalação é individual e exige confirmação.

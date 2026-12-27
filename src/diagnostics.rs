@@ -43,7 +43,26 @@ fn decode(bytes: &[u8]) -> String {
     };
     String::from_utf16_lossy(&buf[..n as usize])
 }
+const POWERSHELL: &str = r"WindowsPowerShell\v1.0\powershell.exe";
+const RESTORE_POINT: &str = r#"
+$name='CacheVoid '+[guid]::NewGuid().ToString('N').Substring(0,8)
+Checkpoint-Computer -Description $name -RestorePointType MODIFY_SETTINGS -WarningAction Stop
+$point=Get-ComputerRestorePoint | Where-Object { $_.Description -eq $name } | Select-Object -First 1
+if (!$point -or !$point.SequenceNumber) { throw 'Windows System Restore / CacheVoid' }
+[Console]::Write($name+' #'+$point.SequenceNumber)
+"#;
+
 fn report(r: &Report) -> io::Result<String> {
+    if r.1 == POWERSHELL {
+        if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0 {
+            return Err(io::Error::other(localized!(
+                "Abra o CacheVoid como administrador.",
+                "Run CacheVoid as administrator.",
+                "Abre CacheVoid como administrador."
+            )));
+        }
+        return crate::shell::run(RESTORE_POINT);
+    }
     let path = system_file(r.1).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let out = Command::new(path)
         .args(r.2)
@@ -120,6 +139,15 @@ mod energy;
 pub use energy::Energy;
 const MAINTENANCE: &[Report] = &[
     Report(
+        [
+            "Criar ponto de restauração",
+            "Create restore point",
+            "Crear punto de restauración",
+        ],
+        POWERSHELL,
+        &[],
+    ),
+    Report(
         ["Limpar cache DNS", "Flush DNS cache", "Vaciar caché DNS"],
         "ipconfig.exe",
         &["/flushdns"],
@@ -141,6 +169,24 @@ const MAINTENANCE: &[Report] = &[
         ],
         "Dism.exe",
         &["/Online", "/Cleanup-Image", "/StartComponentCleanup"],
+    ),
+    Report(
+        [
+            "Consultar integridade da imagem",
+            "Check image health",
+            "Consultar estado de la imagen",
+        ],
+        "Dism.exe",
+        &["/Online", "/Cleanup-Image", "/CheckHealth"],
+    ),
+    Report(
+        [
+            "Verificar arquivos sem reparar",
+            "Verify files without repairing",
+            "Verificar archivos sin reparar",
+        ],
+        "sfc.exe",
+        &["/verifyonly"],
     ),
     Report(
         [
@@ -181,12 +227,28 @@ impl Diagnostics {
         );
         for (i, r) in MAINTENANCE.iter().enumerate() {
             match i {
-                0 => crate::performance::section(ui, "DNS"),
-                1 => crate::performance::section(
+                0 => crate::performance::section(
+                    ui,
+                    &localized!(
+                        "Proteção do sistema",
+                        "System protection",
+                        "Protección del sistema"
+                    ),
+                ),
+                1 => crate::performance::section(ui, "DNS"),
+                2 => crate::performance::section(
                     ui,
                     &localized!("Armazenamento", "Storage", "Almacenamiento"),
                 ),
-                3 => crate::performance::section(
+                4 => crate::performance::section(
+                    ui,
+                    &localized!(
+                        "Verificação sem reparos",
+                        "Checks without repairs",
+                        "Verificación sin reparaciones"
+                    ),
+                ),
+                6 => crate::performance::section(
                     ui,
                     &localized!("Reparos", "Repairs", "Reparaciones"),
                 ),
@@ -205,7 +267,13 @@ impl Diagnostics {
         }
         if let Some(index) = self.pending {
             let r = &MAINTENANCE[index];
-            ui.monospace(format!("{} {}", r.1, r.2.join(" ")));
+            ui.label(tr(r.0));
+            if r.1 == POWERSHELL {
+                ui.monospace("Checkpoint-Computer · MODIFY_SETTINGS");
+                ui.weak(localized!("Requer administrador e Proteção do Sistema ativa. O Windows pode limitar a criação a um ponto por dia.","Requires administrator and System Protection. Windows may allow only one checkpoint per day.","Requiere administrador y Protección del sistema. Windows puede limitar la creación a un punto por día."));
+            } else {
+                ui.monospace(format!("{} {}", r.1, r.2.join(" ")));
+            }
             if ui
                 .add_enabled(
                     self.job.is_none(),
@@ -232,6 +300,19 @@ impl Diagnostics {
         }
         self.result(ui)
     }
+}
+#[test]
+fn verify_restore_point_with_simulated_windows() {
+    let script = RESTORE_POINT
+        .replace("Checkpoint-Computer", "New-MockPoint")
+        .replace("Get-ComputerRestorePoint", "Get-MockPoints");
+    let mock = r#"function New-MockPoint($Description,$RestorePointType,$WarningAction){$script:created=$Description}
+function Get-MockPoints { [pscustomobject]@{Description=$script:created;SequenceNumber=42} }
+"#;
+    let result = crate::shell::run(&format!("{mock}{script}")).unwrap();
+    assert!(result.starts_with("CacheVoid ") && result.ends_with(" #42"));
+    let stale = mock.replace("Description=$script:created", "Description='old'");
+    assert!(crate::shell::run(&format!("{stale}{script}")).is_err());
 }
 #[test]
 fn fixed_commands_use_system_files() {

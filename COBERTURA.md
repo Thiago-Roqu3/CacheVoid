@@ -1,27 +1,31 @@
-# Cobertura do CacheVoid 2.2.0
+# Cobertura do CacheVoid 2.3.1
 
 Este documento compara as funções disponíveis com versões específicas do Raul Otimização e do WinUtil. Consulte o [guia de uso](README.md) e a [política de segurança](SECURITY.md) antes de aplicar alterações.
 
 Análise estática da [revisão ae6ddb7](https://github.com/Raultrinask/painelraulteste/tree/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa). A revisão incluiu o [menu](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/menu.mjs), o [catálogo](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/src/config/tweaksCatalog.js), scripts e módulos de integração. O instalador e os binários externos não foram executados nem distribuídos. O código do CacheVoid é uma implementação própria em Rust. A análise cobre as funções identificadas no código público, sem validar o instalador ou recursos remotos.
 
-Também foram comparados o [script de ajustes do Raul](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/resources/scripts/optimize.ps1) e as [66 entradas de configuração do WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). O CacheVoid reúne 47 preferências de conta, 6 políticas de atividade em segundo plano e 2 controles de proteção separados.
+Também foram comparados o [script de ajustes do Raul](https://github.com/Raultrinask/painelraulteste/blob/ae6ddb7c5e8a6bda4e3f5f457a0c99b91667e4fa/resources/scripts/optimize.ps1) e as [69 entradas de configuração do WinUtil](https://github.com/ChrisTitusTech/winutil/blob/aae45786e58737aa1eb8d6694d20100178a07895/config/tweaks.json). O CacheVoid reúne 52 preferências de conta, 6 políticas de atividade em segundo plano e 2 controles de proteção separados.
+
+A revisão do Rcn Tweaks Avaliação 5.0.0 foi estática. O [site do Rcn Tweaks](https://rcntweaks.com/) apresenta recursos de monitoramento e jogos. O CacheVoid implementa uma janela flutuante própria, consulta preferências de jogos e ajusta a prioridade de um processo após confirmação. O executável de terceiros não faz parte do pacote.
 
 | Referência no WinUtil | Implementação |
 |---|---|
+| Restore Point | Criação com confirmação do identificador no Windows |
+| Dark Mode, Hidden Files, Scrollbars e Window Snapping | Cinco ajustes de conta com seleção individual, backup e restauração |
 | Display e Game Mode | Seleção opaca, sombras de ícones, Peek e Modo de Jogo automático. O atraso de menu continua em 0 ms |
 | Explorer e barra | Tipo geral de pasta sem apagar layouts salvos, extensões, busca e Visão de Tarefas |
 | Telemetry e Bing | Preferências de digitação, feedback, busca legada e histórico de abertura de apps |
 | Activity e Delivery Optimization | Publicação e envio de atividades e transferências entre PCs |
 | Background Apps | Política de execução em segundo plano para apps compatíveis, com aviso sobre notificações |
 
-A validação confere o valor gravado. Não mede ganhos de FPS. O aplicativo preserva serviços, boot e drivers. As alterações de proteção exigem confirmação individual e ficam fora dos perfis. Algumas opções de personalização são apenas visuais.
+A validação dos ajustes confere o valor gravado. Para comparar o desempenho, use as medições da Visão geral. As alterações de proteção exigem confirmação individual. Os drivers são gerenciados separadamente na Central de atualizações. Algumas opções de personalização são apenas visuais.
 
 ## Cobertura por área
 
 | Área de referência | Disponível no CacheVoid | Limite |
 |---|---|---|
 | Início | CPU, RAM, volumes, estimativa de limpeza | Sem pontuação de desempenho |
-| FPS Boost | Perfis de ajustes por usuário, energia, entrada e efeitos | Não promete aumento de FPS |
+| FPS Boost | Ajustes de conta, energia, entrada, efeitos e prioridade temporária | Não promete aumento de FPS |
 | Limpeza | Discos, apps, caches, temporários, IDEs, shaders, revisão | Sem esvaziar Lixeira automaticamente |
 | Memória | Percentual e uso de memória | Sem esvaziar memória em espera ou encerrar apps |
 | Rede | Adaptadores, TCP, RSS, Task Offload e DNS por conexão com restauração | Sem alterar rotas de jogo |
@@ -77,5 +81,7 @@ Cada linha descreve o tratamento no CacheVoid. Ajustes de conta e de computador 
 | `disable_cross_device_sync` | Experiências compartilhadas e área de transferência |
 
 ## Verificação local
+
+A prioridade é testada em um processo descartável, incluindo a preservação de mudanças externas. O teste de ponto de restauração simula a resposta do Windows e recusa um ponto antigo. O teste opcional do monitor usa os contadores locais e verifica o encerramento da coleta.
 
 As políticas de computador, inclusive os controles de proteção, são testadas em uma chave isolada do usuário. Os testes conferem a restauração e a recusa de configurações externas sem alterar as proteções reais. O teste de Registro usa uma chave temporária exclusiva, grava tipos texto e inteiro, verifica restauração e remove a chave. A leitura dos planos valida a identificação do plano atual. As medições DNS usam 5.000 consultas em cada servidor local de teste, IPv4 e IPv6. A suíte padrão usa arquivos descartáveis, servidores locais e simulações. O teste opcional de energia cria e remove uma cópia inativa sem trocar o plano atual. Não são realizados reparos, mudanças reais nas proteções nem consultas DNS a provedores externos. Consulte os [comandos de teste](CONTRIBUTING.md).

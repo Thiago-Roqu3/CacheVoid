@@ -307,6 +307,9 @@ impl eframe::App for App {
         self.background(ctx);
     }
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
+        if let Some(logo) = &self.logo {
+            self.center.performance.overlay(root.ctx(), logo.id());
+        }
         if tray::hidden() {
             return;
         }

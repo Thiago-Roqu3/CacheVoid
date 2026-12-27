@@ -36,6 +36,50 @@ pub(super) const SETTINGS: &[Setting] = &[
     Setting {
         group: Group::Interface,
         path: r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        name: "AppsUseLightTheme",
+        target: Number(0),
+        labels: [
+            "Tema escuro nos aplicativos",
+            "Dark theme in apps",
+            "Tema oscuro en aplicaciones",
+        ],
+    },
+    Setting {
+        group: Group::Interface,
+        path: r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        name: "SystemUsesLightTheme",
+        target: Number(0),
+        labels: [
+            "Tema escuro no Windows",
+            "Windows dark theme",
+            "Tema oscuro de Windows",
+        ],
+    },
+    Setting {
+        group: Group::Interface,
+        path: r"Control Panel\Desktop",
+        name: "WindowArrangementActive",
+        target: Text("1"),
+        labels: [
+            "Ativar encaixe de janelas",
+            "Enable window snapping",
+            "Activar ajuste de ventanas",
+        ],
+    },
+    Setting {
+        group: Group::Interface,
+        path: r"Control Panel\Accessibility",
+        name: "DynamicScrollbars",
+        target: Number(0),
+        labels: [
+            "Manter barras de rolagem visíveis",
+            "Always show scrollbars",
+            "Mostrar siempre las barras de desplazamiento",
+        ],
+    },
+    Setting {
+        group: Group::Interface,
+        path: r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
         name: "EnableTransparency",
         target: Number(0),
         labels: [
@@ -328,6 +372,17 @@ pub(super) const SETTINGS: &[Setting] = &[
             "Ocultar caixa de pesquisa da barra",
             "Hide taskbar search box",
             "Ocultar la búsqueda en la barra de tareas",
+        ],
+    },
+    Setting {
+        group: Group::Explorer,
+        path: r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+        name: "Hidden",
+        target: Number(1),
+        labels: [
+            "Mostrar arquivos ocultos",
+            "Show hidden files",
+            "Mostrar archivos ocultos",
         ],
     },
     Setting {

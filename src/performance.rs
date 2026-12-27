@@ -20,6 +20,9 @@ use windows_sys::Win32::{
 #[derive(Default)]
 pub struct Monitor {
     lab: lab::Lab,
+    mini: mini::Mini,
+    games: session::Panel,
+    checks: Vec<crate::preferences::GameCheck>,
     last: Option<(Instant, u64, u64)>,
     cpu: Option<f32>,
     memory: Option<(u64, u64)>,
@@ -134,7 +137,10 @@ mod compare;
 mod frames;
 mod hardware;
 mod lab;
+mod mini;
 mod pressure;
+mod review;
+mod session;
 use lab::{card, table, tip};
 
 fn cpu_times() -> Option<(u64, u64)> {
@@ -307,6 +313,7 @@ impl Monitor {
         let memory = self.memory.map_or_else(String::new, |(free, total)| {
             format!("{} / {}", amount(total.saturating_sub(free)), amount(total))
         });
+        self.review_ui(ui);
         let n = self.history.len();
         ui.columns(2, |cols| {
             chart(

@@ -28,7 +28,7 @@ impl Page {
 #[derive(Default)]
 pub struct Center {
     pub page: Page,
-    performance: crate::performance::Monitor,
+    pub(crate) performance: crate::performance::Monitor,
     drivers: crate::drivers::Panel,
     pub message: String,
     excluded: String,

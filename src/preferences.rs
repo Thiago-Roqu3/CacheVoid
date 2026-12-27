@@ -134,7 +134,16 @@ impl Setting<'_> {
             || self.group.label().to_lowercase().contains(q)
     }
     fn manual(&self) -> bool {
-        matches!(self.target, Target::Shortcut | Target::Windowed) || self.name == "FolderType"
+        matches!(self.target, Target::Shortcut | Target::Windowed)
+            || matches!(
+                self.name,
+                "FolderType"
+                    | "AppsUseLightTheme"
+                    | "SystemUsesLightTheme"
+                    | "WindowArrangementActive"
+                    | "DynamicScrollbars"
+                    | "Hidden"
+            )
     }
     fn read(&self) -> io::Result<State> {
         let mut buf = [0u16; MAX_UNITS];
@@ -317,7 +326,76 @@ fn display(v: &State) -> String {
         ToString::to_string,
     )
 }
+pub(crate) struct GameCheck {
+    pub name: &'static str,
+    pub label: String,
+    pub state: String,
+    pub applied: Option<bool>,
+}
+pub(crate) fn game_checks() -> Vec<GameCheck> {
+    SETTINGS
+        .iter()
+        .filter(|s| {
+            matches!(
+                s.name,
+                "AutoGameModeEnabled" | "AllowAutoGameMode" | "AppCaptureEnabled" | "MouseSpeed"
+            )
+        })
+        .map(|s| {
+            let current = s.read();
+            let applied = current
+                .as_ref()
+                .ok()
+                .and_then(|v| v.as_ref().zip(s.target(v).ok()))
+                .map(|(v, target)| *v == target);
+            let state = match current {
+                Ok(Some(v)) => v.to_string(),
+                Ok(None) => localized!("Padrão", "Default", "Predeterminado"),
+                Err(_) => localized!("Indisponível", "Unavailable", "No disponible"),
+            };
+            GameCheck {
+                name: s.name,
+                label: s.label().to_owned(),
+                state,
+                applied,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn review_targets_are_unique_and_personalization_is_opt_in() {
+    let checks = game_checks();
+    assert_eq!(checks.len(), 4);
+    for c in checks {
+        assert_eq!(
+            SETTINGS
+                .iter()
+                .filter(|s| s.matches(&c.name.to_lowercase()))
+                .count(),
+            1
+        );
+    }
+    for name in [
+        "AppsUseLightTheme",
+        "SystemUsesLightTheme",
+        "WindowArrangementActive",
+        "DynamicScrollbars",
+        "Hidden",
+    ] {
+        assert!(SETTINGS.iter().find(|s| s.name == name).unwrap().manual());
+    }
+}
+
 impl Preferences {
+    pub(crate) fn focus(&mut self, name: &str) {
+        self.computer = false;
+        self.review = false;
+        self.query = name.into();
+        if !self.selected.iter().any(|v| *v) {
+            self.rows.clear();
+        }
+    }
     fn load(&mut self) {
         self.rows = SETTINGS.iter().map(read_row).collect();
         self.selected = vec![false; SETTINGS.len()];

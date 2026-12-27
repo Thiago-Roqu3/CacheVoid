@@ -16,6 +16,12 @@ impl Drop for Counters {
 }
 impl Counters {
     pub(super) fn open() -> Option<Self> {
+        Self::with_counters(false)
+    }
+    pub(super) fn gpu_only() -> Option<Self> {
+        Self::with_counters(true)
+    }
+    fn with_counters(gpu_only: bool) -> Option<Self> {
         let mut query = null_mut();
         if unsafe { PdhOpenQueryW(std::ptr::null(), 0, &mut query) } != 0 {
             return None;
@@ -26,16 +32,31 @@ impl Counters {
             sum: [0.; 3],
             reads: [0; 3],
         };
-        for (handle, path) in sample.handles.iter_mut().zip([
-            windows_sys::w!("\\Processor Information(*)\\% Processor Time"),
-            windows_sys::w!("\\GPU Engine(*)\\Utilization Percentage"),
-            windows_sys::w!("\\PhysicalDisk(*)\\% Idle Time"),
-        ]) {
+        for (index, (handle, path)) in sample
+            .handles
+            .iter_mut()
+            .zip([
+                windows_sys::w!("\\Processor Information(*)\\% Processor Time"),
+                windows_sys::w!("\\GPU Engine(*)\\Utilization Percentage"),
+                windows_sys::w!("\\PhysicalDisk(*)\\% Idle Time"),
+            ])
+            .enumerate()
+        {
+            if gpu_only && index != 1 {
+                continue;
+            }
             if unsafe { PdhAddEnglishCounterW(query, path, 0, handle) } != 0 {
                 *handle = null_mut();
             }
         }
         (unsafe { PdhCollectQueryData(query) } == 0).then_some(sample)
+    }
+    pub(super) fn sample_gpu(&mut self) -> Option<f32> {
+        let h = self.handles[1];
+        if h.is_null() || unsafe { PdhCollectQueryData(self.query) } != 0 {
+            return None;
+        }
+        max_value(h, 1).map(|v| v as f32)
     }
     pub(super) fn sample(&mut self) {
         if unsafe { PdhCollectQueryData(self.query) } != 0 {
