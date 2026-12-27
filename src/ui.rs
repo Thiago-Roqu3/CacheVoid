@@ -449,10 +449,17 @@ impl eframe::App for App {
                         self.cleaning,
                     ),
                 );
-                if self.confirm {
+                if self.cleaning_active() {
+                    scanning(
+                        ui,
+                        self.logo.as_ref().unwrap(),
+                        self.started.unwrap().elapsed().as_secs_f32(),
+                        true,
+                    );
+                } else if self.confirm {
                     self.review(ui)
                 } else if self.center.page != tools::Page::None {
-                    self.page_ui(ui);
+                    self.page_ui(ui, progress);
                 } else if self.scope == Scope::Home && !self.cleaning {
                     self.home(ui, progress)
                 } else {
@@ -552,7 +559,7 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
 fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: bool) {
     let moving = motion::enabled(ui);
     let phase_time = if moving { seconds } else { 0. };
-    ui.add_space((ui.available_height() * 0.20).max(0.));
+    ui.add_space(((ui.available_height() - 270.) * 0.5).max(0.));
     ui.vertical_centered(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(182., 182.), Sense::hover());
         let p = ui.painter();
@@ -585,7 +592,10 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
         }
         p.image(
             logo.id(),
-            Rect::from_center_size(center, vec2(85., 85.)),
+            Rect::from_center_size(
+                center,
+                egui::Vec2::splat(96. + 4. * (phase_time * 2.8).sin()),
+            ),
             Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
             C::WHITE,
         );
@@ -762,7 +772,6 @@ impl App {
                     {
                         self.stop.store(true, Ordering::Relaxed);
                     }
-                    ui.spinner();
                 } else if ui
                     .add(button(crate::l10n::t("Analisar novamente"), false))
                     .clicked()
@@ -863,15 +872,12 @@ impl App {
             if self.errors.is_empty() {
                 ui.add_space((ui.available_height() * 0.24).max(0.));
                 ui.vertical_centered(|ui| {
-                    ui.label(
-                        T::new(if self.cleaning {
-                            "\u{e73e}"
-                        } else {
-                            "\u{e721}"
-                        })
-                        .font(icon(46.))
-                        .color(CYAN),
-                    );
+                    if self.cleaning {
+                        ui.image((self.logo.as_ref().unwrap().id(), vec2(88., 88.)));
+                        ui.add_space(10.);
+                    } else {
+                        ui.label(T::new("\u{e721}").font(icon(46.)).color(CYAN));
+                    }
                     ui.label(
                         T::new(if self.cleaning {
                             crate::l10n::t("Resultado da limpeza")
@@ -918,6 +924,7 @@ impl App {
                     );
                     for k in [
                         Kind::Graphics,
+                        Kind::Shaders,
                         Kind::Web,
                         Kind::Dev,
                         Kind::Windows,
@@ -973,11 +980,11 @@ impl App {
             }
             if ui
                 .add_enabled(
-                    !visible.is_empty(),
+                    visible.iter().any(|&i| self.rows[i].0.kind != Kind::Shaders),
                     egui::Button::new(crate::l10n::t("Selecionar tudo")).corner_radius(10.),
                 )
                 .on_hover_text(crate::l10n::t(
-                    "Marca todos os itens visíveis, inclusive os de revisão manual.",
+                    "Inclui revisão manual. Marque shaders individualmente para evitar recompilações.",
                 ))
                 .clicked()
             {
@@ -1380,3 +1387,39 @@ fn confirm_only_selected_fixture() {
 
 mod home;
 pub(crate) mod motion;
+
+#[test]
+fn cleanup_and_settings_use_the_app_logo() {
+    let ctx = egui::Context::default();
+    theme(&ctx);
+    let mut app = App::default();
+    app.center.page = tools::Page::Settings;
+    let rgba = include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"));
+    let logo = ctx.load_texture(
+        "CacheVoid",
+        egui::ColorImage::from_rgba_unmultiplied([128, 128], rgba),
+        egui::TextureOptions::LINEAR,
+    );
+    app.logo = Some(logo.clone());
+    for cleaning in [false, true] {
+        let output = test_frame(
+            &ctx,
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(640., 560.))),
+                ..Default::default()
+            },
+            |root| {
+                egui::CentralPanel::default().show(root, |ui| {
+                    if cleaning {
+                        scanning(ui, &logo, 1., true)
+                    } else {
+                        app.page_ui(ui, 1.)
+                    }
+                });
+            },
+        );
+        let primitives = ctx.tessellate(output.shapes.clone(), output.pixels_per_point);
+        assert!(primitives.iter().any(|s| matches!(&s.primitive,egui::epaint::Primitive::Mesh(m) if m.texture_id==logo.id())), "cleaning={cleaning}");
+        assert!(!output.shapes.iter().any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==crate::l10n::t("Perfil de limpeza"))));
+    }
+}

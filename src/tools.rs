@@ -1,7 +1,6 @@
 use super::*;
 use crate::{
-    cache::Kind,
-    library::{self, Profile, Receipt},
+    library::{self, Receipt},
     ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
 };
 use egui::{ScrollArea, Ui};
@@ -127,7 +126,9 @@ impl App {
     pub fn select_visible(&mut self, visible: &[usize]) {
         for &i in visible {
             let (entry, on) = &mut self.rows[i];
-            *on = !self.prefs.protected(&entry.path);
+            if entry.kind != cache::Kind::Shaders {
+                *on = !self.prefs.protected(&entry.path);
+            }
         }
         self.acknowledge = false;
     }
@@ -135,7 +136,7 @@ impl App {
         self.center.page = page;
         self.center.message.clear();
     }
-    pub fn page_ui(&mut self, ui: &mut Ui) {
+    pub fn page_ui(&mut self, ui: &mut Ui, progress: f32) {
         ui.horizontal(|ui| {
             ui.label(T::new(self.center.page.label()).font(bold(28.)));
             if self.center.page != Page::Performance {
@@ -169,7 +170,7 @@ impl App {
             .show(ui, |ui| match self.center.page {
                 Page::Performance => unreachable!(),
 
-                Page::Settings => self.settings(ui),
+                Page::Settings => self.settings(ui, progress),
 
                 Page::History => self.history_ui(ui),
 
@@ -185,54 +186,8 @@ impl App {
             })
             .collect();
     }
-    fn settings(&mut self, ui: &mut Ui) {
-        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.label(T::new("\u{e9d9}").font(ui::icon(19.)).color(CYAN));
-                ui.label(T::new(crate::l10n::t("Perfil de limpeza")).font(bold(17.)));
-            });
-            ui.horizontal_wrapped(|ui| {
-                for p in [
-                    Profile::Quick,
-                    Profile::Balanced,
-                    Profile::Deep,
-                    Profile::Custom,
-                ] {
-                    motion::choice(ui, &mut self.prefs.profile, p, p.label());
-                }
-            });
-            ui.label(match self.prefs.profile {
-                Profile::Quick => crate::l10n::t("Caches web reconhecidos e temporários antigos."),
-                Profile::Balanced => crate::l10n::t(
-                    "Inclui gráficos e Windows, preservando dependências de desenvolvimento.",
-                ),
-                Profile::Deep => {
-                    crate::l10n::t("Inclui desenvolvimento. Pode exigir downloads e recompilações.")
-                }
-                Profile::Custom => crate::l10n::t("Marque os grupos do perfil."),
-            });
-            if self.prefs.profile == Profile::Custom {
-                ui.horizontal_wrapped(|ui| {
-                    for kind in [
-                        Kind::Temporary,
-                        Kind::Web,
-                        Kind::Windows,
-                        Kind::Dev,
-                        Kind::Graphics,
-                    ] {
-                        let mut selected = self.prefs.categories.iter().any(|s| s == kind.label());
-                        if ui.checkbox(&mut selected, l10n::t(kind.label())).changed() {
-                            self.prefs.categories.retain(|s| s != kind.label());
-                            if selected {
-                                self.prefs.categories.push(kind.label().into())
-                            }
-                        }
-                    }
-                });
-            }
-        });
-        ui.add_space(4.);
+    fn settings(&mut self, ui: &mut Ui, progress: f32) {
+        ui.spacing_mut().item_spacing.y = 9.;
         frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -248,7 +203,13 @@ impl App {
                         .desired_width((ui.available_width() - 130.).max(120.))
                         .hint_text(crate::l10n::t("Caminho de arquivo ou pasta")),
                 );
-                if ui.button(crate::l10n::t("Proteger")).clicked() {
+                if ui
+                    .add_enabled(
+                        !self.center.excluded.trim().is_empty(),
+                        button(crate::l10n::t("Proteger"), false),
+                    )
+                    .clicked()
+                {
                     let p = PathBuf::from(self.center.excluded.trim().trim_matches('"'));
                     if p.is_absolute() && p.exists() {
                         self.prefs.folders.push(p);
@@ -279,14 +240,18 @@ impl App {
         ui.add_space(4.);
         frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(
-                T::new(crate::localized!(
-                    "Idioma e atualizações",
-                    "Language and updates",
-                    "Idioma y actualizaciones"
-                ))
-                .font(bold(17.)),
-            );
+            motion::stagger(ui, progress, 1);
+            ui.horizontal(|ui| {
+                ui.label(T::new("\u{e774}").font(ui::icon(19.)).color(CYAN));
+                ui.label(
+                    T::new(crate::localized!(
+                        "Idioma e aparência",
+                        "Language and appearance",
+                        "Idioma y apariencia"
+                    ))
+                    .font(bold(17.)),
+                );
+            });
             ui.horizontal(|ui| {
                 for (i, label) in ["Português", "English", "Español"].iter().enumerate() {
                     motion::choice(ui, &mut self.prefs.language, i as u8, *label);
@@ -297,15 +262,28 @@ impl App {
                 &mut self.prefs.reduced_motion,
                 &crate::localized!("Reduzir animações", "Reduce motion", "Reducir animaciones"),
             );
-            let hint=crate::localized!(
-                "Ao iniciar, o CacheVoid verifica a versão estável e substitui o executável após conferir o SHA-256. A nova versão entra em uso ao reabrir o app.",
-                "At startup, CacheVoid checks for a stable release and replaces the app after SHA-256 verification. Reopen the app to use it.",
-                "Al iniciar, CacheVoid busca una versión estable y reemplaza el ejecutable tras verificar el SHA-256. Vuelve a abrir la aplicación para usarla."
-            );
-            ui.label(T::new(hint).color(crate::DIM));
-            if ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked() {
-                self.center.update.check();
-            }
+        });
+        ui.add_space(4.);
+        frame(CARD,16).corner_radius(20.).show(ui,|ui|{
+            ui.set_width(ui.available_width());
+            motion::stagger(ui,progress,2);
+            ui.horizontal(|ui|{
+                ui.image((self.logo.as_ref().unwrap().id(),egui::vec2(40.,40.)));
+                ui.vertical(|ui|{
+                    ui.label(T::new("CacheVoid").font(bold(17.)));
+                    ui.label(T::new(concat!("v",env!("CARGO_PKG_VERSION"))).color(crate::DIM));
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+                    if ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked(){
+                        self.center.update.check();
+                    }
+                });
+            });
+            ui.label(T::new(crate::localized!(
+                "O CacheVoid instala atualizações ao abrir. A nova versão entra em uso na próxima inicialização.",
+                "CacheVoid installs updates at startup. The new version runs on the next launch.",
+                "CacheVoid instala actualizaciones al abrirse. La nueva versión se usa en el próximo inicio."
+            )).color(crate::DIM));
             if !self.center.update.note.is_empty() {
                 ui.label(&self.center.update.note);
             }
@@ -362,4 +340,34 @@ fn select_all_preserves_hidden_and_skips_protected() {
         [true, true, false]
     );
     assert!(!app.acknowledge && app.job.is_none());
+}
+
+#[test]
+fn shaders_require_explicit_selection() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut app = App::default();
+    for path in [
+        "Steam/steamapps/shadercache",
+        "Local/D3DSCache",
+        "NVIDIA/DXCache",
+        "AMD/GLCache",
+        "Local/Cache",
+    ] {
+        let dir = tmp.path().join(path);
+        std::fs::create_dir_all(&dir).unwrap();
+        if path == "Local/Cache" {
+            std::fs::create_dir(dir.join("ShaderCache")).unwrap();
+        }
+        std::fs::write(dir.join("a.bin"), "test").unwrap();
+        let e = cache::inspect(&dir, &AtomicBool::new(false)).unwrap();
+        assert_eq!(e.kind, cache::Kind::Shaders);
+        assert!(!e.kind.bulk() && !app.prefs.profile_matches(&e));
+        app.rows.push((e, false));
+    }
+    let all: Vec<_> = (0..app.rows.len()).collect();
+    app.select_visible(&all);
+    assert!(app.rows.iter().all(|r| !r.1));
+    app.rows[0].1 = true;
+    app.select_visible(&all);
+    assert!(app.rows[0].1);
 }

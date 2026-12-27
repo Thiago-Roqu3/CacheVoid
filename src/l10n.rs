@@ -60,9 +60,9 @@ pub fn t(pt: &'static str) -> &'static str {
         ],
         "Todas as categorias" => ["All categories", "Todas las categorías"],
         "Selecionar tudo" => ["Select all", "Seleccionar todo"],
-        "Marca todos os itens visíveis, inclusive os de revisão manual." => [
-            "Includes all visible items, even manual review items.",
-            "Incluye todos los elementos visibles, incluso los de revisión manual.",
+        "Inclui revisão manual. Marque shaders individualmente para evitar recompilações." => [
+            "Includes manual review items. Select shaders individually to avoid recompilation.",
+            "Incluye la revisión manual. Marca shaders por separado para evitar recompilaciones.",
         ],
         "Desmarcar itens" => ["Deselect items", "Desmarcar elementos"],
         "Nenhum resultado para este filtro." => [
@@ -173,6 +173,7 @@ pub fn t(pt: &'static str) -> &'static str {
         "Temporários recentes" => ["Recent temporary files", "Temporales recientes"],
         "Temporários" => ["Temporary files", "Temporales"],
         "Resíduos antigos" => ["Old leftovers", "Residuos antiguos"],
+        "Shaders · individual" => ["Shaders · individual", "Shaders · individual"],
         "Gráficos e jogos" => ["Graphics and games", "Gráficos y juegos"],
         "Aplicativos e web" => ["Apps and web", "Aplicaciones y web"],
         "Ferramenta em uso. Feche-a e tente novamente." => [

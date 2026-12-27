@@ -301,59 +301,6 @@ fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
     Ok(())
 }
 
-fn starts_group(i: usize) -> bool {
-    i == 0 || SETTINGS[i].group != SETTINGS[i - 1].group
-}
-
-#[derive(Clone, Copy)]
-enum Preset {
-    Maximum,
-    Privacy,
-}
-impl Preset {
-    fn label(self) -> String {
-        match self {
-            Self::Maximum => localized!(
-                "Desempenho máximo",
-                "Maximum performance",
-                "Máximo rendimiento"
-            ),
-            Self::Privacy => {
-                localized!("Menos sugestões", "Fewer suggestions", "Menos sugerencias")
-            }
-        }
-    }
-    fn includes(self, setting: &Setting) -> bool {
-        match self {
-            Self::Maximum => {
-                setting.group == Group::Interface && setting.name != "TaskbarEndTask"
-                    || matches!(
-                        setting.name,
-                        "SilentInstalledAppsEnabled" | "AppCaptureEnabled" | "ShowStartupPanel"
-                    )
-                    || setting.group == Group::Games
-                    || matches!(
-                        setting.name,
-                        "MouseSpeed"
-                            | "MouseThreshold1"
-                            | "MouseThreshold2"
-                            | "KeyboardDelay"
-                            | "KeyboardSpeed"
-                            | "MenuShowDelay"
-                    )
-            }
-            Self::Privacy => {
-                setting.group == Group::Privacy
-                    || matches!(
-                        setting.name,
-                        "HideRecommendedSection"
-                            | "DisableSearchBoxSuggestions"
-                            | "POWERSHELL_TELEMETRY_OPTOUT"
-                    )
-            }
-        }
-    }
-}
 #[derive(Default)]
 pub struct Preferences {
     computer: bool,
@@ -431,24 +378,6 @@ impl Preferences {
                     self.load();
                     self.report.clear();
                 }
-                ui.menu_button(localized!("Perfis…", "Presets…", "Perfiles…"), |ui| {
-                    for preset in [Preset::Maximum, Preset::Privacy] {
-                        if ui.button(preset.label()).clicked() {
-                            self.query.clear();
-                            self.select(|s| preset.includes(s), false);
-                            ui.close();
-                        }
-                    }
-                });
-                ui.menu_button(localized!("Grupo…", "Group…", "Grupo…"), |ui| {
-                    for (i, s) in SETTINGS.iter().enumerate() {
-                        if starts_group(i) && ui.button(s.group.label()).clicked() {
-                            self.query.clear();
-                            self.select(|item| item.group == s.group, false);
-                            ui.close();
-                        }
-                    }
-                });
                 if ui
                     .button(localized!(
                         "Selecionar tudo",
@@ -457,7 +386,7 @@ impl Preferences {
                     ))
                     .clicked()
                 {
-                    self.select(|_| true, false);
+                    self.select_visible(false);
                 }
                 if ui
                     .button(localized!(
@@ -467,7 +396,7 @@ impl Preferences {
                     ))
                     .clicked()
                 {
-                    self.select(|_| true, true);
+                    self.select_visible(true);
                 }
             }
         });
@@ -571,21 +500,20 @@ impl Preferences {
         area.show(ui, |ui| self.list(ui));
     }
 
-    fn select(&mut self, include: impl Fn(&Setting) -> bool, restore: bool) {
+    fn select_visible(&mut self, restore: bool) {
         let q = self.query.trim().to_lowercase();
         for (i, row) in self.rows.iter().enumerate() {
             let s = &SETTINGS[i];
             if !s.matches(&q) {
                 continue;
             }
-            self.selected[i] = include(s)
-                && row.as_ref().is_ok_and(|r| {
-                    if restore {
-                        r.restore.is_some()
-                    } else {
-                        !s.manual() && r.restore.is_none() && r.current != r.dest
-                    }
-                });
+            self.selected[i] = row.as_ref().is_ok_and(|r| {
+                if restore {
+                    r.restore.is_some()
+                } else {
+                    !s.manual() && r.restore.is_none() && r.current != r.dest
+                }
+            });
         }
     }
 
@@ -601,7 +529,7 @@ impl Preferences {
                 "La selección por lote incluye los elementos visibles salvo los manuales. Algunos cambios requieren volver a iniciar sesión."
             ));
         }
-        let mut last = None;
+        let mut any_visible = false;
         for (i, setting) in SETTINGS.iter().enumerate() {
             let hidden = if self.review {
                 !self.selected[i]
@@ -611,10 +539,7 @@ impl Preferences {
             if hidden {
                 continue;
             }
-            if last != Some(setting.group) {
-                crate::performance::section(ui, setting.group.label());
-                last = Some(setting.group);
-            }
+            any_visible = true;
             let Ok(r) = &self.rows[i] else {
                 ui.weak(format!(
                     "{} • {}",
@@ -667,7 +592,7 @@ impl Preferences {
                     }
                 });
         }
-        if last.is_none() {
+        if !any_visible {
             ui.weak(crate::l10n::t("Nenhum resultado para este filtro."));
         }
     }
@@ -677,7 +602,7 @@ impl Preferences {
 mod tests {
     use super::*;
     #[test]
-    fn actions_stay_visible_and_interface_matches_section() {
+    fn actions_stay_visible_and_bulk_selection_respects_search() {
         let mut prefs = Preferences {
             rows: SETTINGS
                 .iter()
@@ -692,8 +617,13 @@ mod tests {
             selected: vec![false; SETTINGS.len()],
             ..Default::default()
         };
-        prefs.select(|s| s.group == Group::Interface, false);
-        assert_eq!(prefs.selected.iter().filter(|v| **v).count(), 10);
+        prefs.query = "MenuShowDelay".into();
+        prefs.select_visible(false);
+        assert!(prefs.selected.iter().any(|v| *v));
+        for (s, selected) in SETTINGS.iter().zip(&prefs.selected) {
+            assert_eq!(*selected, s.matches("menushowdelay") && !s.manual());
+        }
+        prefs.query.clear();
         let label = localized!("Revisar", "Review", "Revisar");
         crate::ui::assert_sticky(
             |ui| prefs.show(ui),

@@ -37,7 +37,7 @@ A limpeza revalida a seleção, recusa pontos de nova análise e usa identificad
 
 Preferências, exclusões, histórico, downloads e backups locais ficam em `%LOCALAPPDATA%\CacheVoid`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
 
-A análise de armazenamento é local. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
+A análise de armazenamento é local. O painel de hardware consulta o Windows, sensores disponíveis e, em máquinas NVIDIA compatíveis, o nvidia-smi do sistema. A comparação lê nomes de processos e contadores de uso. O teste do mouse conta eventos de movimento na janela. Os CSVs de desempenho são lidos localmente mediante solicitação. Os resultados dessas medições ficam na memória durante a sessão. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
 
 ## Verificações do projeto
 

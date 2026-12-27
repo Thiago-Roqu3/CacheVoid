@@ -1,0 +1,269 @@
+use super::*;
+use crate::localized as tr;
+use std::{io::Read, path::Path, thread::JoinHandle};
+
+struct Stats {
+    name: String,
+    metric: String,
+    count: usize,
+    fps: f32,
+    low: f32,
+    p99: f32,
+}
+fn parse(csv: &str) -> Option<Stats> {
+    let mut lines = csv.trim_start_matches('\u{feff}').lines();
+    let header = lines.next()?;
+    if header.len() > 16384 {
+        return None;
+    }
+    fn field(s: &str) -> &str {
+        s.trim().trim_matches('"')
+    }
+    let names: Vec<_> = header.split(',').map(field).collect();
+    let col = |name: &str| names.iter().position(|s| s.eq_ignore_ascii_case(name));
+    for key in [
+        "Application",
+        "ProcessID",
+        "SwapChainAddress",
+        "MsBetweenPresents",
+        "FrameTime",
+    ] {
+        if names.iter().filter(|s| s.eq_ignore_ascii_case(key)).count() > 1 {
+            return None;
+        }
+    }
+    let time = col("MsBetweenPresents").or_else(|| col("FrameTime"))?;
+    let app = col("Application")?;
+    let pid = col("ProcessID");
+    let chain = col("SwapChainAddress");
+    let mut identity = None;
+    let mut times = Vec::new();
+    let mut fields = Vec::with_capacity(names.len());
+    for line in lines.filter(|s| !s.trim().is_empty()) {
+        // Reject ambiguous CSV (including quoted embedded separators), never mix streams.
+        fields.clear();
+        fields.extend(line.split(',').take(names.len() + 1).map(field));
+        if fields.len() != names.len() || fields[app].is_empty() || fields[app].len() > 256 {
+            return None;
+        }
+        let key = (
+            fields[app],
+            pid.map(|i| fields[i]),
+            chain.map(|i| fields[i]),
+        );
+        if *identity.get_or_insert(key) != key {
+            return None;
+        }
+        if times.is_empty() && matches!(fields[time], "NA" | "N/A" | "") {
+            continue;
+        }
+        let ms = fields[time].parse::<f64>().ok()?;
+        if times.is_empty() && ms == 0. {
+            continue;
+        }
+        if !ms.is_finite() || ms <= 0. || ms > 3600000. {
+            return None;
+        }
+        times.push(ms);
+    }
+    let count = times.len();
+    if count < 100 {
+        return None;
+    }
+    times.sort_unstable_by(f64::total_cmp);
+    let slow = count.div_ceil(100);
+    let fps = |v: &[f64]| (1000. * v.len() as f64 / v.iter().sum::<f64>()) as f32;
+    let result = Stats {
+        name: identity?.0.into(),
+        metric: names[time].into(),
+        count,
+        fps: fps(&times),
+        low: fps(&times[count - slow..]),
+        p99: times[(99 * count).div_ceil(100) - 1] as f32,
+    };
+    (result.fps.is_finite() && result.low.is_finite()).then_some(result)
+}
+fn read(path: &Path) -> Option<Stats> {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT,
+    };
+    const MAX: u64 = 32 * 1024 * 1024;
+    if !path.extension()?.eq_ignore_ascii_case("csv")
+        || !cache::disks()
+            .ok()?
+            .iter()
+            .any(|root| path.starts_with(root))
+    {
+        return None;
+    }
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(path)
+        .ok()?;
+    let meta = f.metadata().ok()?;
+    if !meta.is_file()
+        || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        || meta.len() > MAX
+    {
+        return None;
+    }
+    let mut csv = String::new();
+    if f.take(MAX + 1).read_to_string(&mut csv).ok()? as u64 > MAX {
+        return None;
+    }
+    parse(&csv)
+}
+#[derive(Default)]
+pub(super) struct Frames {
+    path: String,
+    job: Option<JoinHandle<Option<Stats>>>,
+    a: Option<Stats>,
+    b: Option<Stats>,
+    error: bool,
+}
+impl Frames {
+    pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        if self.job.as_ref().is_some_and(|j| j.is_finished()) {
+            let result = self.job.take().unwrap().join().ok().flatten();
+            self.error = true;
+            if let Some(s) = result {
+                if let Some(a) = &self.a {
+                    if a.name.eq_ignore_ascii_case(&s.name) && a.metric == s.metric {
+                        self.b = Some(s);
+                        self.error = false;
+                    }
+                } else {
+                    self.a = Some(s);
+                    self.error = false;
+                }
+            }
+        }
+        card(
+            ui,
+            &tr!("Tempo de quadro", "Frame time", "Tiempo de cuadro"),
+            |ui| {
+                ui.label(tr!("Importe dois CSVs do PresentMon, um por vez. Use a mesma cena, resolução, duração e jogo. Um processo e uma cadeia de apresentação por arquivo.","Import two PresentMon CSVs, one at a time. Use the same scene, resolution, duration and game. One process and swap chain per file.","Importa dos CSV de PresentMon, uno por vez. Usa la misma escena, resolución, duración y juego. Un proceso y una cadena de presentación por archivo."));
+                ui.weak(
+                    "Application   ·   MsBetweenPresents / FrameTime   ·   UTF-8   ·   ≤ 32 MiB",
+                );
+                if self.job.is_some() {
+                    ui.ctx().request_repaint_after(Duration::from_millis(100));
+                    ui.colored_label(CYAN, tr!("Calculando…", "Calculating…", "Calculando…"));
+                } else {
+                    if let Some(p) =
+                        ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))
+                    {
+                        self.path = p.display().to_string();
+                    }
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.path)
+                            .desired_width(f32::INFINITY)
+                            .hint_text(tr!(
+                                "Arraste um CSV ou cole o caminho",
+                                "Drop a CSV or paste its path",
+                                "Arrastra un CSV o pega su ruta"
+                            )),
+                    );
+                    ui.horizontal_wrapped(|ui| {
+                        let slot = if self.a.is_none() { "A" } else { "B" };
+                        if ui
+                            .add_enabled(
+                                !self.path.trim().is_empty(),
+                                crate::ui::button(
+                                    &tr!("Importar {slot}", "Import {slot}", "Importar {slot}"),
+                                    true,
+                                ),
+                            )
+                            .clicked()
+                        {
+                            let path = PathBuf::from(self.path.trim().trim_matches('"'));
+                            self.job = Some(std::thread::spawn(move || read(&path)));
+                            self.path.clear();
+                            self.error = false;
+                            ui.ctx().request_repaint();
+                        }
+                        if self.a.is_some()
+                            && self.job.is_none()
+                            && ui.button(tr!("Recomeçar", "Reset", "Reiniciar")).clicked()
+                        {
+                            *self = Self::default();
+                        }
+                    });
+                }
+                if self.error {
+                    tip(
+                        ui,
+                        tr!(
+                            "Arquivo incompatível. Confira o formato, o jogo, a métrica e o mínimo de 100 quadros.",
+                            "Incompatible file. Check format, game, metric and minimum of 100 frames.",
+                            "Archivo incompatible. Revisa formato, juego, métrica y mínimo de 100 cuadros."
+                        ),
+                    );
+                }
+                if let Some(a) = &self.a {
+                    let b = self.b.as_ref();
+                    ui.label(format!(
+                        "{}   ·   {}   ·   A {}   B {}",
+                        a.name,
+                        a.metric,
+                        a.count,
+                        b.map_or("—".into(), |s| s.count.to_string())
+                    ));
+                    table(
+                        ui,
+                        &[
+                            ("FPS", a.fps, b.map(|s| s.fps)),
+                            ("1% low", a.low, b.map(|s| s.low)),
+                            ("p99 (ms)", a.p99, b.map(|s| s.p99)),
+                        ],
+                    );
+                    ui.weak(tr!("1% low usa o tempo médio do 1% mais lento. Menor p99 indica menos demora na ponta lenta. Repita para avaliar variação.","1% low uses mean time of the slowest 1%. Lower p99 means shorter tail latency. Repeat to check variation.","1% low usa el tiempo medio del 1% más lento. Menor p99 indica menos demora. Repite para evaluar variación."));
+                }
+            },
+        );
+    }
+}
+#[test]
+fn frame_stats_and_validation() {
+    let header = "Application,ProcessID,SwapChainAddress,MsBetweenPresents\n";
+    let data = format!("{header}{}game,1,x,50", "game,1,x,10\n".repeat(99));
+    let s = parse(&data).unwrap();
+    assert_eq!((s.count, s.p99, s.low), (100, 10., 20.));
+    assert!((s.fps - 96.15385).abs() < 0.001);
+    for bad in [
+        "game,1,x,NaN",
+        "game,2,x,10",
+        "game,1,y,10",
+        "game,1,x,-2",
+        "other,1,x,10",
+    ] {
+        assert!(parse(&format!("{data}\n{bad}")).is_none());
+    }
+    assert!(parse(header).is_none());
+}
+
+#[test]
+fn import_presentmon_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("jogo.csv");
+    std::fs::write(
+        &path,
+        format!(
+            "\u{feff}Application,FrameTime\r\n{}",
+            "\"game.exe\",8\r\n".repeat(150)
+        ),
+    )
+    .unwrap();
+    let stats = read(&path).unwrap();
+    assert_eq!(stats.name, "game.exe");
+    assert_eq!(stats.fps, 125.);
+    assert!(
+        parse(&format!(
+            "Application,FrameTime,FrameTime\n{}",
+            "game.exe,10,8\n".repeat(100)
+        ))
+        .is_none()
+    );
+}

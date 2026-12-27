@@ -13,7 +13,7 @@
 
 O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.2.3](CHANGELOG.md)** · Instalação automática, atalho no menu Iniciar e desinstalação pelo Painel de Controle. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.2.4](CHANGELOG.md)** · [Comparação de desempenho](#medições-por-hardware), sensores e proteção de shaders. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -41,13 +41,13 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 | Conferir o resultado de uma limpeza | **Ajustes** → **Mais opções** → **Histórico** |
 
 > [!WARNING]
-> A exclusão é permanente e não passa pela Lixeira. **Selecionar tudo** inclui itens de revisão manual. As seleções de outros filtros continuam marcadas. Confira os caminhos na tela de confirmação.
+> A exclusão é permanente e não passa pela Lixeira. **Selecionar tudo** inclui itens de revisão manual. Caches identificados como **Shaders · individual** exigem marcação direta. Apagá-los pode causar travadas temporárias durante a recompilação. As seleções de outros filtros continuam marcadas. Confira os caminhos na tela de confirmação.
 
 ## Primeira limpeza
 
 1. Abra **CacheVoid.exe**. A análise inicial percorre os discos locais. Feche os aplicativos que pretende limpar.
 2. Entre em **Todos os discos**, escolha uma unidade ou use os atalhos da bandeja para temporários, navegadores e desenvolvimento.
-3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** inclui os itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
+3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** preserva os shaders, inclui os demais itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
 
 A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por nome, caminho e processo é uma estimativa. Mantenha backups. A validação pode rejeitar arquivos em uso ou alterados. Pastas parcialmente removidas podem gerar uma falha. A variação de espaço livre também depende de outras gravações no disco.
@@ -55,6 +55,26 @@ A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome 
 ## Otimização do PC
 
 Acesse **Otimização do PC** logo abaixo de Início no menu lateral. O painel atualiza o uso de CPU, RAM física e espaço ocupado nos discos a cada segundo enquanto está aberto. A primeira leitura de CPU precisa de duas amostras. O uso de disco indica capacidade ocupada, não velocidade de leitura ou escrita.
+
+### Medições por hardware
+
+Abra **Otimização do PC → Visão geral**. As leituras ficam na sessão e não são enviadas ao GitHub.
+
+| Área | O que conferir |
+| --- | --- |
+| Ao vivo | CPU, uso da RAM, memória comprometida e limite do Windows. O alerta de 90% sugere investigar os aplicativos e a paginação. |
+| Hardware | CPU, módulos de memória, GPU, driver, HAGS, tela principal e espaço livre. Use **Atualizar leituras** para renovar os dados de sensores e modos de vídeo. |
+| Comparar | Inicie **A**, execute uma tarefa durante 30 segundos e mude um único ajuste. Inicie **B** repetindo a tarefa. Uma nova coleta A concluída substitui a comparação anterior. |
+| Mouse | Mova o mouse dentro da janela por 10 segundos. Repita o mesmo movimento com outra configuração. A taxa mede eventos recebidos pelo app e pode diferir da frequência USB. |
+| Quadros | Arraste ou cole o caminho de uma captura CSV do PresentMon e importe como A. Repita com outra captura do mesmo jogo em B. |
+
+**Comparar** usa duas leituras de CPU e uma amostra de memória por segundo. Os aplicativos acessíveis nas duas pontas são agrupados pelo nome do executável. A memória privada por aplicativo é a do fim de cada coleta. O total de memória privada não equivale ao consumo de RAM física. O aplicativo continua a medição se for minimizado. Encerrar o processo descarta os resultados.
+
+**Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e `MsBetweenPresents` ou `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O CacheVoid não captura a tela nem instala o PresentMon.
+
+As temperaturas são instantâneas e dependem do provedor do LibreHardwareMonitor ou do utilitário NVIDIA instalado no diretório do sistema. A indicação de HAGS consulta o driver da tela principal. A capacidade BAR1 sozinha não confirma Resizable BAR. Verifique o estado no painel do fabricante e teste Reflex dentro de cada jogo. Nenhuma dessas verificações altera o firmware ou instala drivers.
+
+### Ações do Windows
 
 O **Gerenciador de inicialização** funciona dentro do CacheVoid. Os atalhos para o Gerenciador de Tarefas e o painel de energia continuam disponíveis.
 
@@ -72,7 +92,7 @@ O **Gerenciador de inicialização** funciona dentro do CacheVoid. Os atalhos pa
 
 O grupo **Interface** permite abrir submenus sem atraso configurado (0 ms) e arrastar janelas pelo contorno. Os ajustes foram inspirados no [Winutil](https://github.com/ChrisTitusTech/winutil/blob/main/config/tweaks.json). Se você aplicou 200 ms pelo CacheVoid, restaure esse ajuste antes de aplicar 0 ms. O grupo **Jogos** permite ocultar o painel inicial da Game Bar. O grupo **Privacidade** permite desativar a personalização com dados de diagnóstico.
 
-Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Os perfis **Desempenho máximo** e **Menos sugestões** preparam uma seleção para revisão. **Grupo** seleciona uma categoria. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
+Em **Minha conta**, pesquise por nome, grupo ou valor do Registro. Marque os ajustes diretamente na lista. **Selecionar tudo** e **Restaurar tudo** respeitam a pesquisa. Marcações ocultas também aparecem na revisão. **Desmarcar** limpa a seleção.
 
 Os três atalhos de acessibilidade, a visualização geral de pastas e a otimização de jogos em janela exigem seleção manual. O CacheVoid preserva os demais parâmetros de acessibilidade e as preferências de HDR e VRR. A alteração de jogos em janela exige Windows 11. Confira os valores antes de confirmar. Pode ser necessário um novo login.
 
@@ -82,7 +102,7 @@ Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo
 
 #### Proteções do Windows
 
-Em **Otimização do PC → Ajustes → Computador**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. Os perfis e a seleção em lote não incluem essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
+Em **Otimização do PC → Ajustes → Computador**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. A seleção em lote não inclui essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
 
 - **VBS** mostra o [estado informado pelo Windows](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity). Quando está habilitado, o CacheVoid permite solicitar a desativação por política local. Isso pode afetar o isolamento de credenciais e a integridade da memória. O app respeita políticas existentes e bloqueios do firmware.
 - **Mitigações de CPU** usa a configuração documentada pela Microsoft para [Spectre v2 e Meltdown](https://support.microsoft.com/help/4073119). A desativação reduz a proteção contra exposição de dados e pode afetar outras mitigações. O cartão indica a configuração gravada. O estado efetivo depende do Windows, do processador e do microcódigo.
@@ -128,7 +148,7 @@ Veja a [comparação com o painel de referência](COBERTURA.md) para conhecer os
 
 Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais opções** para consultar o Histórico.
 
-- **Ajustes** oferece os perfis Rápida, Padrão, Profunda e Personalizada. Desenvolvimento pode exigir novos downloads. Salve os ajustes antes de sair.
+- **Ajustes** permite proteger caminhos, alterar o idioma e reduzir animações. Salve os ajustes antes de sair.
 - **Histórico** registra até 100 limpezas, com grupos, falhas e espaço livre por unidade.
 
 Ao iniciar com `--tray`, o CacheVoid usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.

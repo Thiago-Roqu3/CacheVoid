@@ -11,7 +11,7 @@ use std::{
 use windows_sys::Win32::{
     Foundation::FILETIME,
     System::{
-        SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
+        ProcessStatus::{GetPerformanceInfo, PERFORMANCE_INFORMATION},
         Threading::GetSystemTimes,
     },
     UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL},
@@ -19,9 +19,12 @@ use windows_sys::Win32::{
 
 #[derive(Default)]
 pub struct Monitor {
+    lab: lab::Lab,
     last: Option<(Instant, u64, u64)>,
     cpu: Option<f32>,
     memory: Option<(u64, u64)>,
+    committed: Option<(u64, u64)>,
+    hz: Option<u32>,
     volumes: Vec<(PathBuf, u64, u64)>,
     history: std::collections::VecDeque<[Option<f32>; 2]>,
     failed: bool,
@@ -109,9 +112,41 @@ fn chart(
         }
     });
 }
+pub(crate) fn open_settings(uri: &'static str) -> bool {
+    let uri = uri.encode_utf16().chain([0]).collect::<Vec<_>>();
+    (unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            uri.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    }) as isize
+        > 32
+}
 pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(8.);
     ui.label(RichText::new(title).font(bold(18.)));
+}
+mod compare;
+mod frames;
+mod hardware;
+mod lab;
+use lab::{card, table, tip};
+
+fn cpu_times() -> Option<(u64, u64)> {
+    let [mut idle, mut kernel, mut user] = [FILETIME::default(); 3];
+    // Kernel time includes idle ticks.
+    (unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0)
+        .then(|| (ticks(kernel) + ticks(user), ticks(idle)))
+}
+fn memory_info() -> Option<PERFORMANCE_INFORMATION> {
+    let mut m = PERFORMANCE_INFORMATION::default();
+    let size = size_of::<PERFORMANCE_INFORMATION>() as u32;
+    (unsafe { GetPerformanceInfo(&mut m, size) } != 0 && m.PageSize > 0 && m.PhysicalTotal > 0)
+        .then_some(m)
 }
 impl Monitor {
     pub fn offer_energy_plan(&mut self, ui: &egui::Ui) -> bool {
@@ -129,15 +164,7 @@ impl Monitor {
         {
             return;
         }
-        let (mut idle, mut kernel, mut user) = (
-            FILETIME::default(),
-            FILETIME::default(),
-            FILETIME::default(),
-        );
-        // Windows includes idle ticks in kernel time.
-        if unsafe { GetSystemTimes(&mut idle, &mut kernel, &mut user) } != 0 {
-            let total = ticks(kernel) + ticks(user);
-            let idle = ticks(idle);
+        if let Some((total, idle)) = cpu_times() {
             self.cpu = self
                 .last
                 .replace((now, total, idle))
@@ -151,12 +178,30 @@ impl Monitor {
             self.last = None;
             self.cpu = None;
         }
-        let mut m = MEMORYSTATUSEX {
-            dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32,
+        let m = memory_info().unwrap_or_default();
+        let bytes = |used: usize, limit: usize| {
+            if m.PageSize == 0 || limit == 0 || used > limit {
+                return None;
+            }
+            Some((
+                used.checked_mul(m.PageSize)? as u64,
+                limit.checked_mul(m.PageSize)? as u64,
+            ))
+        };
+        self.memory = bytes(m.PhysicalAvailable, m.PhysicalTotal);
+        self.committed = bytes(m.CommitTotal, m.CommitLimit);
+        use windows_sys::Win32::Graphics::Gdi::{
+            DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+        };
+        let mut mode = DEVMODEW {
+            dmSize: std::mem::size_of::<DEVMODEW>() as u16,
             ..Default::default()
         };
-        self.memory = (unsafe { GlobalMemoryStatusEx(&mut m) } != 0)
-            .then_some((m.ullAvailPhys, m.ullTotalPhys));
+        self.hz =
+            (unsafe { EnumDisplaySettingsW(std::ptr::null(), ENUM_CURRENT_SETTINGS, &mut mode) }
+                != 0
+                && mode.dmDisplayFrequency > 1)
+                .then_some(mode.dmDisplayFrequency);
         if self.last.is_none() || self.cpu.is_none() {
             self.history.clear();
         }
@@ -218,6 +263,9 @@ impl Monitor {
         });
         ui.add_space(8.);
         crate::ui::motion::reveal(ui, "performance", self.tab);
+        if self.tab != 0 {
+            self.lab.reset_mouse();
+        }
         // These views scroll only their content so the actions stay in reach.
         match self.tab {
             1 => return self.prefs.show(ui),
@@ -225,8 +273,11 @@ impl Monitor {
             5 => return self.startup.show(ui),
             _ => {}
         }
+        if self.tab == 0 {
+            self.lab.navigation(ui);
+        }
         egui::ScrollArea::vertical()
-            .id_salt(("performance", self.tab))
+            .id_salt(("performance", self.tab, self.lab.page))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(4.);
@@ -238,6 +289,17 @@ impl Monitor {
             2 => return self.energy.show(ui),
             3 => return self.diag.maintenance(ui),
             _ => {}
+        }
+        motion::reveal(ui, "overview-mode", self.lab.page);
+        if self.lab.page != 0 {
+            if self.lab.page == 1 {
+                self.sample(disks);
+                ui.ctx().request_repaint_after(Duration::from_secs(1));
+            }
+            let mut lab = std::mem::take(&mut self.lab);
+            lab.show(ui, self);
+            self.lab = lab;
+            return;
         }
         self.sample(disks);
         ui.ctx().request_repaint_after(Duration::from_secs(1));
@@ -259,6 +321,30 @@ impl Monitor {
                 CYAN,
             );
             chart(&mut cols[1], t("Memória"), memory, &self.history, 1, IRIS);
+        });
+        ui.add_space(6.);
+        frame(CARD,14).corner_radius(18.).show(ui,|ui|{
+            ui.set_width(ui.available_width());
+            if let Some((used,limit)) = self.committed {
+                let high = used >= limit - limit/10;
+                ui.horizontal_wrapped(|ui|{
+                    ui.label(crate::localized!("Memória comprometida","Committed memory","Memoria comprometida"));
+                    ui.colored_label(if high {Color::from_rgb(255,192,105)}else{IRIS},format!("{} / {}",amount(used),amount(limit)));
+                });
+                if high {
+                    ui.label(crate::localized!("Perto do limite. Revise os apps abertos e a configuração da memória virtual.","Near the limit. Check running apps and virtual memory settings.","Cerca del límite. Revisa las aplicaciones abiertas y la memoria virtual."));
+                }else{
+                    ui.weak(crate::localized!("O limite considera a RAM e os arquivos de paginação.","The limit includes RAM and paging files.","El límite incluye la RAM y los archivos de paginación."));
+                }
+                ui.separator();
+            }
+            ui.horizontal_wrapped(|ui|{
+                ui.label(crate::localized!("Tela principal","Primary display","Pantalla principal"));
+                if let Some(hz)=self.hz { ui.colored_label(CYAN,format!("{hz} Hz")); }
+                if ui.button(crate::localized!("Revisar taxa de atualização","Check refresh rate","Revisar frecuencia")).clicked(){
+                    self.failed = !open_settings("ms-settings:display-advanced");
+                }
+            });
         });
         section(
             ui,
@@ -350,19 +436,7 @@ impl Monitor {
                         }
                         Shortcut::Tasks => system_file("Taskmgr.exe")
                             .is_none_or(|path| std::process::Command::new(path).spawn().is_err()),
-                        Shortcut::Power => {
-                            (unsafe {
-                                ShellExecuteW(
-                                    std::ptr::null_mut(),
-                                    std::ptr::null(),
-                                    windows_sys::w!("ms-settings:powersleep"),
-                                    std::ptr::null(),
-                                    std::ptr::null(),
-                                    SW_SHOWNORMAL,
-                                )
-                            }) as isize
-                                <= 32
-                        }
+                        Shortcut::Power => !open_settings("ms-settings:powersleep"),
                     };
                 }
             }
@@ -404,6 +478,11 @@ fn windows_monitor() {
         m.memory
             .is_some_and(|(free, total)| total >= free && total > 0)
     );
+    assert!(
+        m.committed
+            .is_some_and(|(used, limit)| used > 0 && used <= limit)
+    );
+    assert!(m.hz.is_none_or(|hz| hz > 1));
     assert!(!m.volumes.is_empty());
     std::thread::sleep(Duration::from_millis(1050));
     let ctx = egui::Context::default();

@@ -1,5 +1,15 @@
 # Histórico de versões
 
+## 2.2.4 · 26 de dezembro de 2026
+
+- Visão geral com recomendações de hardware e monitoramento de memória comprometida.
+- Comparação de CPU e memória em duas rodadas de 30 segundos, com lista de aplicativos por CPU ou memória privada.
+- Contagem de eventos do mouse e comparação de capturas do PresentMon com FPS médio, 1% low e p99.
+- Caches identificados de shaders passam a exigir seleção individual, inclusive ao usar **Selecionar tudo**.
+- Ajustes simplificados, sem menus de perfis ou grupos. Limpeza centralizada com a logo do CacheVoid.
+
+Consulte o [guia de medições](README.md#medições-por-hardware) para conhecer as limitações de cada leitura.
+
 ## 2.2.3 · 26 de dezembro de 2026
 
 - **Instalação automática**. Abra o executável uma vez. O CacheVoid instala uma cópia no seu perfil e cria um atalho no menu Iniciar.

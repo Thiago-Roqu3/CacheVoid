@@ -14,7 +14,7 @@ impl App {
                     {
                         self.stop.store(true, Ordering::Relaxed);
                     }
-                    ui.spinner();
+                    ui.image((self.logo.as_ref().unwrap().id(), vec2(26., 26.)));
                 } else if ui
                     .add(button(crate::l10n::t("Analisar novamente"), false))
                     .clicked()

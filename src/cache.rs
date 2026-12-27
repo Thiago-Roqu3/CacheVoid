@@ -148,6 +148,7 @@ pub enum Kind {
     Temporary,
     Diagnostics,
     Graphics,
+    Shaders,
     Web,
     Dev,
     Windows,
@@ -155,7 +156,10 @@ pub enum Kind {
 }
 impl Kind {
     pub fn bulk(self) -> bool {
-        !matches!(self, Self::Review | Self::Diagnostics | Self::Recent)
+        !matches!(
+            self,
+            Self::Review | Self::Diagnostics | Self::Recent | Self::Shaders
+        )
     }
 
     pub fn label(self) -> &'static str {
@@ -164,6 +168,7 @@ impl Kind {
             Self::Temporary => "Temporários",
             Self::Diagnostics => "Resíduos antigos",
             Self::Graphics => "Gráficos e jogos",
+            Self::Shaders => "Shaders · individual",
             Self::Web => "Aplicativos e web",
             Self::Dev => "Desenvolvimento",
             Self::Windows => "Windows",
@@ -216,13 +221,13 @@ fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
         "cachevoid" | "localcache" | "cachestorage" | "appcache" | "application cache"
         | "package cache" | "cache_storage" => return None,
 
-        "shadercache" if key == "steamapps" => Graphics,
+        "shadercache" if key == "steamapps" => Shaders,
         "dxcache" | "glcache" | "computecache" | "dxccache" | "vulkan_cache" | "dxcscache"
             if matches!(key, "nvidia" | "amd" | "intel" | "nvidia corporation") =>
         {
-            Graphics
+            Shaders
         }
-        "d3dscache" if key == "local" => Graphics,
+        "d3dscache" if key == "local" => Shaders,
         "gpucache" | "grshadercache" | "graphitedawncache" | "dawncache" | "dawngraphitecache"
         | "dawnwebgpucache" | "shadercache"
             if p.join("index").is_file() =>
@@ -246,7 +251,7 @@ fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
         "cache" if matches!(key, ".next" | ".nuxt" | ".angular") => Dev,
         ".cache" if key == "node_modules" => Dev,
         ".cache" => return None,
-        "vulkan" | "dx11" | "dx12" if key == "shadercache" => Review,
+        "vulkan" | "dx11" | "dx12" if key == "shadercache" => Shaders,
         _ if (n.ends_with("cache")
             || n.ends_with("caches")
             || n.strip_prefix("cache").is_some_and(|suffix| {
@@ -275,9 +280,32 @@ fn classify_dir(p: &Path, n: &str, key: &str) -> Option<Kind> {
 pub(crate) fn inspect(path: &Path, stop: &AtomicBool) -> Result<Entry> {
     inventory(path, stop, None)
 }
+fn is_shader(p: &Path) -> bool {
+    let Some(n) = p.file_name() else { return false };
+    [
+        "shadercache",
+        "grshadercache",
+        "d3dscache",
+        "dxcache",
+        "glcache",
+        "computecache",
+        "dxccache",
+        "vulkan_cache",
+        "dxcscache",
+        "dawncache",
+        "graphitedawncache",
+        "dawngraphitecache",
+        "dawnwebgpucache",
+    ]
+    .iter()
+    .any(|name| n.eq_ignore_ascii_case(name))
+}
 fn inventory(path: &Path, stop: &AtomicBool, mut files: Option<&mut Inventory>) -> Result<Entry> {
     let file = checked(path)?.is_file();
     let mut kind = classify(path, file).ok_or_else(|| Error::other("Item não reconhecido"))?;
+    if path.ancestors().any(is_shader) {
+        kind = Kind::Shaders;
+    }
     let mut stamp = DefaultHasher::new();
     let mut bytes = 0;
     for item in WalkDir::new(path)
@@ -291,6 +319,10 @@ fn inventory(path: &Path, stop: &AtomicBool, mut files: Option<&mut Inventory>) 
         let p = item.path();
         if item.file_type().is_dir() && protected(p) {
             return Err(Error::other("Pasta protegida"));
+        }
+        // A larger cache or temporary file can also belong to a shader directory.
+        if kind != Kind::Shaders && item.file_type().is_dir() && is_shader(p) {
+            kind = Kind::Shaders;
         }
         // WalkDir already has metadata from Windows directory enumeration.
         // Reopen every path when validating a confirmed inventory.
@@ -744,6 +776,7 @@ fn scan_local_disks() {
             Kind::Temporary,
             Kind::Diagnostics,
             Kind::Graphics,
+            Kind::Shaders,
             Kind::Dev,
             Kind::Web,
             Kind::Windows,
