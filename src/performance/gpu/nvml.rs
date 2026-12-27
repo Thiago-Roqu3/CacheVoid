@@ -208,12 +208,22 @@ impl Card<'_> {
         Ok(())
     }
     pub fn clock(&self) -> io::Result<Clock> {
+        self.offset(false)
+    }
+    pub fn offset(&self, memory: bool) -> io::Result<Clock> {
         let mut info = Clock::graphics(0);
+        if memory {
+            info.domain = 2;
+        }
         check(unsafe { (self.driver.get)(self.dev, &mut info) })?;
         Ok(info)
     }
-    pub fn write(&self, value: i32) -> io::Result<()> {
-        check(unsafe { (self.driver.set)(self.dev, &mut Clock::graphics(value)) })
+    pub fn write(&self, memory: bool, value: i32) -> io::Result<()> {
+        let mut info = Clock::graphics(value);
+        if memory {
+            info.domain = 2;
+        }
+        check(unsafe { (self.driver.set)(self.dev, &mut info) })
     }
     pub fn temperature(&self) -> io::Result<u32> {
         let mut t = 0;
@@ -231,6 +241,7 @@ impl Card<'_> {
 
 unsafe extern "C" {
     fn tr_load_create(bus: u32, slot: u32, vendor: u32) -> *mut c_void;
+    fn tr_memory_check(load: *mut c_void) -> i32;
     fn tr_load_check(load: *mut c_void) -> i32;
     fn tr_load_destroy(load: *mut c_void);
 }
@@ -252,6 +263,13 @@ impl Load {
             return Err(io::Error::other("Direct3D 11 • PCI / Shader Model 5"));
         }
         Ok(Self(ptr))
+    }
+    pub fn memory_check(&mut self) -> io::Result<()> {
+        if unsafe { tr_memory_check(self.0) } == 1 {
+            Ok(())
+        } else {
+            Err(io::Error::other("Direct3D 11 • VRAM"))
+        }
     }
     pub fn batch(&mut self) -> io::Result<()> {
         if unsafe { tr_load_check(self.0) } == 1 {
@@ -295,4 +313,75 @@ fn stock_workload() -> io::Result<()> {
         assert_eq!(good, 12);
     }
     Ok(())
+}
+
+// Optional exports. A driver without fan control must still support monitoring.
+impl super::geforce::Fans for Card<'_> {
+    fn count(&self) -> io::Result<u32> {
+        unsafe {
+            let dll = &self.driver._dll;
+            let count = dll
+                .get::<unsafe extern "C" fn(Device, *mut u32) -> Status>(b"nvmlDeviceGetNumFans")
+                .map_err(io::Error::other)?;
+            let range = dll
+                .get::<unsafe extern "C" fn(Device, *mut u32, *mut u32) -> Status>(
+                    b"nvmlDeviceGetMinMaxFanSpeed",
+                )
+                .map_err(io::Error::other)?;
+            let _ = dll
+                .get::<unsafe extern "C" fn(Device, u32, u32) -> Status>(
+                    b"nvmlDeviceSetFanSpeed_v2",
+                )
+                .map_err(io::Error::other)?;
+            let _ = dll
+                .get::<unsafe extern "C" fn(Device, u32) -> Status>(
+                    b"nvmlDeviceSetDefaultFanSpeed_v2",
+                )
+                .map_err(io::Error::other)?;
+            let (mut n, mut min, mut max) = (0, 0, 0);
+            check(count(self.dev, &mut n))?;
+            check(range(self.dev, &mut min, &mut max))?;
+            Ok(if min <= 75 && max >= 100 { n } else { 0 })
+        }
+    }
+    fn state(&self, index: u32) -> io::Result<(bool, u32)> {
+        unsafe {
+            let read = |name: &[u8]| -> io::Result<u32> {
+                let f = self
+                    .driver
+                    ._dll
+                    .get::<unsafe extern "C" fn(Device, u32, *mut u32) -> Status>(name)
+                    .map_err(io::Error::other)?;
+                let mut value = 0;
+                check(f(self.dev, index, &mut value))?;
+                Ok(value)
+            };
+            let mode = read(b"nvmlDeviceGetFanControlPolicy_v2")?;
+            if mode > 1 {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
+            let target = read(b"nvmlDeviceGetTargetFanSpeed")?;
+            Ok((mode == 0, target))
+        }
+    }
+    fn set_speed(&self, index: u32, speed: Option<u32>) -> io::Result<()> {
+        unsafe {
+            let dll = &self.driver._dll;
+            if let Some(n) = speed {
+                let f = dll
+                    .get::<unsafe extern "C" fn(Device, u32, u32) -> Status>(
+                        b"nvmlDeviceSetFanSpeed_v2",
+                    )
+                    .map_err(io::Error::other)?;
+                check(f(self.dev, index, n))
+            } else {
+                let f = dll
+                    .get::<unsafe extern "C" fn(Device, u32) -> Status>(
+                        b"nvmlDeviceSetDefaultFanSpeed_v2",
+                    )
+                    .map_err(io::Error::other)?;
+                check(f(self.dev, index))
+            }
+        }
+    }
 }

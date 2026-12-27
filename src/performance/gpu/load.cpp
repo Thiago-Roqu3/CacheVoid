@@ -55,6 +55,8 @@ struct Load {
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11Buffer> output, staging;
     ComPtr<ID3D11UnorderedAccessView> view;
+    ComPtr<ID3D11Buffer> memory, localCopy, readback;
+    UINT seed=0;
     UINT expected[elements];
 
     bool init(UINT bus, UINT slot, UINT vendor) {
@@ -175,11 +177,26 @@ struct Intel {
     IGCL(OverclockGpuFrequencyOffsetGetV2);
     IGCL(OverclockGpuFrequencyOffsetSetV2);
     IGCL(PowerTelemetryGet);
+    IGCL(OverclockGpuMaxVoltageOffsetGetV2);
+    IGCL(OverclockGpuMaxVoltageOffsetSetV2);
+    IGCL(OverclockVramMemSpeedLimitGetV2);
+    IGCL(OverclockVramMemSpeedLimitSetV2);
+    IGCL(EnumFans);
+    IGCL(FanGetProperties);
+    IGCL(FanGetConfig);
+    IGCL(FanGetState);
+    IGCL(FanSetDefaultMode);
+    IGCL(FanSetFixedSpeedMode);
+    ctl_fan_handle_t fans[8]{};
+    UINT fanCount=0;
+    bool integrated=false;
+    bool byteUnits=false;
+    double baseSpeed=0,delta=0;
+    bool configured=false;
 #undef IGCL
     ~Intel(){ if(api) Close(api); }
     bool init(UINT index,ctl_device_adapter_properties_t& desc,LUID& luid,UINT* total){
-        if(!Init || !Close || !EnumerateDevices || !GetDeviceProperties || !OverclockGetProperties ||
-           !OverclockWaiverSet || !OverclockGpuFrequencyOffsetGetV2 || !OverclockGpuFrequencyOffsetSetV2 || !PowerTelemetryGet) return false;
+        if(!Init || !Close || !EnumerateDevices || !GetDeviceProperties || !PowerTelemetryGet) return false;
         ctl_init_args_t args{};
         args.Size=sizeof(args);
         args.AppVersion=CTL_IMPL_VERSION;
@@ -206,6 +223,7 @@ extern "C" void* tr_intel_open(UINT index,IntelId* id,UINT* total){
     ctl_device_adapter_properties_t desc{};
     LUID luid{};
     if(!p || !p->init(index,desc,luid,total)){delete p;return nullptr;}
+    p->integrated=(desc.graphics_adapter_properties & CTL_ADAPTER_PROPERTIES_FLAG_INTEGRATED)!=0;
     id->lo=luid.LowPart;id->hi=UINT(luid.HighPart);
     memcpy(id->name,desc.name,100);
     return p;
@@ -214,7 +232,7 @@ extern "C" void tr_intel_close(Intel* p){delete p;}
 extern "C" int tr_intel_read(Intel* p,int* current,int* ceiling){
     ctl_oc_properties_t props{};
     props.Size=sizeof(props);
-    if(p->OverclockGetProperties(p->device,&props)||!props.bSupported)return 0;
+    if(!p->OverclockGetProperties||!p->OverclockWaiverSet||!p->OverclockGpuFrequencyOffsetGetV2||!p->OverclockGpuFrequencyOffsetSetV2||p->OverclockGetProperties(p->device,&props)||!props.bSupported)return 0;
     auto& c=props.gpuFrequencyOffset;
     double offset=0;
     if(!c.bSupported || c.units!=CTL_UNITS_FREQUENCY_MHZ || c.Default!=0 ||
@@ -240,4 +258,145 @@ extern "C" int tr_intel_sample(Intel* p,double* values){
     return get(t.gpuCurrentTemperature,CTL_UNITS_TEMPERATURE_CELSIUS,values[0]) &&
            get(t.timeStamp,CTL_UNITS_TIME_SECONDS,values[1]) &&
            get(t.globalActivityCounter,CTL_UNITS_TIME_SECONDS,values[2]);
+}
+
+
+// A new 32 MiB address-dependent pattern on every check, outside the
+// compute buffer. Compare all words after a GPU copy to staging memory.
+extern "C" int tr_memory_check(void* ptr) {
+    auto& l=*static_cast<Load*>(ptr);
+    constexpr UINT bytes=32*1024*1024;
+    if(!l.memory || !l.localCopy || !l.readback){
+        l.memory.Reset();l.localCopy.Reset();l.readback.Reset();
+        D3D11_BUFFER_DESC d{bytes,D3D11_USAGE_DYNAMIC,D3D11_BIND_VERTEX_BUFFER,D3D11_CPU_ACCESS_WRITE,0,0};
+        if(FAILED(l.device->CreateBuffer(&d,nullptr,&l.memory)))return 0;
+        d={bytes,D3D11_USAGE_DEFAULT,D3D11_BIND_SHADER_RESOURCE,0,0,0};
+        if(FAILED(l.device->CreateBuffer(&d,nullptr,&l.localCopy)))return 0;
+        d={bytes,D3D11_USAGE_STAGING,0,D3D11_CPU_ACCESS_READ,0,0};
+        if(FAILED(l.device->CreateBuffer(&d,nullptr,&l.readback)))return 0;
+    }
+    D3D11_MAPPED_SUBRESOURCE map{};
+    if(FAILED(l.context->Map(l.memory.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&map)))return 0;
+    l.seed+=0x9e3779b9u;
+    for(UINT i=0;i<bytes/4;i++)static_cast<UINT*>(map.pData)[i]=(i*2654435761u)^l.seed;
+    l.context->Unmap(l.memory.Get(),0);
+    l.context->CopyResource(l.localCopy.Get(),l.memory.Get());
+    l.context->CopyResource(l.readback.Get(),l.localCopy.Get());
+    if(FAILED(l.context->Map(l.readback.Get(),0,D3D11_MAP_READ,0,&map)))return 0;
+    bool ok=true;
+    for(UINT i=0;i<bytes/4;i++){
+        if(static_cast<const UINT*>(map.pData)[i]!=((i*2654435761u)^l.seed)){ok=false;break;}
+    }
+    l.context->Unmap(l.readback.Get(),0);
+    return ok;
+}
+
+// Shared with the range tests. Stage numbers use the original 15-unit
+// worker scale, never the raw voltage or memory-speed unit.
+extern "C" int tr_stage(double base,double low,double high,double step,double delta,
+                        double value,int* current,int* ceiling){
+    if(!std::isfinite(base)||!std::isfinite(low)||!std::isfinite(high)||
+       !std::isfinite(step)||!std::isfinite(delta)||!std::isfinite(value)||
+       step<=0||delta==0||low>base||base>high)return 0;
+    const double steps=fabs(delta)/step;
+    const double stage=(value-base)/delta;
+    if(!(steps>=1 && steps<=100000 && fabs(steps-round(steps))<1e-6) ||
+       !(stage>=-1e-6 && stage<=4.000001 && fabs(stage-round(stage))<1e-6))return 0;
+    *current=int(round(stage))*15;
+    *ceiling=0;
+    for(int i=1;i<=4;i++){
+        const double val=base+delta*i;
+        if(val<low || val>high)break;
+        *ceiling=i*15;
+    }
+    if(!*ceiling||*current>*ceiling)return 0;
+    return 1;
+}
+
+// The worker counts validated stages. Convert to driver units only here.
+// Voltage is always zero or negative. VRAM speed is absolute, not an offset.
+extern "C" int tr_intel_extra(Intel* p,int mode,int* current,int* ceiling){
+    ctl_oc_properties_t props{};
+    props.Size=sizeof(props);
+    props.Version=1;
+    if(!p->OverclockGetProperties || !p->OverclockWaiverSet ||
+        p->OverclockGetProperties(p->device,&props) || !props.bSupported)return 0;
+    const bool mem=mode==1;
+    auto& c=mem?props.vramMemSpeedLimit:props.gpuVoltageOffset;
+    if(!c.bSupported || !std::isfinite(c.Default) || !std::isfinite(c.min) ||
+       !std::isfinite(c.max) || !(c.step>0) || c.min>c.Default || c.Default>c.max)return 0;
+    double value=0,delta=0;
+    if(mem){
+        if(p->integrated || c.bRelative || c.Default<=0 || !p->OverclockVramMemSpeedLimitGetV2 ||
+           !p->OverclockVramMemSpeedLimitSetV2 || p->OverclockVramMemSpeedLimitGetV2(p->device,&value))return 0;
+        if(c.units==CTL_UNITS_OPERATIONS_MTS)delta=50.;
+        else if(c.units==CTL_UNITS_OPERATIONS_GTS || c.units==CTL_UNITS_MEM_SPEED_GBPS)delta=0.05;
+        else return 0;
+    }else{
+        if(mode!=2 || c.Default!=0 || !p->OverclockGpuMaxVoltageOffsetGetV2 ||
+           !p->OverclockGpuMaxVoltageOffsetSetV2 || p->OverclockGpuMaxVoltageOffsetGetV2(p->device,&value))return 0;
+        if(c.units==CTL_UNITS_VOLTAGE_MILLIVOLTS)delta=-5.;
+        else if(c.units==CTL_UNITS_VOLTAGE_VOLTS)delta=-0.005;
+        else return 0;
+    }
+    if(!tr_stage(c.Default,c.min,c.max,c.step,delta,value,current,ceiling))return 0;
+    bool bytes=c.units==CTL_UNITS_MEM_SPEED_GBPS;
+    if(p->configured && (p->baseSpeed!=c.Default || p->delta!=delta || p->byteUnits!=bytes))return 0;
+    p->byteUnits=bytes;
+    p->baseSpeed=c.Default;
+    p->delta=delta;
+    return 1;
+}
+extern "C" int tr_intel_bytes(Intel* p){return p->byteUnits;}
+extern "C" int tr_intel_prepare(Intel* p,int mode){
+    int current=0,cap=0;
+    if(!tr_intel_extra(p,mode,&current,&cap)||current)return 0;
+    p->configured=true;
+    return tr_intel_extra(p,mode,&current,&cap)&&current==0;
+}
+extern "C" int tr_intel_adjust(Intel* p,int mode,int stage){
+    if(!p->configured || stage<0 || stage>60 || stage%15)return 0;
+    const double value=p->baseSpeed+(stage/15)*p->delta;
+    if(mode==2 && value<=0)return !p->OverclockGpuMaxVoltageOffsetSetV2(p->device,value);
+    if(mode!=1 || p->delta<=0)return 0;
+    auto r=p->OverclockVramMemSpeedLimitSetV2(p->device,value);
+    if(r==CTL_RESULT_ERROR_RESET_DEVICE_REQUIRED || r==CTL_RESULT_ERROR_FULL_REBOOT_REQUIRED){
+        if(stage)p->OverclockVramMemSpeedLimitSetV2(p->device,p->baseSpeed);
+        return -1;
+    }
+    return !r;
+}
+extern "C" UINT tr_intel_fans(Intel* p){
+    if(!p->EnumFans||!p->FanGetProperties||!p->FanGetConfig||!p->FanGetState||
+       !p->FanSetDefaultMode||!p->FanSetFixedSpeedMode)return 0;
+    UINT count=0;
+    if(p->EnumFans(p->device,&count,nullptr)||!count||count>8||
+       p->EnumFans(p->device,&count,p->fans)||count>8)return 0;
+    for(UINT i=0;i<count;i++){
+        ctl_fan_properties_t props{};
+        props.Size=sizeof(props);
+        if(p->FanGetProperties(p->fans[i],&props)||!props.canControl||
+           !(props.supportedModes&(1u<<CTL_FAN_SPEED_MODE_FIXED))||
+           !(props.supportedUnits&(1u<<CTL_FAN_SPEED_UNITS_PERCENT)))return 0;
+    }
+    return p->fanCount=count;
+}
+extern "C" int tr_intel_policy(Intel* p,UINT i,int* speed){
+    ctl_fan_config_t c{};
+    c.Size=sizeof(c);
+    if(i>=p->fanCount||p->FanGetConfig(p->fans[i],&c))return 0;
+    if(c.mode==CTL_FAN_SPEED_MODE_DEFAULT){
+        if(p->FanGetState(p->fans[i],CTL_FAN_SPEED_UNITS_PERCENT,speed)||*speed<0)return 0;
+        return 1;
+    }
+    if(c.mode!=CTL_FAN_SPEED_MODE_FIXED||c.speedFixed.units!=CTL_FAN_SPEED_UNITS_PERCENT)return 0;
+    *speed=c.speedFixed.speed;
+    return 2;
+}
+extern "C" int tr_intel_fan_set(Intel* p,UINT i,UINT speed){
+    if(i>=p->fanCount)return 0;
+    if(!speed)return !p->FanSetDefaultMode(p->fans[i]);
+    ctl_fan_speed_t c{};
+    c.Size=sizeof(c);c.units=CTL_FAN_SPEED_UNITS_PERCENT;c.speed=int(speed);
+    return speed>=75 && speed<=100 && !p->FanSetFixedSpeedMode(p->fans[i],&c);
 }

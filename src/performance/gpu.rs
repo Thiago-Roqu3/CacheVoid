@@ -29,6 +29,11 @@ pub(super) struct Panel {
 }
 fn mode_name(mode: Mode) -> String {
     match mode {
+        Mode::Fan => tr!(
+            "Elevar mínimo da ventoinha",
+            "Raise fan minimum",
+            "Elevar mínimo del ventilador"
+        ),
         Mode::Core => "Overclock GPU".into(),
         Mode::Memory => "Overclock VRAM".into(),
         Mode::Undervolt => "Undervolt GPU".into(),
@@ -333,7 +338,7 @@ impl Panel {
             });
             ui.label(format!("{} • {state}", board.name));
             ui.horizontal_wrapped(|ui| {
-                for mode in amd::MODES.into_iter().chain([Mode::Reset]) {
+                for mode in amd::MODES.into_iter().chain([Mode::Fan, Mode::Reset]) {
                     if ui
                         .add_enabled(board.allows(mode), egui::Button::new(mode_name(mode)))
                         .clicked()
@@ -353,6 +358,8 @@ impl Panel {
                 ui.label(&board.name);
                 ui.label(if *mode==Mode::Reset{
                     tr!("O driver voltará aos padrões de fábrica de ajuste desta GPU. Seu perfil anterior não será recuperado.","Resets this GPU's tuning to factory defaults. It cannot recover a previous profile.","Restablece los ajustes de fábrica. No recupera el perfil anterior.")
+                }else if *mode==Mode::Fan{
+                    tr!("Eleva o mínimo da ventoinha por sessão. Pode aumentar o ruído.","Raises the fan floor for this session. Noise may increase.","Eleva el mínimo del ventilador por sesión. Puede aumentar el ruido.")
                 }else{
                     tr!("O driver AMD fará o ajuste automático. Pode ocorrer perda de vídeo, travamento ou reinício. Volte ao padrão pelo AMD Software se necessário.","AMD will tune the card. Display loss, crashes or restarts may occur. Restore defaults with AMD Software if necessary.","AMD ajustará la tarjeta. Pueden producirse bloqueos y reinicios. Restaura los valores desde AMD Software si es necesario.")
                 });
@@ -366,10 +373,10 @@ impl Panel {
                 self.pending = None;
             } else if accept && self.consent {
                 let request = self.pending.take();
-                if let Some((b, Mode::Core)) = &request
-                    && b.integrated
+                if let Some((b, mode)) = &request
+                    && *mode != Mode::Reset
                 {
-                    self.geforce.amd(b);
+                    self.geforce.amd(b, *mode);
                     self.boards.clear();
                 } else {
                     self.tuning = Some(std::thread::spawn(move || amd::run(request)));

@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.3 · Preview 1
+
+- Novos ajustes por sessão para VRAM e ventoinhas em placas compatíveis. AMD usa os modos ADLX e Intel exige suporte explícito do IGCL a valores negativos para undervolt. A integração NVML não oferece undervolt.
+- Verificação de memória Direct3D de 32 MiB nas varreduras de VRAM NVIDIA e Intel. A AMD executa o ajuste pelo driver.
+- Recursos experimentais. A restauração pode ficar pendente quando o driver exige reinício ou não conclui o ajuste. Veja os limites e as precauções no README.
+
 ## 2.6.2 · Preview 1
 
 - Ajuste experimental de núcleo para Intel integrada e dedicada via IGCL e AMD integrada via ADLX, condicionado às capacidades informadas pelo driver. Sem validação física nesses dispositivos.

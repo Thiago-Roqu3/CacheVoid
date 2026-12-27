@@ -1,7 +1,47 @@
 //! Session-only graphics tuning. Only the UAC worker may change clocks.
 //! It owns the rollback guard and watches the UI process even off the GPU tab.
+#[path = "fans.rs"]
+mod cooling;
 #[path = "intel.rs"]
 mod intel;
+use super::amd::Mode;
+pub(super) use cooling::Fans;
+use cooling::{fan_cap, fans};
+
+fn setting(mode: Mode, stage: i32, intel: bool, bytes: bool) -> String {
+    let steps = stage / STEP;
+    match mode {
+        Mode::Memory if intel && bytes => format!("VRAM +{:.2} GB/s", steps as f64 * 0.05),
+        Mode::Memory if intel => format!("VRAM +{} MT/s", steps * 50),
+        Mode::Memory => format!("VRAM +{stage} MHz"),
+        Mode::Undervolt => format!("Undervolt −{} mV", steps * 5),
+        Mode::Fan => tr!(
+            "Ventoinha • 75–100%",
+            "Fan • 75–100%",
+            "Ventilador • 75–100%"
+        ),
+        _ => format!("GPU +{stage} MHz"),
+    }
+}
+fn parse_request(text: &str) -> Result<(Mode, &str)> {
+    let (op, id) = text.split_once(':').ok_or(io::ErrorKind::InvalidInput)?;
+    let mode = match op {
+        "0" => Mode::Core,
+        "1" => Mode::Memory,
+        "2" => Mode::Undervolt,
+        "3" => Mode::Fan,
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    if !["GPU-", "IGCL-", "ADLX-"]
+        .iter()
+        .any(|prefix| id.starts_with(prefix))
+        || (id.starts_with("GPU-") && mode == Mode::Undervolt)
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok((mode, id))
+}
+
 use super::nvml::{Board, Card, Clock, Driver, Load};
 use crate::{admin, egui, localized as tr};
 use std::{
@@ -91,12 +131,13 @@ trait Control {
     fn read(&self) -> Result<Clock>;
     fn set(&self, mhz: i32) -> Result<()>;
 }
-impl Control for Card<'_> {
+struct Nvidia<'a>(&'a Card<'a>, bool);
+impl Control for Nvidia<'_> {
     fn read(&self) -> Result<Clock> {
-        self.clock()
+        self.0.offset(self.1)
     }
     fn set(&self, mhz: i32) -> Result<()> {
-        self.write(mhz)
+        self.0.write(self.1, mhz)
     }
 }
 struct Session<'a> {
@@ -173,7 +214,7 @@ impl Worker {
         ];
         unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, ms) != WAIT_TIMEOUT }
     }
-    fn scan(&self, card: &Card<'_>, s: &mut Session<'_>, cap: i32) -> Result<()> {
+    fn scan(&self, card: &Card<'_>, memory: bool, s: &mut Session<'_>, cap: i32) -> Result<()> {
         if self.stopped(0) {
             return Ok(());
         }
@@ -182,13 +223,31 @@ impl Worker {
         self.sweep(
             s,
             cap,
-            || card.temperature(),
             || {
-                card.check_profile()?;
+                if memory && card.clock()?.value != 0 {
+                    return Err(changed());
+                }
+                card.temperature()
+            },
+            || {
+                if memory {
+                    if card.clock()?.value != 0
+                        || crate::cache::processes()?.contains("msiafterburner")
+                    {
+                        return Err(changed());
+                    }
+                } else {
+                    card.check_profile()?;
+                }
                 card.loaded()
             },
             |running| {
                 if running {
+                    if memory {
+                        load.as_mut()
+                            .ok_or(io::ErrorKind::NotConnected)?
+                            .memory_check()?
+                    }
                     let start = Instant::now();
                     let gpu = load.as_mut().ok_or(io::ErrorKind::NotConnected)?;
                     while start.elapsed() < Duration::from_millis(250) {
@@ -232,7 +291,7 @@ impl Worker {
                 }
             }
             if consecutive < 12 {
-                return Err(Error::other("GPU • / carga < 50%"));
+                return Err(Error::other("GPU • carga insuficiente"));
             }
             if self.stopped(0) {
                 return Ok(());
@@ -255,6 +314,9 @@ impl Worker {
         self.signals.send(ACTIVE)?;
         while !self.stopped(500) {
             thermal(temperature()?)?;
+            if crate::cache::processes()?.contains("msiafterburner") {
+                return Err(changed());
+            }
             s.verify()?;
         }
         Ok(())
@@ -276,14 +338,15 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    let (mode, uuid) = parse_request(&uuid)?;
     if uuid.starts_with("ADLX-") {
-        return super::amd::integrated(&uuid, &worker);
+        return super::amd::session(uuid, mode, &worker);
     }
     if uuid.starts_with("IGCL-") {
         return intel::Intel::cards()
             .find(|c| c.board.uuid == uuid)
             .ok_or(io::ErrorKind::NotFound)?
-            .run(&worker);
+            .run(&worker, mode);
     }
     let driver = Driver::open()?;
     let card = driver
@@ -292,12 +355,23 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         .find(|c| c.board.uuid == uuid)
         .ok_or(io::ErrorKind::NotFound)?;
     card.check_profile()?;
-    let cap = limit(card.clock()?)?;
+    if mode == Mode::Fan {
+        fan_cap(&card)?;
+        admin::confirm(&format!(
+            "{} • Ventoinhas de 75 a 100% por sessão. Risco de ruído e aquecimento em caso de falha. Feche outros controladores.",
+            card.board.label()
+        ))?;
+        return fans(&worker, &card, || card.temperature());
+    }
+    let memory = mode == Mode::Memory;
+    let control = Nvidia(&card, memory);
+    let cap = nv_cap(&card, memory)?;
+    let title = setting(mode, cap, false, false);
     admin::confirm(&format!(
-        "{}\nOverclock do núcleo de 0 até +{cap} MHz. Teste sob carga e ajuste até sair do TR Tweaks. Pode causar travamentos e perda de dados. Salve seu trabalho e desative outros perfis.",
+        "{}\nOverclock até {title}. Teste sob carga e ajuste até sair do TR Tweaks. Pode causar travamentos e perda de dados. Salve seu trabalho e desative outros perfis.",
         card.board.label()
     ))?;
-    if limit(card.clock()?)? != cap {
+    if nv_cap(&card, memory)? != cap {
         return Err(changed());
     }
     let initial = card.temperature()?;
@@ -306,11 +380,11 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         return Err(Error::other(format!("GPU • {initial} °C ≥ 72 °C")));
     }
     let mut session = Session {
-        gpu: &card,
+        gpu: &control,
         current: 0,
         previous: 0,
     };
-    let outcome = worker.scan(&card, &mut session, cap);
+    let outcome = worker.scan(&card, memory, &mut session, cap);
     finish(session, outcome)
 }
 fn finish(mut session: Session<'_>, outcome: Result<()>) -> Result<()> {
@@ -322,40 +396,64 @@ fn finish(mut session: Session<'_>, outcome: Result<()>) -> Result<()> {
         std::thread::sleep(Duration::from_millis(300));
         restored = session.restore();
     }
-    restored.map_err(|e|Error::other(format!("Não foi possível confirmar a restauração do clock. Confira a GPU antes de continuar. {e}")))?;
+    restored.map_err(|e|Error::other(format!("Não foi possível confirmar a restauração do ajuste. Confira a GPU antes de continuar. {e}")))?;
     outcome
 }
 
+fn nv_cap(card: &Card<'_>, memory: bool) -> Result<i32> {
+    card.check_profile()?;
+    if memory && card.clock()?.value != 0 {
+        return Err(changed());
+    }
+    if !memory && card.offset(true).is_ok_and(|c| c.value != 0) {
+        return Err(changed());
+    }
+    limit(card.offset(memory)?)
+}
 struct Offer {
+    bytes: bool,
     board: Board,
-    cap: Result<i32>,
+    modes: Vec<(Mode, Result<i32>)>,
 }
 fn discover() -> Result<Vec<Offer>> {
     let mut list: Vec<_> = intel::Intel::cards()
-        .map(|c| Offer {
-            cap: c.cap(),
-            board: c.board.clone(),
+        .map(|c| {
+            let memory = c.cap(Mode::Memory);
+            Offer {
+                bytes: c.bytes(),
+                board: c.board.clone(),
+                modes: vec![
+                    (Mode::Core, c.cap(Mode::Core)),
+                    (Mode::Memory, memory),
+                    (Mode::Undervolt, c.cap(Mode::Undervolt)),
+                    (Mode::Fan, c.cap(Mode::Fan)),
+                ],
+            }
         })
         .collect();
-    match nvidia_offers() {
-        Ok(rows) => list.extend(rows),
+    match Driver::open() {
+        Ok(driver) => {
+            for card in driver.cards()? {
+                list.push(Offer {
+                    bytes: false,
+                    modes: vec![
+                        (Mode::Core, nv_cap(&card, false)),
+                        (Mode::Memory, nv_cap(&card, true)),
+                        (Mode::Fan, card.check_profile().and_then(|_| fan_cap(&card))),
+                    ],
+                    board: card.board,
+                });
+            }
+        }
         Err(e) if list.is_empty() => return Err(e),
-        Err(_) => {}
+        _ => {}
     }
     Ok(list)
 }
-fn nvidia_offers() -> Result<Vec<Offer>> {
-    let driver = Driver::open()?;
-    Ok(driver
-        .cards()?
-        .into_iter()
-        .map(|c| Offer {
-            cap: c.check_profile().and_then(|_| c.clock()).and_then(limit),
-            board: c.board,
-        })
-        .collect())
-}
 struct Job {
+    bytes: bool,
+    mode: Mode,
+    intel: bool,
     label: String,
     signals: Signals,
     task: Option<JoinHandle<Result<String>>>,
@@ -366,10 +464,12 @@ impl Drop for Job {
     }
 }
 impl Job {
-    fn start(board: Board) -> Result<Self> {
-        Self::launch(board.label(), board.uuid)
+    fn start(board: Board, mode: Mode, bytes: bool) -> Result<Self> {
+        Self::launch(board.label(), board.uuid, mode, bytes)
     }
-    fn launch(label: String, uuid: String) -> Result<Self> {
+    fn launch(label: String, uuid: String, mode: Mode, bytes: bool) -> Result<Self> {
+        let intel = uuid.starts_with("IGCL-");
+        let uuid = format!("{}:{uuid}", mode as i32);
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
         let signals = Signals::connect(key, true)?;
 
@@ -377,6 +477,9 @@ impl Job {
             .spawn(move || admin::request(admin::Task::GeForce(uuid, std::process::id(), key)))?;
         Ok(Self {
             label,
+            bytes,
+            mode,
+            intel,
             signals,
             task: Some(task),
         })
@@ -386,7 +489,7 @@ impl Job {
         let phase = (BASE..ACTIVE).rev().find(|&i| self.signals.sent(i));
         if self.signals.sent(STOP) {
             ui.label(tr!(
-                "Parando e verificando o clock…",
+                "Parando e verificando o ajuste…",
                 "Stopping and verifying clock…",
                 "Deteniendo y verificando el reloj…"
             ));
@@ -398,23 +501,30 @@ impl Job {
             } else {
                 "ADLX • aguardando confirmação ou ajuste"
             });
+        } else if self.mode == Mode::Fan && self.signals.sent(ACTIVE) {
+            ui.colored_label(super::CYAN, setting(self.mode, 0, self.intel, self.bytes));
         } else if let Some(stage) = phase {
-            let mhz = (stage - BASE) as i32 * STEP;
+            let mhz = setting(
+                self.mode,
+                (stage - BASE) as i32 * STEP,
+                self.intel,
+                self.bytes,
+            );
             if self.signals.sent(ACTIVE) {
                 ui.colored_label(
                     super::CYAN,
                     tr!(
-                        "Ativo nesta sessão • +{mhz} MHz",
-                        "Active this session • +{mhz} MHz",
-                        "Activo en esta sesión • +{mhz} MHz"
+                        "Ativo nesta sessão • {mhz}",
+                        "Active this session • {mhz}",
+                        "Activo en esta sesión • {mhz}"
                     ),
                 );
             } else {
                 ui.spinner();
                 ui.label(tr!(
-                    "Teste em carga • +{mhz} MHz",
-                    "Load test • +{mhz} MHz",
-                    "Prueba en carga • +{mhz} MHz"
+                    "Teste em carga • {mhz}",
+                    "Load test • {mhz}",
+                    "Prueba en carga • {mhz}"
                 ));
             }
         } else {
@@ -442,19 +552,21 @@ impl Job {
 pub(super) struct Panel {
     query: Option<JoinHandle<Result<Vec<Offer>>>>,
     offers: Vec<Offer>,
-    pending: Option<(Board, i32)>,
+    pending: Option<(Board, Mode, i32, bool)>,
     consent: bool,
     job: Option<Job>,
     message: String,
 }
 impl Panel {
-    pub fn amd(&mut self, b: &super::amd::Board) {
+    pub fn amd(&mut self, b: &super::amd::Board, mode: Mode) {
         match Job::launch(
             format!(
                 "AMD ADLX • {} • aguarde a conclusão do driver antes da restauração",
                 b.name
             ),
             b.key(),
+            mode,
+            false,
         ) {
             Ok(j) => self.job = Some(j),
             Err(e) => self.message = e.to_string(),
@@ -465,11 +577,7 @@ impl Panel {
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
         super::section(ui, "NVIDIA NVML • Intel IGCL");
-        ui.weak(tr!(
-            "Núcleo • passos de 15 MHz até +60 MHz. Sem alteração de tensão, potência ou VRAM.",
-            "GPU core • 15 MHz steps up to +60 MHz. No voltage, power or VRAM changes.",
-            "Núcleo • pasos de 15 MHz hasta +60 MHz. Sin cambios de voltaje, potencia o VRAM."
-        ));
+        ui.weak(tr!("Um ajuste por sessão. Undervolt indisponível via NVML. Ventoinhas voltam ao controle automático ao parar.","One setting per session. NVML undervolt unavailable. Fans return to automatic control on stop.","Un ajuste por sesión. NVML sin undervolt. Los ventiladores vuelven al control automático al parar."));
         if self.query.as_ref().is_some_and(JoinHandle::is_finished) {
             match self
                 .query
@@ -497,9 +605,9 @@ impl Panel {
             let mut job = self.job.take().unwrap();
             self.message = match job.task.take().unwrap().join() {
                 Ok(Ok(_)) => tr!(
-                    "Sessão encerrada • offset original confirmado.",
-                    "Session ended • original offset verified.",
-                    "Sesión finalizada • offset original verificado."
+                    "Sessão encerrada • ajuste original confirmado.",
+                    "Session ended • original setting verified.",
+                    "Sesión finalizada • ajuste original verificado."
                 ),
                 Ok(Err(e)) => e.to_string(),
                 Err(_) => tr!(
@@ -537,27 +645,29 @@ impl Panel {
         for offer in &self.offers {
             ui.horizontal_wrapped(|ui| {
                 ui.label(offer.board.label());
-                match &offer.cap {
-                    Ok(cap) => {
-                        if ui
-                            .button(tr!(
-                                "Overclock automático • até +{cap} MHz",
-                                "Auto overclock • up to +{cap} MHz",
-                                "Overclock automático • hasta +{cap} MHz"
-                            ))
-                            .clicked()
-                        {
-                            self.pending = Some((offer.board.clone(), *cap));
-                            self.consent = false;
-                        }
-                    }
-                    Err(e) => {
-                        ui.weak(e.to_string());
+                for (mode, result) in &offer.modes {
+                    let cap = result.as_ref().copied().unwrap_or(0);
+                    let title = if result.is_ok() {
+                        setting(
+                            *mode,
+                            cap,
+                            offer.board.uuid.starts_with("IGCL-"),
+                            offer.bytes,
+                        )
+                    } else {
+                        super::mode_name(*mode)
+                    };
+                    let button = ui.add_enabled(result.is_ok(), egui::Button::new(title));
+                    if let Err(e) = result {
+                        button.on_disabled_hover_text(e.to_string());
+                    } else if button.clicked() {
+                        self.pending = Some((offer.board.clone(), *mode, cap, offer.bytes));
+                        self.consent = false;
                     }
                 }
             });
         }
-        let Some((board, cap)) = &self.pending else {
+        let Some((board, mode, cap, bytes)) = &self.pending else {
             return;
         };
         let mut cancel = false;
@@ -565,7 +675,13 @@ impl Panel {
         let modal=egui::Modal::new(egui::Id::unique("confirm-geforce")).show(ui.ctx(),|ui|{
             ui.set_width(450.);
             ui.heading(board.label());
-            ui.label(tr!("Teste Direct3D em carga até +{cap} MHz. Para de subir a 72 °C e tenta restaurar a 78 °C, ao parar ou ao sair. Mantenha o app aberto.","Direct3D load test up to +{cap} MHz. Stops increasing at 72 °C and attempts to restore at 78 °C, on stop or exit. Keep the app open.","Prueba Direct3D hasta +{cap} MHz. Deja de subir a 72 °C e intenta restaurar a 78 °C, al detener o salir. Mantén la app abierta."));
+            ui.strong(setting(*mode,*cap,board.uuid.starts_with("IGCL-"),*bytes));
+            if *mode==Mode::Fan{
+                ui.label(tr!("Perfil crescente de 75 a 100%. Pode causar ruído. Mantenha o app aberto.","Rising fan profile from 75 to 100%. May cause noise. Keep the app open.","Perfil creciente de 75 a 100%. Puede producir ruido. Mantén la app abierta."));
+            }else{
+                ui.label(tr!("Teste Direct3D. Para de subir a 72 °C. Na Intel, a VRAM pode exigir reinício e ficar com ajuste pendente.","Direct3D test. Stops increasing at 72 °C. Intel VRAM may require a restart and retain a pending change.","Prueba Direct3D. Deja de subir a 72 °C. La VRAM Intel puede requerir reinicio y dejar un cambio pendiente."));
+            }
+            ui.label(tr!("Tenta restaurar a 78 °C, ao parar ou ao sair.","Attempts restoration at 78 °C, on stop or exit.","Intenta restaurar a 78 °C, al detener o salir."));
             ui.label(tr!("O teste não garante estabilidade. Travamentos podem impedir a restauração. Desative outros ajustes antes de iniciar.","The test cannot guarantee stability. Crashes may prevent restoration. Disable other tuning first.","La prueba no garantiza estabilidad. Un bloqueo puede impedir la restauración. Desactiva otros ajustes."));
             ui.checkbox(&mut self.consent,tr!("Salvei meu trabalho e aceito o risco.","I saved my work and accept the risk.","Guardé mi trabajo y acepto el riesgo."));
             ui.horizontal(|ui|{
@@ -576,9 +692,9 @@ impl Panel {
         if cancel || modal.should_close() {
             self.pending = None
         } else if accept && self.consent {
-            let (board, _) = self.pending.take().unwrap();
+            let (board, mode, _, bytes) = self.pending.take().unwrap();
             self.offers.clear();
-            match Job::start(board) {
+            match Job::start(board, mode, bytes) {
                 Ok(job) => self.job = Some(job),
                 Err(e) => self.message = e.to_string(),
             }
@@ -749,4 +865,48 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+fn only_named_modes_cross_uac() {
+    assert!(parse_request("2:GPU-123").is_err());
+    assert!(parse_request("4:ADLX-test").is_err());
+    assert!(parse_request("1:unknown").is_err());
+    assert!(parse_request("150:GPU-123").is_err());
+    for mode in [Mode::Core, Mode::Memory, Mode::Undervolt, Mode::Fan] {
+        let input = format!("{}:IGCL-1", mode as i32);
+        assert_eq!(parse_request(&input).unwrap(), (mode, "IGCL-1"));
+    }
+    assert_eq!(setting(Mode::Memory, MAX, true, false), "VRAM +200 MT/s");
+    assert_eq!(setting(Mode::Memory, MAX, false, false), "VRAM +60 MHz");
+    assert_eq!(
+        setting(Mode::Undervolt, MAX, true, false),
+        "Undervolt −20 mV"
+    );
+}
+
+#[test]
+#[ignore = "Local NVIDIA hardware, no setting changes"]
+fn stock_memory_and_fans() -> Result<()> {
+    let driver = Driver::open()?;
+    let cards = driver.cards()?;
+    assert!(!cards.is_empty());
+    for card in cards {
+        let cap = nv_cap(&card, true)?;
+        let n = fan_cap(&card)?;
+        println!(
+            "{} VRAM cap +{cap} MHz, {n} fan channels",
+            card.board.label()
+        );
+        let mut load = Load::new(&card.board)?;
+        for _ in 0..24 {
+            thermal(card.temperature()?)?;
+            load.memory_check()?;
+            load.batch()?;
+        }
+        assert_eq!(card.offset(true)?.value, 0);
+        assert_eq!(card.clock()?.value, 0);
+        assert_eq!(fan_cap(&card)?, n);
+    }
+    Ok(())
 }

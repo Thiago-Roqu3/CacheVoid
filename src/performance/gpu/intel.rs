@@ -9,6 +9,13 @@ struct Id {
 }
 unsafe extern "C" {
     fn tr_intel_open(index: u32, id: *mut Id, total: *mut u32) -> Handle;
+    fn tr_intel_extra(h: Handle, mode: i32, current: *mut i32, max: *mut i32) -> i32;
+    fn tr_intel_bytes(h: Handle) -> i32;
+    fn tr_intel_prepare(h: Handle, mode: i32) -> i32;
+    fn tr_intel_adjust(h: Handle, mode: i32, value: i32) -> i32;
+    fn tr_intel_fans(h: Handle) -> u32;
+    fn tr_intel_policy(h: Handle, index: u32, speed: *mut i32) -> i32;
+    fn tr_intel_fan_set(h: Handle, index: u32, speed: u32) -> i32;
     fn tr_intel_close(h: Handle);
     fn tr_intel_read(h: Handle, current: *mut i32, max: *mut i32) -> i32;
     fn tr_intel_accept(h: Handle) -> i32;
@@ -33,14 +40,46 @@ fn ok(code: i32) -> Result<()> {
         ))
     }
 }
-impl Control for Intel {
+impl Fans for Intel {
+    fn count(&self) -> Result<u32> {
+        Ok(unsafe { tr_intel_fans(self.h) })
+    }
+    fn state(&self, i: u32) -> Result<(bool, u32)> {
+        let mut speed = 0;
+        let policy = unsafe { tr_intel_policy(self.h, i, &mut speed) };
+        if !(1..=2).contains(&policy) || !(0..=100).contains(&speed) {
+            return Err(changed());
+        }
+        Ok((policy == 1, speed as u32))
+    }
+    fn set_speed(&self, i: u32, value: Option<u32>) -> Result<()> {
+        ok(unsafe { tr_intel_fan_set(self.h, i, value.unwrap_or(0)) })
+    }
+}
+struct Adjustment<'a>(&'a Intel, Mode);
+impl Control for Adjustment<'_> {
     fn read(&self) -> Result<Clock> {
         let mut c = Clock::default();
-        ok(unsafe { tr_intel_read(self.h, &mut c.value, &mut c.max) })?;
+        ok(unsafe {
+            if self.1 == Mode::Core {
+                tr_intel_read(self.0.h, &mut c.value, &mut c.max)
+            } else {
+                tr_intel_extra(self.0.h, self.1 as i32, &mut c.value, &mut c.max)
+            }
+        })?;
         Ok(c)
     }
     fn set(&self, mhz: i32) -> Result<()> {
-        ok(unsafe { tr_intel_set(self.h, mhz) })
+        if self.1 == Mode::Core {
+            return ok(unsafe { tr_intel_set(self.0.h, mhz) });
+        }
+        let code = unsafe { tr_intel_adjust(self.0.h, self.1 as i32, mhz) };
+        if code < 0 {
+            return Err(Error::other(
+                "IGCL • ajuste adiado pelo driver. Confira a VRAM no software Intel antes de reiniciar. Restauração não confirmada.",
+            ));
+        }
+        ok(code)
     }
 }
 fn load_ratio(previous: [f64; 3], now: [f64; 3]) -> bool {
@@ -81,32 +120,46 @@ impl Intel {
         thermal(sample[0].ceil() as u32)?;
         Ok(sample)
     }
-    pub fn cap(&self) -> Result<i32> {
+    pub fn bytes(&self) -> bool {
+        unsafe { tr_intel_bytes(self.h) != 0 }
+    }
+    pub fn cap(&self, mode: Mode) -> Result<i32> {
         if crate::cache::processes()?.contains("msiafterburner") {
             return Err(Error::other("Feche o MSI Afterburner."));
         }
         if self.sample()?[0] >= 72. {
             return Err(Error::other("Intel ≥ 72 °C"));
         }
-        limit(self.read()?)
+        if mode == Mode::Fan {
+            return fan_cap(self);
+        }
+        limit(Adjustment(self, mode).read()?)
     }
-    pub fn run(&self, w: &Worker) -> Result<()> {
-        let cap = self.cap()?;
+    pub fn run(&self, w: &Worker, mode: Mode) -> Result<()> {
+        let cap = self.cap(mode)?;
+        let title = setting(mode, cap, true, self.bytes());
         admin::confirm(&format!(
-            "{} • Intel IGCL\nAceitar o risco de overclock até +{cap} MHz? Pode haver instabilidade, perda de dados, danos permanentes e perda de garantia. Desative outros perfis e salve o trabalho.",
+            "{} • Intel IGCL\nAceitar os riscos de {title}? Se a VRAM exigir reinício, um ajuste pode ficar pendente. Pode haver instabilidade, perda de dados, danos permanentes e perda de garantia. Desative outros perfis e salve o trabalho.",
             self.board.label()
         ))?;
         if w.stopped(0) {
             return Ok(());
         }
+        if mode == Mode::Fan {
+            return fans(w, self, || Ok(self.sample()?[0].ceil() as u32));
+        }
         let mut load = Some(Load::new(&self.board)?);
-        if self.cap()? != cap {
+        if self.cap(mode)? != cap {
             return Err(changed());
         }
         ok(unsafe { tr_intel_accept(self.h) })?;
+        if mode != Mode::Core {
+            ok(unsafe { tr_intel_prepare(self.h, mode as i32) })?
+        }
+        let control = Adjustment(self, mode);
         let mut prev = self.sample()?;
         let mut s = Session {
-            gpu: self,
+            gpu: &control,
             current: 0,
             previous: 0,
         };
@@ -122,6 +175,11 @@ impl Intel {
             },
             |running| {
                 if running {
+                    if mode == Mode::Memory {
+                        load.as_mut()
+                            .ok_or(io::ErrorKind::NotConnected)?
+                            .memory_check()?
+                    }
                     let start = Instant::now();
                     while start.elapsed() < Duration::from_millis(250) {
                         load.as_mut().ok_or(io::ErrorKind::NotConnected)?.batch()?
@@ -142,4 +200,39 @@ fn counters_require_monotonic_time_and_load() {
     for b in [a, [50., 11., 5.1], [50., 9., 4.], [50., 11., 7.]] {
         assert!(!load_ratio(a, b))
     }
+}
+
+#[test]
+fn native_stage_validation() {
+    unsafe extern "C" {
+        fn tr_stage(
+            base: f64,
+            low: f64,
+            high: f64,
+            step: f64,
+            delta: f64,
+            value: f64,
+            current: *mut i32,
+            cap: *mut i32,
+        ) -> i32;
+    }
+    let evaluate = |base, lo, hi, step, delta, value| {
+        let (mut cur, mut max) = (0, 0);
+        (unsafe { tr_stage(base, lo, hi, step, delta, value, &mut cur, &mut max) } == 1)
+            .then_some((cur, max))
+    };
+    assert_eq!(evaluate(0., -10., 0., 1., -5., -5.), Some((15, 30)));
+    assert_eq!(
+        evaluate(0., -0.05, 0., 0.001, -0.005, -0.015),
+        Some((45, 60))
+    );
+    assert_eq!(evaluate(0., 0., 50., 1., -5., 0.), None);
+    assert_eq!(evaluate(18., 16., 20., 0.05, 0.05, 18.1), Some((30, 60)));
+    assert_eq!(
+        evaluate(18000., 16000., 18150., 50., 50., 18050.),
+        Some((15, 45))
+    );
+    assert_eq!(evaluate(18., 16., 20., 0.1, 0.05, 18.), None);
+    assert_eq!(evaluate(18., 16., 20., 0.05, 0.05, 18.011), None);
+    assert_eq!(evaluate(18., 16., 20., 0.05, 0.05, f64::NAN), None);
 }

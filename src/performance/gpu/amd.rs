@@ -1,4 +1,4 @@
-//! AMD-provided ADLX automatic modes only. All driver calls run on one
+//! AMD ADLX automatic modes and driver-managed fan floor. All driver calls run on one
 //! dedicated background thread. Never pass clocks or voltages to the driver.
 use amd_adlx::*;
 use std::{
@@ -9,11 +9,13 @@ use std::{
 };
 
 #[derive(Clone, Copy, PartialEq, Debug)]
+#[repr(i32)]
 pub enum Mode {
-    Core,
-    Memory,
-    Undervolt,
-    Reset,
+    Core = 0,
+    Memory = 1,
+    Undervolt = 2,
+    Fan = 3,
+    Reset = 4,
 }
 pub const MODES: [Mode; 3] = [Mode::Core, Mode::Memory, Mode::Undervolt];
 #[derive(Clone, PartialEq, Debug)]
@@ -24,6 +26,7 @@ pub struct Board {
     pnp: String,
     pub factory: bool,
     pub supported: [bool; 3],
+    fan: bool,
     pub active: Option<Mode>,
 }
 impl Board {
@@ -35,10 +38,11 @@ impl Board {
         )
     }
     pub fn allows(&self, mode: Mode) -> bool {
-        if self.integrated && !matches!(mode, Mode::Core | Mode::Reset) {
+        if self.integrated && mode == Mode::Memory {
             return false;
         }
         match mode {
+            Mode::Fan => self.factory && self.active.is_none() && self.fan,
             Mode::Reset => !self.factory && self.active.is_some(),
             _ => {
                 self.factory
@@ -234,20 +238,21 @@ fn measure(helper: &AdlxHelper) -> Result<Vec<Reading>> {
     }
 }
 static UNCERTAIN: AtomicBool = AtomicBool::new(false);
-pub(super) fn integrated(key: &str, w: &super::geforce::Worker) -> std::io::Result<()> {
+pub(super) fn session(key: &str, mode: Mode, w: &super::geforce::Worker) -> std::io::Result<()> {
     use std::io::Error;
     let h = AdlxHelper::new().map_err(|_| Error::other("ADLX"))?;
     let list = tune(&h, None, None).map_err(Error::other)?;
     let b = list
         .into_iter()
-        .find(|x| x.integrated && x.key() == key && x.allows(Mode::Core))
+        .find(|x| x.key() == key && x.allows(mode))
         .ok_or(Error::other("ADLX • GPU"))?;
     crate::admin::confirm(&format!(
-        "{} • ADLX. Overclock automático da GPU integrada. Risco de falhas e perda de dados. A parada aguarda a conclusão do driver. Continuar?",
-        b.name
+        "{} • ADLX. {}. Risco de falhas e perda de dados. A parada aguarda a conclusão do driver. Continuar?",
+        b.name,
+        super::mode_name(mode)
     ))?;
     if !w.stopped(0) {
-        tune(&h, Some((b, Mode::Core)), Some(w)).map_err(Error::other)?;
+        tune(&h, Some((b, mode)), Some(w)).map_err(Error::other)?;
     }
     Ok(())
 }
@@ -277,12 +282,11 @@ fn tune(
             let mut kind = 0;
             check((v.Type)(gpu, &mut kind))?;
             let mut yes = 0;
-            if !matches!(kind, GPUTYPE_DISCRETE | GPUTYPE_INTEGRATED)
-                || (svc.IsSupportedAutoTuning)(services.0, gpu, &mut yes) != ADLX_OK
-                || yes == 0
-            {
+            if !matches!(kind, GPUTYPE_DISCRETE | GPUTYPE_INTEGRATED) {
                 continue;
             }
+            let automatic =
+                (svc.IsSupportedAutoTuning)(services.0, gpu, &mut yes) == ADLX_OK && yes != 0;
             let mut id = 0;
             let mut name = null();
             let mut pnp = null();
@@ -295,6 +299,134 @@ fn tune(
             let name = CStr::from_ptr(name).to_string_lossy().into_owned();
             let pnp = CStr::from_ptr(pnp).to_string_lossy().into_owned();
             if pnp.is_empty() {
+                continue;
+            }
+            let temperature = || -> Result<f64> {
+                let perf = acquire!(IADLXPerformanceMonitoringServices, |out| (system
+                    .GetPerformanceMonitoringServices)(
+                    sys, out
+                ));
+                let api = &*(*perf.0).pVtbl;
+                let current = acquire!(IADLXGPUMetrics, |out| (api.GetCurrentGPUMetrics)(
+                    perf.0, gpu, out
+                ));
+                let mut temp = 0.;
+                check(((*(*current.0).pVtbl).GPUTemperature)(current.0, &mut temp))?;
+                if !(1.0..78.0).contains(&temp) {
+                    return Err(format!("ADLX • {temp} °C"));
+                }
+                Ok(temp)
+            };
+
+            let fan = (|| -> Result<_> {
+                let mut supported = 0;
+                check((svc.IsSupportedManualFanTuning)(
+                    services.0,
+                    gpu,
+                    &mut supported,
+                ))?;
+                if supported == 0 {
+                    return Err("ADLX • fan".into());
+                }
+                let raw = acquire!(IADLXInterface, |out| (svc.GetManualFanTuning)(
+                    services.0, gpu, out
+                ));
+                let iid = iid::wide("IADLXManualFanTuning");
+                let fan = acquire!(
+                    IADLXManualFanTuning,
+                    |out: *mut *mut IADLXManualFanTuning| ((*(*raw.0).pVtbl).QueryInterface)(
+                        raw.0,
+                        iid.as_ptr(),
+                        out.cast()
+                    )
+                );
+                let f = &*(*fan.0).pVtbl;
+                check((f.IsSupportedMinFanSpeed)(fan.0, &mut supported))?;
+                if supported == 0 {
+                    return Err("ADLX • fan".into());
+                }
+                let mut r = ADLX_IntRange {
+                    minValue: 0,
+                    maxValue: 0,
+                    step: 0,
+                };
+                check((f.GetMinFanSpeedRange)(fan.0, &mut r))?;
+                let mut value = 0;
+                check((f.GetMinFanSpeed)(fan.0, &mut value))?;
+                let next =
+                    fan_floor(value, r.minValue, r.maxValue, r.step).ok_or("ADLX • fan range")?;
+                Ok((fan, value, next))
+            })()
+            .ok();
+            if !automatic && fan.is_none() {
+                continue;
+            }
+            if !automatic || action.as_ref().is_some_and(|(_, m)| *m == Mode::Fan) {
+                let mut factory = 0;
+                check((svc.IsAtFactory)(services.0, gpu, &mut factory))?;
+                let board = Board {
+                    integrated: kind == GPUTYPE_INTEGRATED,
+                    name: name.clone(),
+                    pnp: pnp.clone(),
+                    id,
+                    factory: factory != 0,
+                    supported: [false; 3],
+                    active: None,
+                    fan: fan.is_some(),
+                };
+                if let Some((expected, Mode::Fan)) = &action
+                    && expected.id == id
+                {
+                    if board.key() != expected.key()
+                        || !board.allows(Mode::Fan)
+                        || temperature()? >= 72.
+                        || crate::cache::processes()
+                            .map_err(|_| "Processos")?
+                            .contains("msiafterburner")
+                    {
+                        return Err("ADLX • verifique perfil e temperatura".into());
+                    }
+                    let w = worker.ok_or("ADLX • sessão")?;
+                    let (fan, base, target) = fan.ok_or("ADLX • fan")?;
+                    let f = &*(*fan.0).pVtbl;
+                    let get = || -> Result<i32> {
+                        let mut v = 0;
+                        check((f.GetMinFanSpeed)(fan.0, &mut v))?;
+                        Ok(v)
+                    };
+                    if w.stopped(0) {
+                        return Ok(vec![board]);
+                    }
+                    if get()? != base {
+                        return Err("ADLX • perfil alterado".into());
+                    }
+                    let result = (|| -> Result<()> {
+                        check((f.SetMinFanSpeed)(fan.0, target))?;
+                        if get()? != target {
+                            return Err("ADLX • fan".into());
+                        }
+                        w.active().map_err(|_| "ADLX • sessão")?;
+                        while !w.stopped(500) {
+                            temperature()?;
+                            if get()? != target {
+                                return Err("ADLX • perfil alterado".into());
+                            }
+                        }
+                        Ok(())
+                    })();
+                    retry_restore(|| {
+                        if get()? == target {
+                            check((f.SetMinFanSpeed)(fan.0, base))?
+                        }
+                        if get()? != base {
+                            return Err("ADLX • confira a ventoinha".into());
+                        }
+                        Ok(())
+                    })?;
+                    result?;
+                    return Ok(vec![board]);
+                }
+                rows.push(board);
                 continue;
             }
             let interface = acquire!(IADLXInterface, |out| (svc.GetAutoTuning)(
@@ -325,6 +457,7 @@ fn tune(
                     id,
                     factory: factory != 0,
                     supported: [false; 3],
+                    fan: fan.is_some(),
                     active: None,
                 };
                 for (index, mode) in MODES.iter().enumerate() {
@@ -344,29 +477,13 @@ fn tune(
                 }
                 Ok(board)
             };
-            let temperature = || -> Result<f64> {
-                let perf = acquire!(IADLXPerformanceMonitoringServices, |out| (system
-                    .GetPerformanceMonitoringServices)(
-                    sys, out
-                ));
-                let api = &*(*perf.0).pVtbl;
-                let current = acquire!(IADLXGPUMetrics, |out| (api.GetCurrentGPUMetrics)(
-                    perf.0, gpu, out
-                ));
-                let mut temp = 0.;
-                check(((*(*current.0).pVtbl).GPUTemperature)(current.0, &mut temp))?;
-                if !(1.0..78.0).contains(&temp) {
-                    return Err(format!("ADLX • {temp} °C"));
-                }
-                Ok(temp)
-            };
             let before = read()?;
             let mut fault = None;
             if let Some(mode) = change(&before, action.as_ref())? {
                 if mode == Mode::Reset {
                     check((svc.ResetToFactory)(services.0, gpu))?;
                 } else {
-                    if before.integrated {
+                    {
                         let w = worker.ok_or("ADLX • sessão")?;
                         if w.stopped(0)
                             || temperature()? >= 72.
@@ -381,7 +498,7 @@ fn tune(
                         Mode::Core => t.StartOverclockGPU,
                         Mode::Memory => t.StartOverclockVRAM,
                         Mode::Undervolt => t.StartUndervoltGPU,
-                        Mode::Reset => unreachable!(),
+                        Mode::Reset | Mode::Fan => unreachable!(),
                     };
                     COMPLETE.store(false, Ordering::Release);
                     check(start(
@@ -390,7 +507,7 @@ fn tune(
                     ))?;
                     let since = Instant::now();
                     while !COMPLETE.load(Ordering::Acquire) {
-                        if before.integrated && fault.is_none() {
+                        if fault.is_none() {
                             fault = temperature().err();
                         }
                         if since.elapsed() > Duration::from_secs(300) {
@@ -405,27 +522,30 @@ fn tune(
                         if let Some(e) = fault {
                             return Err(e);
                         }
-                        if read()?.active != Some(Mode::Core) {
+                        if read()?.active != Some(mode) {
                             return Err("ADLX • modo".into());
                         }
                         temperature()?;
                         w.active().map_err(|_| "ADLX • sessão")?;
                         while !w.stopped(500) {
                             temperature()?;
-                            if read()?.active != Some(Mode::Core) {
+                            if read()?.active != Some(mode) {
                                 return Err("ADLX • perfil alterado".into());
                             }
                         }
                         Ok(())
                     })();
-                    let state = read()?;
-                    if state.active == Some(Mode::Core) {
-                        check((svc.ResetToFactory)(services.0, gpu))?;
-                    }
-                    let restored = read()?;
-                    if !restored.factory {
-                        return Err("ADLX • verifique restauração".into());
-                    }
+                    let restored = retry_restore(|| {
+                        let state = read()?;
+                        if state.active == Some(mode) {
+                            check((svc.ResetToFactory)(services.0, gpu))?
+                        }
+                        let restored = read()?;
+                        if !restored.factory {
+                            return Err("ADLX • verifique restauração".into());
+                        }
+                        Ok(restored)
+                    })?;
                     result?;
                     return Ok(vec![restored]);
                 }
@@ -454,13 +574,14 @@ fn changes_require_factory_and_matching_board() {
         pnp: "A".into(),
         factory: true,
         supported: [true, false, true],
+        fan: true,
         active: None,
     };
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Memory));
     b.integrated = true;
     b.supported = [true; 3];
     assert!(b.allows(Mode::Core));
-    assert!(!b.allows(Mode::Memory) && !b.allows(Mode::Undervolt));
+    assert!(!b.allows(Mode::Memory) && b.allows(Mode::Undervolt) && b.allows(Mode::Fan));
     b.integrated = false;
     let request = (b.clone(), Mode::Core);
     assert_eq!(change(&b, Some(&request)), Ok(Some(Mode::Core)));
@@ -470,4 +591,31 @@ fn changes_require_factory_and_matching_board() {
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Core));
     b.active = Some(Mode::Core);
     assert!(b.allows(Mode::Reset) && !b.allows(Mode::Undervolt));
+}
+
+// Raise the minimum by up to 10% of the driver's range. Preserve automatic
+// ramp-up, including devices whose range is expressed in RPM.
+fn fan_floor(base: i32, min: i32, max: i32, step: i32) -> Option<i32> {
+    if min < 0 || base < min || max <= base || step <= 0 || (base - min) % step != 0 {
+        return None;
+    }
+    let steps = ((max - min) / 10 / step).max(1).min((max - base) / step);
+    (steps > 0).then(|| base + steps * step)
+}
+#[test]
+fn fan_ranges() {
+    assert_eq!(fan_floor(30, 20, 100, 2), Some(38));
+    assert_eq!(fan_floor(1000, 500, 3000, 50), Some(1250));
+    assert_eq!(fan_floor(100, 0, 100, 1), None);
+    assert_eq!(fan_floor(50, 0, 100, 0), None);
+}
+
+fn retry_restore<T>(mut attempt: impl FnMut() -> Result<T>) -> Result<T> {
+    for _ in 0..2 {
+        if let Ok(value) = attempt() {
+            return Ok(value);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    attempt()
 }
