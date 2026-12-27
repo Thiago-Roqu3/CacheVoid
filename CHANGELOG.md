@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.4.1 · TR Tweaks · 27 de dezembro de 2026
+
+- O repositório oficial agora é [Thiago-Roqu3/TR-Tweaks](https://github.com/Thiago-Roqu3/TR-Tweaks). O pacote contém apenas o executável atual, a nova logo e a documentação.
+- O instalador usa `%LOCALAPPDATA%\Programs\TR Tweaks\TRTweaks.exe`. Migra o atalho, a entrada de desinstalação e a inicialização padrão de instalações reconhecidas. Preserva o executável anterior como backup.
+- Configurações, exclusões e histórico passam para `%LOCALAPPDATA%\TR Tweaks`. Se o destino já existir, os perfis são mantidos separados. As políticas antigas continuam reversíveis.
+- Para migrar de versões anteriores, saia pela bandeja e abra `TRTweaks.exe` uma vez. As próximas atualizações são automáticas.
+
 ## 2.4.0 · TR Tweaks · 27 de dezembro de 2026
 
 - CacheVoid passa a se chamar **TR Tweaks**. A nova marca aparece no Windows, na bandeja, na tela inicial, na análise, na limpeza e nos indicadores de espera.
@@ -24,7 +31,7 @@
 - **Discos** mostram interface SATA ou NVMe, firmware e política TRIM ao selecionar uma unidade. Shaders exigem marcação individual.
 - **Interface** simplifica os ajustes, remove os menus de perfis e grupos e restaura a logo animada durante a limpeza.
 
-A distribuição continua gratuita, sem licenças de assinatura. A versão inclui as melhorias locais da 2.2.4. O executável não tem assinatura Authenticode. Confira o SHA-256 publicado e consulte o [guia de uso](https://github.com/Thiago-Roqu3/CacheVoid#central-de-atualizações).
+A distribuição continua gratuita, sem licenças de assinatura. A versão inclui as melhorias locais da 2.2.4. O executável não tem assinatura Authenticode. Confira o SHA-256 publicado e consulte o [guia de uso](https://github.com/Thiago-Roqu3/TR-Tweaks#central-de-atualizações).
 
 ## 2.2.4 · 26 de dezembro de 2026
 
@@ -147,7 +154,7 @@ A navegação fica visível ao rolar. Cada aba mantém sua posição.
 - Energia pode aumentar consumo e temperatura. A limpeza de componentes e os reparos exigem administrador e não têm desfazer pelo aplicativo. Não há garantia de aumento de FPS, velocidade ou espaço recuperado.
 - Validação local em Windows x64 com 55 testes, incluindo consultas DNS em servidores locais IPv4 e IPv6. Os testes não trocaram o DNS ou o plano de energia do PC nem executaram reparos reais.
 
-[Comparar todo o código da v1.0.0 com a v2.0.0](https://github.com/Thiago-Roqu3/CacheVoid/compare/v1.0.0...v2.0.0)
+[Comparar todo o código da v1.0.0 com a v2.0.0](https://github.com/Thiago-Roqu3/TR-Tweaks/compare/v1.0.0...v2.0.0)
 
 ## 1.0.0
 

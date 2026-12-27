@@ -206,7 +206,7 @@ fn verify(bytes: &[u8], digest: &str) -> io::Result<()> {
     Ok(())
 }
 fn update(closing: &Mutex<bool>) -> io::Result<String> {
-    let Some(repo) = option_env!("CACHEVOID_RELEASE_REPO") else {
+    let Some(repo) = option_env!("TRTWEAKS_RELEASE_REPO") else {
         return Ok(crate::localized!(
             "Esta compilação não tem um repositório de atualizações.",
             "No update repository configured for this build.",
@@ -236,7 +236,7 @@ fn update(closing: &Mutex<bool>) -> io::Result<String> {
     release_asset(&release, repo, tag, EXE)?;
     release_asset(&release, repo, tag, CHECKSUMS)?;
     let exe = std::env::current_exe()?;
-    if repo != "Thiago-Roqu3/CacheVoid" {
+    if repo != crate::RELEASE_REPO {
         return Err(Error::other("Repositório de atualização não autorizado"));
     }
     if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() != 0 } {
@@ -453,7 +453,7 @@ fn verifies_x64_and_digest() {
 #[test]
 fn replace_running_copy() {
     use std::process::{Command, Stdio};
-    if std::env::var_os("CACHEVOID_TEST_UPDATE_CHILD").is_some() {
+    if std::env::var_os("TRTWEAKS_TEST_UPDATE_CHILD").is_some() {
         use std::io::Read;
         let _ = std::io::stdin().read(&mut [0; 1]);
         return;
@@ -464,7 +464,7 @@ fn replace_running_copy() {
     std::fs::copy(&exe, &dest).unwrap();
     let mut child = Command::new(&dest)
         .args(["--exact", "updates::replace_running_copy"])
-        .env("CACHEVOID_TEST_UPDATE_CHILD", "1")
+        .env("TRTWEAKS_TEST_UPDATE_CHILD", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .spawn()

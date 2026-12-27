@@ -1,4 +1,4 @@
-$r = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+$r = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
 $state = (Get-MMAgent).MemoryCompression
 if ($state -isnot [bool] -or $state -ne $r.old) { throw 'MemoryCompression mudou. Atualize os dados.' }
 if ($state) {

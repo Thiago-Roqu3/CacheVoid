@@ -3,23 +3,25 @@
   <h1>TR Tweaks</h1>
   <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo com instalação automática.</p>
   <p>
-    <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/CacheVoid?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
-    <a href="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml"><img alt="Testes no Windows" src="https://github.com/Thiago-Roqu3/CacheVoid/actions/workflows/windows.yml/badge.svg"></a>
+    <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/TR-Tweaks?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
+    <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/actions/workflows/windows.yml"><img alt="Testes no Windows" src="https://github.com/Thiago-Roqu3/TR-Tweaks/actions/workflows/windows.yml/badge.svg"></a>
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest/download/TRTweaks.exe">Baixar TRTweaks.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/CacheVoid/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe">Baixar TRTweaks.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.4.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
-
-A partir da versão 2.4.0, o CacheVoid passa a se chamar **TR Tweaks**. O repositório e a pasta de dados mantêm os nomes anteriores. Em instalações existentes reconhecidas, o atalho e o Painel de Controle exibem a nova marca e o executável permanece no caminho antigo. Instalações novas usam `%LOCALAPPDATA%\Programs\TR Tweaks\TRTweaks.exe`.
+**Novidades da [versão 2.4.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
-A partir da versão 2.2.3, a atualização é instalada automaticamente ao abrir o app sem elevação. A próxima inicialização usa a versão nova. Mantenha `%LOCALAPPDATA%\CacheVoid` para preservar as exclusões, o histórico e os backups. A versão 2.2 reúne a limpeza no Início e nas unidades. As telas Guard, Aplicativos, Analisador, Developer e Gamer foram removidas. Se usava o Guard, revise a entrada de inicialização. O parâmetro `--tray` continua disponível.
+**Primeira migração para TR Tweaks** · Feche o aplicativo anterior pela bandeja e abra [TRTweaks.exe](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe) uma vez. O nome do arquivo e o endereço do repositório mudaram. O instalador registra o novo atalho e a desinstalação no Painel de Controle, preservando a cópia anterior como backup.
+
+O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo move o perfil antigo inteiro se o destino ainda não existir. Caso as duas pastas existam, ele usa a nova e preserva a anterior separadamente. Não apague os backups enquanto precisar reverter ajustes.
+
+**Atualizações seguintes** · Ao abrir sem elevação, o aplicativo verifica o GitHub, confere os arquivos e instala novas versões automaticamente. A versão instalada entra em uso na próxima abertura. O parâmetro `--tray` continua disponível.
 
 **Atualizando da v1?** [Veja o que mudou na v2.0.0](CHANGELOG.md) e confira a orientação sobre preferências de GPU antes de atualizar. Para diminuir o movimento da interface, abra **Ajustes → Reduzir animações → Salvar ajustes**.
 
@@ -133,7 +135,7 @@ Tema escuro dos aplicativos e do Windows, barras de rolagem sempre visíveis, en
 
 Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo TR Tweaks se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
 
-Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\CacheVoid precisam ser preservados até a restauração.
+Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\TR Tweaks precisam ser preservados até a restauração.
 
 #### Proteções do Windows
 
@@ -158,7 +160,7 @@ Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv
 
 - **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. A prévia mede 5 amostras por IP e serve para comparar provedores. Marque **Completo** e teste o perfil escolhido para habilitar a aplicação após 5.000 tentativas por IP. Até seis endereços são medidos em paralelo, com intervalo mínimo de 200 ms por fila. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
 - Os resultados mostram a mediana das respostas válidas e o número de respostas por endereço. A lista prioriza a taxa de resposta e depois a mediana do primário. A medição não comprova a segurança do provedor.
-- **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\CacheVoid`. O TR Tweaks não sobrescreve um valor divergente alterado fora do aplicativo.
+- **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\TR Tweaks`. O TR Tweaks não sobrescreve um valor divergente alterado fora do aplicativo.
 
 O painel usa as APIs de configuração de DNS do Windows 10 build 19041 ou posterior. O catálogo é embutido. O executável do DNS Jumper não é necessário.
 
@@ -196,7 +198,7 @@ Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com
 
 ## Dados locais e atualizações
 
-Preferências e histórico ficam em `%LOCALAPPDATA%\CacheVoid` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
+Preferências e histórico ficam em `%LOCALAPPDATA%\TR Tweaks` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
 
 ### Atualização automática
 
@@ -214,6 +216,6 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O pipeline produz `TRTweaks.exe`, o ZIP e `SHA512.txt`. A cópia adicional `CacheVoid.exe` serve à atualização de clientes antigos.
+Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O pipeline produz `TRTweaks.exe`, o ZIP e `SHA512.txt`.
 
 Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

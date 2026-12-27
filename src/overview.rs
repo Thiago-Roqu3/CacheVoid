@@ -33,12 +33,7 @@ pub fn now() -> String {
 }
 
 fn file() -> io::Result<PathBuf> {
-    let root = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .ok_or_else(|| io::Error::other("Perfil indisponível"))?
-        .join("CacheVoid");
-    fs::create_dir_all(&root)?;
-    Ok(root.join("history.tsv"))
+    crate::library::data("history.tsv")
 }
 
 pub fn owner(p: &Path) -> Option<String> {

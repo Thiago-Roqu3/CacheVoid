@@ -1,6 +1,6 @@
-$config = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+$config = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
 $name = $config.name
-$display = if ($config.display) { $config.display } else { $name }
+$display = $name
 $dest = $config.dest
 $dir = [IO.Path]::GetDirectoryName($dest)
 $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
@@ -32,6 +32,25 @@ if ($config.pid) {
     return
 }
 if ($old -and $old.UninstallString -ne $command) { throw 'Registro de instalação em conflito.' }
+$legacy=$config.legacy
+if ($legacy) {
+    $legacyKey="HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$($config.legacyName)"
+    $previous=Get-ItemProperty -LiteralPath $legacyKey -ErrorAction Stop
+    $legacyDir=[IO.Path]::GetDirectoryName($legacy)
+    if ($previous.UninstallString -ne ('"'+$legacy+'" --uninstall') -or $previous.Publisher -ne 'Thiago-Roqu3' -or
+        $previous.InstallLocation -ne $legacyDir -or $legacy -eq $dest -or
+        ((Get-Item -LiteralPath $legacyDir).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        ((Get-Item -LiteralPath $legacy).Attributes -band [IO.FileAttributes]::ReparsePoint)) {throw 'Instalação anterior não reconhecida.'}
+    if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($legacy)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $legacy }) {
+        throw 'Feche a versão anterior pela bandeja antes de continuar.'
+    }
+}
+if ([IO.Directory]::Exists($dir) -and ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Pasta de instalação inválida.' }
+$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+if ($shortcut.TargetPath) {
+    $target = [IO.Path]::GetFullPath($shortcut.TargetPath)
+    if ($target -ne [IO.Path]::GetFullPath($dest) -and (!$legacy -or $target -ne [IO.Path]::GetFullPath($legacy))) { throw 'Atalho já existente.' }
+}
 [void][IO.Directory]::CreateDirectory($dir)
 if ($config.source -ne $dest) {
     $exists = [IO.File]::Exists($dest)
@@ -49,22 +68,16 @@ if ($config.source -ne $dest) {
         } finally { [IO.File]::Delete($tmp) }
     } elseif (!$old -and (Get-FileHash -Algorithm SHA512 -LiteralPath $dest).Hash -ne (Get-FileHash -Algorithm SHA512 -LiteralPath $config.source).Hash) {
         throw 'Já existe outro arquivo na pasta de instalação.'
-    } elseif ($old) {
-        return
+    } elseif ($old -and [version]$config.version -lt [version]$old.DisplayVersion) {
+        throw 'Já existe uma versão mais recente.'
     }
 }
-$shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-if ($shortcut.TargetPath -and [IO.Path]::GetFullPath($shortcut.TargetPath) -ne [IO.Path]::GetFullPath($dest)) { throw 'Atalho já existente.' }
+if ($config.source -ne $dest -and (Get-FileHash -Algorithm SHA512 -LiteralPath $dest).Hash -ne (Get-FileHash -Algorithm SHA512 -LiteralPath $config.source).Hash) { throw 'Instalação divergente.' }
+$shortcut.Arguments = ''
+$shortcut.IconLocation = $dest + ',0'
 $shortcut.TargetPath = $dest
 $shortcut.WorkingDirectory = $dir
 $shortcut.Save()
-if ($name -ne $display) {
-    $previous = Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
-    if ([IO.File]::Exists($previous)) {
-        $prior = (New-Object -ComObject WScript.Shell).CreateShortcut($previous)
-        if ($prior.TargetPath -eq $dest) { [IO.File]::Delete($previous) }
-    }
-}
 if (!$old) { New-Item -Path $key -Force | Out-Null }
 $fields = @{
     UninstallString=$command
@@ -81,3 +94,24 @@ foreach ($field in 'NoModify','NoRepair','EstimatedSize') {
     New-ItemProperty -LiteralPath $key -Name $field -Value $value -PropertyType DWord -Force | Out-Null
 }
 New-ItemProperty -LiteralPath $key -Name DisplayVersion -Value $config.version -PropertyType String -Force | Out-Null
+if ($legacy) {
+    $previousLink = Join-Path ([Environment]::GetFolderPath('Programs')) "$($config.legacyName).lnk"
+    if ($previousLink -ne $link -and [IO.File]::Exists($previousLink)) {
+        $prior = (New-Object -ComObject WScript.Shell).CreateShortcut($previousLink)
+        if ($prior.TargetPath -and [IO.Path]::GetFullPath($prior.TargetPath) -eq [IO.Path]::GetFullPath($legacy)) { [IO.File]::Delete($previousLink) }
+    }
+    $runKey='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $startup=Get-ItemProperty -LiteralPath $runKey -ErrorAction SilentlyContinue
+    if ($startup) {
+        $entry=$startup.($config.legacyName)
+        if ($entry -in @(('"'+$legacy+'" --tray'),('"'+$legacy+'"')) -and !$startup.$name) {
+            $argsText=if ($entry.EndsWith(' --tray')) {' --tray'} else {''}
+            New-ItemProperty -LiteralPath $runKey -Name $name -Value ('"'+$dest+'"'+$argsText) -PropertyType String -ErrorAction Stop | Out-Null
+            Remove-ItemProperty -LiteralPath $runKey -Name $config.legacyName -ErrorAction Stop
+        }
+    }
+    $archive=Join-Path $dir ('TRTweaks.previous-'+[guid]::NewGuid().ToString('N')+'.bak')
+    [IO.File]::Move($legacy,$archive)
+    try { Remove-Item -LiteralPath $legacyKey -ErrorAction Stop }
+    catch { [IO.File]::Move($archive,$legacy); throw }
+}

@@ -303,7 +303,7 @@ mod tests {
     #[test]
     #[ignore = "Creates and removes an inactive temporary power plan only with explicit opt-in"]
     fn temporary_profile_roundtrip() {
-        if std::env::var_os("CACHEVOID_TEST_POWER_PLAN").is_none() {
+        if std::env::var_os("TRTWEAKS_TEST_POWER_PLAN").is_none() {
             return;
         }
         let before = super::super::plans().unwrap();

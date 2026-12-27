@@ -9,7 +9,7 @@ use std::{
 };
 
 const READ: &str = r#"
-$d = @(Get-Partition -DriveLetter $env:CACHEVOID_INPUT | Get-Disk)
+$d = @(Get-Partition -DriveLetter $env:TRTWEAKS_INPUT | Get-Disk)
 if ($d.Count -ne 1) { throw 'Ambiguous volume' }
 $d = $d[0]
 $p = @(Get-PhysicalDisk | Where-Object {
@@ -28,7 +28,7 @@ try { $c = Get-StorageReliabilityCounter -PhysicalDisk $p } catch {}
 $trim = $null
 $volume=$null
 try {
-    $volume=Get-Volume -DriveLetter $env:CACHEVOID_INPUT
+    $volume=Get-Volume -DriveLetter $env:TRTWEAKS_INPUT
     $fs=$volume.FileSystem
     if ($fs -in 'NTFS','ReFS') {
         $tool=[IO.Path]::Combine([Environment]::SystemDirectory,'fsutil.exe')

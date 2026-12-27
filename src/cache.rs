@@ -140,6 +140,7 @@ fn protected_name(p: &Path, n: &str) -> bool {
             | "localhistory"
             | ".svn"
     ) || n.starts_with(".trash-")
+        || n.starts_with("trtweaks-build-")
         || n.starts_with("cachevoid-build-")
 }
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -749,7 +750,7 @@ mod tests {
     #[test]
     fn permanent_fixture() {
         let tmp = tempfile::tempdir().unwrap();
-        let folder = tmp.path().join("CacheVoid-test-cache");
+        let folder = tmp.path().join("TRTweaks-test-cache");
         fs::create_dir(&folder).unwrap();
         fs::create_dir(folder.join("nested")).unwrap();
         for i in 0..500 {

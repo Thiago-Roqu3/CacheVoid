@@ -7,10 +7,19 @@ fn dialog(text: &str, style: u32) -> i32 {
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("TR Tweaks").as_ptr(),
+            wide(crate::APP_NAME).as_ptr(),
             style,
         )
     }
+}
+
+pub(crate) fn profile_error(error: &io::Error) {
+    dialog(
+        &format!(
+            "Não foi possível preparar as configurações do TR Tweaks. Feche a versão anterior e tente novamente.\n{error}"
+        ),
+        MB_ICONERROR,
+    );
 }
 
 pub fn handled() -> bool {
@@ -19,7 +28,7 @@ pub fn handled() -> bool {
         .is_some_and(|arg| arg == "--uninstall");
     if !uninstall
         && (cfg!(debug_assertions)
-            || option_env!("CACHEVOID_RELEASE_REPO") != Some("Thiago-Roqu3/CacheVoid"))
+            || option_env!("TRTWEAKS_RELEASE_REPO") != Some(crate::RELEASE_REPO))
     {
         return false;
     }
@@ -45,20 +54,16 @@ fn run(uninstall: bool) -> io::Result<bool> {
     if !programs.is_absolute() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
-    let legacy = programs.join(r"CacheVoid\CacheVoid.exe");
-    let fresh = programs.join(r"TR Tweaks\TRTweaks.exe");
-    // Keep existing shortcuts, startup commands and rollback backups functional.
-    let (name, dest) = if !fresh.exists()
-        && legacy.is_file()
+    let name = crate::APP_NAME;
+    let dest = programs.join(name).join("TRTweaks.exe");
+    let legacy_name = "CacheVoid";
+    let legacy = programs.join(legacy_name).join("CacheVoid.exe");
+    let migrate = legacy.is_file()
         && registry_matches(
-            "CacheVoid",
+            legacy_name,
             "UninstallString",
             &format!("\"{}\" --uninstall", legacy.display()),
-        ) {
-        ("CacheVoid", legacy)
-    } else {
-        ("TR Tweaks", fresh)
-    };
+        );
     let installed = exe.as_os_str().eq_ignore_ascii_case(dest.as_os_str());
     if uninstall {
         if !installed {
@@ -71,11 +76,11 @@ fn run(uninstall: bool) -> io::Result<bool> {
         {
             return Ok(true);
         }
-    } else if installed && registered(name) {
+    } else if installed && registered(name) && !migrate {
         return Ok(false);
     }
     let input = serde_json::json!({
-        "name":name,"display":"TR Tweaks", "source":exe, "dest":dest, "version":env!("CARGO_PKG_VERSION"),
+        "name":name,"legacy":migrate.then_some(legacy),"legacyName":legacy_name, "source":exe, "dest":dest, "version":env!("CARGO_PKG_VERSION"),
         "pid": if uninstall {std::process::id()} else {0}
     })
     .to_string();
@@ -172,14 +177,37 @@ fn control_panel_roundtrip() {
             "version":env!("CARGO_PKG_VERSION"),"pid":pid,"test":true});
         crate::shell::with_input(include_str!("installation.ps1"), &data.to_string()).unwrap();
     };
-    invoke(0);
+    let previous_name = format!("TR predecessor {}", getrandom::u64().unwrap());
+    let previous = temp.path().join("Previous").join("Old.exe");
+    let install = |data: serde_json::Value| {
+        crate::shell::with_input(include_str!("installation.ps1"), &data.to_string()).unwrap()
+    };
+    install(
+        serde_json::json!({"name":previous_name,"source":source,"dest":previous,"version":"2.4.0","pid":0,"test":true}),
+    );
+    let backup = previous.with_extension("bak");
+    std::fs::write(&backup, b"backup").unwrap();
+    std::fs::write(&source, b"new").unwrap();
+    install(
+        serde_json::json!({"name":name,"source":source,"dest":dest,"version":env!("CARGO_PKG_VERSION"),"pid":0,"test":true,"legacy":previous,"legacyName":previous_name}),
+    );
+    assert!(!previous.exists() && !registry_matches(&previous_name, "DisplayVersion", "2.4.0"));
+    assert_eq!(std::fs::read(&backup).unwrap(), b"backup");
+    assert_eq!(std::fs::read(&dest).unwrap(), b"new");
+    assert!(
+        std::fs::read_dir(&dir).unwrap().flatten().any(|item| item
+            .file_name()
+            .to_string_lossy()
+            .ends_with(".bak")
+            && std::fs::read(item.path()).unwrap() == b"test")
+    );
     invoke(0);
     let sentinel = dir.join("keep.txt");
     std::fs::write(&sentinel, b"keep").unwrap();
     let present = registered(&name);
     let check = crate::shell::with_input(
         r#"
-        $name=$env:CACHEVOID_INPUT
+        $name=$env:TRTWEAKS_INPUT
         $key=Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$name"
         $link=Join-Path ([Environment]::GetFolderPath('Programs')) "$name.lnk"
         if (!(Test-Path -LiteralPath $link)) {throw 'shortcut'}
@@ -188,7 +216,7 @@ fn control_panel_roundtrip() {
         &name,
     );
     invoke(i32::MAX);
-    crate::shell::with_input(r#"if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) ($env:CACHEVOID_INPUT + '.lnk'))) {throw 'shortcut remained'}"#, &name).unwrap();
+    crate::shell::with_input(r#"if (Test-Path -LiteralPath (Join-Path ([Environment]::GetFolderPath('Programs')) ($env:TRTWEAKS_INPUT + '.lnk'))) {throw 'shortcut remained'}"#, &name).unwrap();
     assert!(present && !registered(&name));
     assert_eq!(
         check.unwrap(),

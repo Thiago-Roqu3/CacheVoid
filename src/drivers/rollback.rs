@@ -3,7 +3,7 @@ use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
 pub(super) fn rollback(item: &Change) -> io::Result<bool> {
     // History is untrusted. Match current PnP identity and version again before rollback.
     const CHECK: &str = r#"
-    $r=ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+    $r=ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
     $live=@(Get-CimInstance Win32_PnPSignedDriver | Where-Object {
         $_.DeviceID -eq $r.instance -and $_.DriverVersion -eq $r.new -and $_.DeviceName -eq $r.name -and
         $_.DeviceClass -in 'DISPLAY','NET','MEDIA','BLUETOOTH','USB','SYSTEM','PROCESSOR'

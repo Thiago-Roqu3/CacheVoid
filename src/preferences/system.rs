@@ -13,7 +13,8 @@ type Labels = [&'static str; 3];
 fn tr(text: Labels) -> &'static str {
     text[usize::from(crate::l10n::language().min(2))]
 }
-const OWNED: &str = r"SOFTWARE\CacheVoid\Policies";
+const OWNED: &str = r"SOFTWARE\TR Tweaks\Policies";
+const PREVIOUS_OWNER: &str = r"SOFTWARE\CacheVoid\Policies";
 const SYSTEM: &str = r"SOFTWARE\Policies\Microsoft\Windows\System";
 
 struct Policy {
@@ -182,7 +183,13 @@ fn write(
 impl Policy {
     fn status(&self, root: HKEY) -> io::Result<Status> {
         let value = read(root, self.path, self.name)?;
-        let marker = read(root, OWNED, self.name)?;
+        let marker = match (
+            read(root, OWNED, self.name)?,
+            read(root, PREVIOUS_OWNER, self.name)?,
+        ) {
+            (Some(_), Some(_)) => return Ok(Status::External),
+            (active, previous) => active.or(previous),
+        };
         Ok(match (value, marker) {
             (None, None) => Status::Available,
             (Some(n), Some(m)) if n == self.value && m == n => Status::Applied,
@@ -207,7 +214,12 @@ impl Policy {
                 if preview == Status::Applied {
                     write(root, self.path, self.name, on, None)?;
                 }
-                write(root, OWNED, self.name, on, None)?;
+                let owner = if read(root, OWNED, self.name)?.is_some() {
+                    OWNED
+                } else {
+                    PREVIOUS_OWNER
+                };
+                write(root, owner, self.name, on, None)?;
             }
             Status::External => return Err(io::ErrorKind::PermissionDenied.into()),
         }
@@ -354,7 +366,7 @@ mod tests {
     #[test]
     fn policies_roundtrip_in_disposable_user_key() {
         let key = wide(&format!(
-            r"Software\CacheVoid-PolicyTest-{}-{}",
+            r"Software\TRTweaks-PolicyTest-{}-{}",
             std::process::id(),
             getrandom::u64().unwrap()
         ));
@@ -391,6 +403,10 @@ mod tests {
                 assert!(p.commit(root, Status::Applied).is_err());
                 assert!(p.commit(root, Status::External).is_err());
                 assert_eq!(read(root, p.path, p.name).unwrap(), Some(p.value));
+                write(root, PREVIOUS_OWNER, p.name, None, Some(p.value)).unwrap();
+                assert_eq!(p.status(root).unwrap(), Status::Applied);
+                p.commit(root, Status::Applied).unwrap();
+                assert_eq!(p.status(root).unwrap(), Status::Available);
             }
         });
         check(unsafe { RegCloseKey(root) }).unwrap();

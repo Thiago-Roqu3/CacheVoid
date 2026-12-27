@@ -4,7 +4,7 @@ Para propor uma mudança, descreva o caso de uso em uma issue. Para falhas de se
 
 ## Ambiente
 
-Use Windows x64 com Rust estável MSVC, ferramentas de compilação do Visual Studio para C++ e Windows SDK. Compile a partir da raiz do repositório. Para armazenar artefatos em outra unidade, defina `CARGO_TARGET_DIR` antes de compilar. Mantenha `Cargo.lock` versionado. Uma compilação local sem `CACHEVOID_RELEASE_REPO` não consulta atualizações.
+Use Windows x64 com Rust estável MSVC, ferramentas de compilação do Visual Studio para C++ e Windows SDK. Compile a partir da raiz do repositório. Para armazenar artefatos em outra unidade, defina `CARGO_TARGET_DIR` antes de compilar. Mantenha `Cargo.lock` versionado. Uma compilação local sem `TRTWEAKS_RELEASE_REPO` não consulta atualizações.
 
 ```powershell
 cargo fmt --check
@@ -24,14 +24,14 @@ cargo audit --deny warnings
 ## Testes opcionais no Windows
 
 - `cargo test --release --locked -- --include-ignored` acrescenta leituras dos discos, caches, perfil, armazenamento, inicialização e rede local. A varredura pode demorar. Não compartilhe saídas que contenham dados pessoais.
-- O teste de energia só cria e remove uma cópia temporária e inativa se a variável `CACHEVOID_TEST_POWER_PLAN` estiver definida. Execute o bloco em uma sessão de teste separada. Confira a lista de planos ao final se houver interrupção.
+- O teste de energia só cria e remove uma cópia temporária e inativa se a variável `TRTWEAKS_TEST_POWER_PLAN` estiver definida. Execute o bloco em uma sessão de teste separada. Confira a lista de planos ao final se houver interrupção.
 
 ```powershell
-$env:CACHEVOID_TEST_POWER_PLAN = '1'
+$env:TRTWEAKS_TEST_POWER_PLAN = '1'
 try {
     cargo test --release --locked temporary_profile_roundtrip -- --ignored --test-threads=1
 } finally {
-    Remove-Item Env:CACHEVOID_TEST_POWER_PLAN
+    Remove-Item Env:TRTWEAKS_TEST_POWER_PLAN
 }
 ```
 

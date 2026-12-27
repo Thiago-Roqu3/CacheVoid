@@ -1,5 +1,5 @@
 # Test doubles only. No WUA session, device modification or persistent backup.
-$request = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+$request = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
 $case = $request.case
 $session = [pscustomobject]@{}
 $chosen = [pscustomobject]@{ DriverHardwareID='PCI\EXAMPLE'; IsDownloaded=$true }

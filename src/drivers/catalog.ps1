@@ -5,8 +5,8 @@ $searcher = $session.CreateUpdateSearcher()
 $searcher.Online = $true
 $filter = "IsInstalled=0 and IsHidden=0 and Type='Driver'"
 $request = $null
-if ($env:CACHEVOID_INPUT) {
-    $request = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+if ($env:TRTWEAKS_INPUT) {
+    $request = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
     $key = [guid]::ParseExact($request.id,'D').ToString('D')
     $revision = [int]$request.rev
     $filter += " and UpdateID='$key' and RevisionNumber=$revision"

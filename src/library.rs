@@ -37,13 +37,57 @@ pub struct Prefs {
     pub language: u8,
     pub reduced_motion: bool,
 }
-pub fn data(name: &str) -> io::Result<PathBuf> {
-    let root = std::env::var_os("LOCALAPPDATA")
+fn local_app_data() -> io::Result<PathBuf> {
+    std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .ok_or_else(|| io::Error::other("Perfil indisponível"))?
-        .join("CacheVoid");
-    local_file(&root, name)
+        .ok_or_else(|| io::Error::other("Perfil indisponível"))
+}
+
+pub(crate) fn prepare_data() -> io::Result<()> {
+    migrate_data(&local_app_data()?)
+}
+
+fn migrate_data(parent: &Path) -> io::Result<()> {
+    let old = parent.join("CacheVoid");
+    let new = parent.join(crate::APP_NAME);
+    if new.try_exists()? {
+        if !crate::cache::checked(&new)?.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
+        }
+        // An existing profile always wins. Never merge conflicting backups.
+        return Ok(());
+    }
+    if !old.try_exists()? {
+        return Ok(());
+    }
+    if !crate::cache::checked(&old)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    // One same-volume rename keeps the settings, exclusions and undo records together.
+    fs::rename(old, new)
+}
+
+pub fn data(name: &str) -> io::Result<PathBuf> {
+    local_file(&local_app_data()?.join(crate::APP_NAME), name)
+}
+
+#[test]
+fn migrate_existing_profile_once_without_overwriting() {
+    let tmp = tempfile::tempdir().unwrap();
+    let old = tmp.path().join("CacheVoid");
+    let new = tmp.path().join(crate::APP_NAME);
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("settings.json"), b"user").unwrap();
+    fs::write(old.join("history.tsv"), b"old").unwrap();
+    migrate_data(tmp.path()).unwrap();
+    assert!(!old.exists());
+    assert_eq!(fs::read(new.join("history.tsv")).unwrap(), b"old");
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("settings.json"), b"other").unwrap();
+    migrate_data(tmp.path()).unwrap();
+    assert_eq!(fs::read(new.join("settings.json")).unwrap(), b"user");
+    assert_eq!(fs::read(old.join("settings.json")).unwrap(), b"other");
 }
 fn local_file(root: &Path, name: &str) -> io::Result<PathBuf> {
     if name.is_empty()

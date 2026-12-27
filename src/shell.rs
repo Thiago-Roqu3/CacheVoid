@@ -18,7 +18,7 @@ pub fn command(script: &str, input: &str) -> io::Result<Command> {
         .env("PSModulePath", exe.with_file_name("Modules"))
         .stdin(std::process::Stdio::null())
         .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-        .env("CACHEVOID_INPUT", input)
+        .env("TRTWEAKS_INPUT", input)
         .creation_flags(0x08000000);
     Ok(cmd)
 }
@@ -35,6 +35,6 @@ pub fn with_input(script: &str, input: &str) -> io::Result<String> {
 #[test]
 fn shell_keeps_input_literal() {
     let text = "João ' \" $(1+2) | /";
-    let output = with_input("[Console]::Write($env:CACHEVOID_INPUT)", text).unwrap();
+    let output = with_input("[Console]::Write($env:TRTWEAKS_INPUT)", text).unwrap();
     assert_eq!(output, text);
 }

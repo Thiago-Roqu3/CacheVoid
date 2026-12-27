@@ -18,6 +18,8 @@ mod tools;
 mod tray;
 mod ui;
 mod updates;
+const APP_NAME: &str = "TR Tweaks";
+const RELEASE_REPO: &str = "Thiago-Roqu3/TR-Tweaks";
 use eframe::egui::{self, Color32 as C, RichText as T};
 use std::{
     path::PathBuf,
@@ -273,6 +275,10 @@ fn main() -> eframe::Result {
     if installation::handled() {
         return Ok(());
     }
+    if let Err(e) = library::prepare_data() {
+        installation::profile_error(&e);
+        return Ok(());
+    }
     let mut app = App::default();
     match library::load("settings.json") {
         Ok(p) => app.prefs = p,
@@ -296,7 +302,7 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
     eframe::run_native(
-        "TR Tweaks",
+        APP_NAME,
         opts,
         Box::new(move |cc| {
             ui::theme(&cc.egui_ctx);

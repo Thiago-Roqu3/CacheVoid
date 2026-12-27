@@ -2,15 +2,15 @@
 
 ## Relate em privado
 
-Use o [formulário privado do GitHub](https://github.com/Thiago-Roqu3/CacheVoid/security/advisories/new). Se o formulário estiver indisponível, abra uma issue solicitando um contato privado, sem publicar detalhes técnicos da falha.
+Use o [formulário privado do GitHub](https://github.com/Thiago-Roqu3/TR-Tweaks/security/advisories/new). Se o formulário estiver indisponível, abra uma issue solicitando um contato privado, sem publicar detalhes técnicos da falha.
 
 Informe a versão do TR Tweaks, a edição do Windows, as permissões usadas, o efeito observado e o resultado esperado. Descreva passos mínimos com arquivos descartáveis. Oculte nomes, caminhos, endereços de rede e informações de contas. Não envie históricos completos, exportações do Registro ou credenciais.
 
-As correções são destinadas à [versão estável mais recente](https://github.com/Thiago-Roqu3/CacheVoid/releases/latest). Ao relatar um problema de versão anterior, indique também se ele ocorre na estável atual, quando for seguro verificar.
+As correções são destinadas à [versão estável mais recente](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest). Ao relatar um problema de versão anterior, indique também se ele ocorre na estável atual, quando for seguro verificar.
 
 ## Download e atualização
 
-1. Obtenha o executável ou o ZIP na página de versões do repositório `Thiago-Roqu3/CacheVoid`.
+1. Obtenha o executável ou o ZIP na página de versões do repositório `Thiago-Roqu3/TR-Tweaks`.
 2. Compare o resultado de `Get-FileHash .\TRTweaks.exe -Algorithm SHA512` com a linha correspondente em `SHA512.txt`. Se baixou o ZIP, confira também o hash do ZIP antes de extrair.
 3. Se houver divergência, interrompa a instalação. Preserve a versão e os hashes para o relato privado.
 
@@ -37,7 +37,7 @@ A limpeza revalida a seleção, recusa pontos de nova análise e usa identificad
 
 A central de atualizações usa o serviço Windows Update configurado. A consulta de BIOS usa HTTPS da ASUS para o modelo compatível. O ZIP é comparado com o digest publicado pelo próprio fabricante e nunca é executado. Exportações de drivers e o manifesto de dispositivos ficam em pastas TRTweaks-Backup em Arquivos de Programas. Preserve os backups até validar a instalação. Não compartilhe o manifesto, pois IDs de dispositivos podem incluir identificadores exclusivos.
 
-Preferências, exclusões, histórico, downloads e demais backups locais ficam em `%LOCALAPPDATA%\CacheVoid`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
+Preferências, exclusões, histórico, downloads e demais backups locais ficam em `%LOCALAPPDATA%\TR Tweaks`. A pasta pode conter caminhos, configurações de rede e informações de aplicativos. Preserve-a até concluir as restaurações. Evite pastas compartilhadas para o executável e os dados.
 
 A análise de armazenamento é local. O painel de hardware consulta o Windows, sensores disponíveis e, em máquinas NVIDIA compatíveis, o nvidia-smi do sistema. A comparação lê nomes de processos e contadores de uso. O teste do mouse conta eventos de movimento na janela. Os CSVs de desempenho são lidos localmente mediante solicitação. A opção Salvar A persiste médias e data em before.json. O histórico device-history.json inclui informações de dispositivos e caminhos. Demais medições ficam na memória durante a sessão. A consulta de atualizações utiliza o GitHub. O teste de DNS envia consultas de `example.com` aos servidores selecionados via UDP 53, sem criptografia. Os servidores podem observar o IP de origem. Reparos do Windows podem baixar componentes. Consulte o [guia de uso](README.md) para limites e opções.
 

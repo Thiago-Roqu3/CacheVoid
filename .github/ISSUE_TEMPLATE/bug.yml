@@ -7,7 +7,7 @@ body:
     attributes:
       value: |
         Remova dados pessoais, caminhos, endereços de rede e capturas que identifiquem sua conta.
-        Para falhas de segurança, siga a [política de segurança](https://github.com/Thiago-Roqu3/CacheVoid/security/policy).
+        Para falhas de segurança, siga a [política de segurança](https://github.com/Thiago-Roqu3/TR-Tweaks/security/policy).
   - type: input
     id: version
     attributes:

@@ -1,5 +1,5 @@
 # Only modify an existing, approved source after checking it against the preview.
-$entry = ConvertFrom-Json -InputObject $env:CACHEVOID_INPUT
+$entry = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
 if ($entry.source -notin 'Run','Run32','StartupFolder' -or $entry.scope -notin 'HKCU','HKLM') { throw 'Invalid source' }
 Read-Applications
 $matchesFound = @($rows | Where-Object {
