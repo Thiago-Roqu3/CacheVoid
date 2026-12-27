@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 2.6.1 · Preview 1
+
+- GeForce com NVML compatível ganha ajuste automático do núcleo P0 por sessão. Teste interno Direct3D 11, verificação de resultados, monitoramento de temperatura e parada com restauração. Testado na RTX 4060 até +60 MHz com restauração confirmada.
+- Monitoramento Intel integrado e dedicado via WDDM em fase experimental. Sem validação física Intel.
+
 ## 2.6.0 · Preview 1
 
 - Nova aba GPU com sensores ao vivo, histórico, picos e comparação de médias.

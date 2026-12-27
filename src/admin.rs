@@ -5,6 +5,7 @@ use std::io;
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) enum Task {
+    GeForce(String, u32, u64),
     Maintenance(usize),
     Policy(usize, u8),
     Protection(bool, u8),
@@ -111,6 +112,7 @@ fn dispatch() -> io::Result<String> {
         &crate::shell::run(SID)?,
     )?;
     match task {
+        Task::GeForce(uuid, pid, key) => crate::performance::run_geforce(uuid, pid, key)?,
         Task::Maintenance(i) => return crate::diagnostics::maintenance_task(i),
         Task::Policy(i, s) => crate::preferences::system::run_policy(i, s)?,
         Task::Protection(vbs, s) => {

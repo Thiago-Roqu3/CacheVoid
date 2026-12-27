@@ -152,11 +152,99 @@ fn nvidia() -> Option<Vec<Reading>> {
     })
 }
 pub fn read() -> Vec<Reading> {
-    afterburner().unwrap_or_else(|| {
+    let mut cards = afterburner().unwrap_or_else(|| {
         let mut rows = nvidia().unwrap_or_default();
         rows.extend(super::amd::readings());
         rows
-    })
+    });
+    for r in native(0x8086) {
+        if !cards
+            .iter()
+            .any(|x| x.source != r.source && x.name.eq_ignore_ascii_case(&r.name))
+        {
+            cards.push(r)
+        }
+    }
+    cards
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Raw {
+    name: [u16; 128],
+    vendor: u32,
+    temp: u32,
+    core: u32,
+    memory: u32,
+    rpm: u32,
+}
+unsafe extern "C" {
+    fn tr_sensors(rows: *mut Raw, capacity: u32, vendor: u32) -> u32;
+}
+fn native(vendor: u32) -> Vec<Reading> {
+    let mut rows = [Raw {
+        name: [0; 128],
+        vendor: 0,
+        temp: 0,
+        core: 0,
+        memory: 0,
+        rpm: 0,
+    }; 16];
+    let n = unsafe { tr_sensors(rows.as_mut_ptr(), rows.len() as u32, vendor) };
+    rows.iter()
+        .take(n as usize)
+        .filter(|r| r.vendor == vendor)
+        .map(convert)
+        .collect()
+}
+fn convert(r: &Raw) -> Reading {
+    let mut values = [None; METRICS];
+    for (i, n, scale) in [
+        (0, r.temp, 10.),
+        (2, r.core, 1.),
+        (3, r.memory, 1.),
+        (6, r.rpm, 1.),
+    ] {
+        if n > 0 {
+            values[i] = acceptable(i, n as f32 / scale)
+        }
+    }
+    let end = r.name.iter().position(|&x| x == 0).unwrap_or(128);
+    Reading {
+        name: String::from_utf16_lossy(&r.name[..end]),
+        source: "Windows WDDM",
+        values,
+    }
+}
+#[test]
+fn intel_uma_and_discrete() {
+    for (name, mem) in [("Intel UHD Graphics", 0), ("Intel Arc A770", 2000)] {
+        let mut raw = Raw {
+            name: [0; 128],
+            vendor: 0x8086,
+            temp: 485,
+            core: 1500,
+            memory: mem,
+            rpm: 0,
+        };
+        for (a, b) in raw.name.iter_mut().zip(name.encode_utf16()) {
+            *a = b
+        }
+        let r = convert(&raw);
+        assert_eq!(r.name, name);
+        assert_eq!(r.values[0], Some(48.5));
+        assert_eq!(r.values[3], (mem > 0).then_some(mem as f32));
+        assert_eq!(r.values[6], None);
+    }
+}
+#[test]
+#[ignore = "local DXGI adapter"]
+fn wddm_local() {
+    let rows = native(0x10de);
+    assert!(!rows.is_empty());
+    for r in rows {
+        println!("{} {:?}", r.name, r.values);
+    }
 }
 
 #[cfg(test)]

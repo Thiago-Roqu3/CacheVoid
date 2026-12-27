@@ -1,4 +1,7 @@
+mod geforce;
+pub(crate) use geforce::run as run_geforce;
 mod amd;
+mod nvml;
 mod sensors;
 use super::{CARD, CYAN, Duration, IRIS, Instant, bold, chart, egui, frame, section};
 use crate::localized as tr;
@@ -9,6 +12,7 @@ use std::{collections::VecDeque, thread::JoinHandle};
 type Tuning = Result<Vec<Board>, String>;
 #[derive(Default)]
 pub(super) struct Panel {
+    geforce: geforce::Panel,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,
@@ -131,9 +135,9 @@ impl Panel {
                 tr!("Lendo sensores…", "Reading sensors…", "Leyendo sensores…")
             } else {
                 tr!(
-                    "Sem sensores ativos. Abra o MSI Afterburner para compartilhar as leituras.",
-                    "No active sensors. Open MSI Afterburner to provide readings.",
-                    "Sin sensores activos. Abre MSI Afterburner para leer los datos."
+                    "Sem sensores ativos. Verifique o driver da GPU.",
+                    "No active sensors. Check the GPU driver.",
+                    "Sin sensores activos. Comprueba el controlador de GPU."
                 )
             });
             return;
@@ -277,16 +281,13 @@ impl Panel {
             &tr!("Ajuste automático", "Automatic tuning", "Ajuste automático"),
         );
         ui.colored_label(IRIS,tr!("Salve o trabalho e o perfil atual. Ajustes podem causar instabilidade, reiniciar o driver e afetar a garantia. Use uma ferramenta de ajuste por vez.","Save work and your current profile. Tuning can cause instability, driver resets and warranty issues. Use only one tuning tool at a time.","Guarda tu trabajo y perfil. Los ajustes pueden causar inestabilidad, reinicios del controlador y afectar la garantía. Usa una sola herramienta."));
-        ui.label(tr!("GeForce • No NVIDIA App, abra Sistema → Desempenho → Ajuste automático. No MSI Afterburner, use OC Scanner → Scan se disponível. Inicie e confirme o ajuste na ferramenta escolhida.","GeForce • NVIDIA App → System → Performance → Automatic Tuning. In MSI Afterburner use OC Scanner → Scan if available. Start and confirm tuning there.","GeForce • NVIDIA App → Sistema → Rendimiento → Ajuste automático. En MSI Afterburner usa OC Scanner → Scan si está disponible. Confirma allí."));
+        ui.add_enabled_ui(self.tuning.is_none() && self.pending.is_none(), |ui| {
+            self.geforce.show(ui)
+        });
+        if self.geforce.busy() {
+            return;
+        }
         ui.horizontal_wrapped(|ui| {
-            ui.hyperlink_to(
-                "MSI Afterburner ↗",
-                "https://www.msi.com/support/technical_details/VGA_MSI_Utility_AfterBurner",
-            );
-            ui.hyperlink_to(
-                "NVIDIA App ↗",
-                "https://www.nvidia.com/en-us/software/nvidia-app/",
-            );
             ui.hyperlink_to(
                 "AMD Software ↗",
                 "https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html",

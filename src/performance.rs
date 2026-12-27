@@ -138,6 +138,7 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
 mod compare;
 mod frames;
 mod gpu;
+pub(crate) use gpu::run_geforce;
 mod hardware;
 mod lab;
 mod mini;

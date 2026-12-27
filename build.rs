@@ -2,6 +2,13 @@ use std::{env, fs, io::Cursor, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=images");
+    println!("cargo:rerun-if-changed=src/performance/gpu/load.cpp");
+    cc::Build::new()
+        .cpp(true)
+        .file("src/performance/gpu/load.cpp")
+        .flag("/guard:cf")
+        .compile("gpu_load");
+    println!("cargo:rustc-link-lib=gdi32");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let logo = image::open("images/TR.png").expect("images/TR.png");
     let mut ico = vec![0, 0, 1, 0, 5, 0];
