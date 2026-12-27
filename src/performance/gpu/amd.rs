@@ -19,6 +19,7 @@ pub const MODES: [Mode; 3] = [Mode::Core, Mode::Memory, Mode::Undervolt];
 #[derive(Clone, PartialEq, Debug)]
 pub struct Board {
     pub name: String,
+    pub integrated: bool,
     id: i32,
     pnp: String,
     pub factory: bool,
@@ -26,7 +27,17 @@ pub struct Board {
     pub active: Option<Mode>,
 }
 impl Board {
+    pub fn key(&self) -> String {
+        format!(
+            "ADLX-{}-{}",
+            self.id,
+            crate::sha256_hex(self.pnp.as_bytes())
+        )
+    }
     pub fn allows(&self, mode: Mode) -> bool {
+        if self.integrated && !matches!(mode, Mode::Core | Mode::Reset) {
+            return false;
+        }
         match mode {
             Mode::Reset => !self.factory && self.active.is_some(),
             _ => {
@@ -123,7 +134,7 @@ fn service() -> &'static Sender<Request> {
                         let result = helper
                             .as_ref()
                             .map_err(Clone::clone)
-                            .and_then(|h| tune(h, action));
+                            .and_then(|h| tune(h, action, None));
                         let _ = reply.send(result);
                     }
                     Request::Read(reply) => {
@@ -223,7 +234,28 @@ fn measure(helper: &AdlxHelper) -> Result<Vec<Reading>> {
     }
 }
 static UNCERTAIN: AtomicBool = AtomicBool::new(false);
-fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>> {
+pub(super) fn integrated(key: &str, w: &super::geforce::Worker) -> std::io::Result<()> {
+    use std::io::Error;
+    let h = AdlxHelper::new().map_err(|_| Error::other("ADLX"))?;
+    let list = tune(&h, None, None).map_err(Error::other)?;
+    let b = list
+        .into_iter()
+        .find(|x| x.integrated && x.key() == key && x.allows(Mode::Core))
+        .ok_or(Error::other("ADLX • GPU"))?;
+    crate::admin::confirm(&format!(
+        "{} • ADLX. Overclock automático da GPU integrada. Risco de falhas e perda de dados. A parada aguarda a conclusão do driver. Continuar?",
+        b.name
+    ))?;
+    if !w.stopped(0) {
+        tune(&h, Some((b, Mode::Core)), Some(w)).map_err(Error::other)?;
+    }
+    Ok(())
+}
+fn tune(
+    helper: &AdlxHelper,
+    action: Option<(Board, Mode)>,
+    worker: Option<&super::geforce::Worker>,
+) -> Result<Vec<Board>> {
     if action.is_some() && UNCERTAIN.load(Ordering::Acquire) {
         return Err("Confirme o estado no AMD Software e reabra o TR Tweaks.".into());
     }
@@ -245,7 +277,7 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
             let mut kind = 0;
             check((v.Type)(gpu, &mut kind))?;
             let mut yes = 0;
-            if kind != GPUTYPE_DISCRETE
+            if !matches!(kind, GPUTYPE_DISCRETE | GPUTYPE_INTEGRATED)
                 || (svc.IsSupportedAutoTuning)(services.0, gpu, &mut yes) != ADLX_OK
                 || yes == 0
             {
@@ -287,6 +319,7 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
                 let mut factory = 0;
                 check((svc.IsAtFactory)(services.0, gpu, &mut factory))?;
                 let mut board = Board {
+                    integrated: kind == GPUTYPE_INTEGRATED,
                     name: name.clone(),
                     pnp: pnp.clone(),
                     id,
@@ -311,11 +344,39 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
                 }
                 Ok(board)
             };
+            let temperature = || -> Result<f64> {
+                let perf = acquire!(IADLXPerformanceMonitoringServices, |out| (system
+                    .GetPerformanceMonitoringServices)(
+                    sys, out
+                ));
+                let api = &*(*perf.0).pVtbl;
+                let current = acquire!(IADLXGPUMetrics, |out| (api.GetCurrentGPUMetrics)(
+                    perf.0, gpu, out
+                ));
+                let mut temp = 0.;
+                check(((*(*current.0).pVtbl).GPUTemperature)(current.0, &mut temp))?;
+                if !(1.0..78.0).contains(&temp) {
+                    return Err(format!("ADLX • {temp} °C"));
+                }
+                Ok(temp)
+            };
             let before = read()?;
+            let mut fault = None;
             if let Some(mode) = change(&before, action.as_ref())? {
                 if mode == Mode::Reset {
                     check((svc.ResetToFactory)(services.0, gpu))?;
                 } else {
+                    if before.integrated {
+                        let w = worker.ok_or("ADLX • sessão")?;
+                        if w.stopped(0)
+                            || temperature()? >= 72.
+                            || crate::cache::processes()
+                                .map_err(|_| "Processos")?
+                                .contains("msiafterburner")
+                        {
+                            return Err("ADLX • verifique temperatura e outros perfis".into());
+                        }
+                    }
                     let start = match mode {
                         Mode::Core => t.StartOverclockGPU,
                         Mode::Memory => t.StartOverclockVRAM,
@@ -329,12 +390,44 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
                     ))?;
                     let since = Instant::now();
                     while !COMPLETE.load(Ordering::Acquire) {
+                        if before.integrated && fault.is_none() {
+                            fault = temperature().err();
+                        }
                         if since.elapsed() > Duration::from_secs(300) {
                             UNCERTAIN.store(true, Ordering::Release);
                             return Err("Tempo excedido. Confira o ajuste no AMD Software antes de repetir.".into());
                         }
                         std::thread::sleep(Duration::from_millis(200));
                     }
+                }
+                if let Some(w) = worker {
+                    let result = (|| -> Result<()> {
+                        if let Some(e) = fault {
+                            return Err(e);
+                        }
+                        if read()?.active != Some(Mode::Core) {
+                            return Err("ADLX • modo".into());
+                        }
+                        temperature()?;
+                        w.active().map_err(|_| "ADLX • sessão")?;
+                        while !w.stopped(500) {
+                            temperature()?;
+                            if read()?.active != Some(Mode::Core) {
+                                return Err("ADLX • perfil alterado".into());
+                            }
+                        }
+                        Ok(())
+                    })();
+                    let state = read()?;
+                    if state.active == Some(Mode::Core) {
+                        check((svc.ResetToFactory)(services.0, gpu))?;
+                    }
+                    let restored = read()?;
+                    if !restored.factory {
+                        return Err("ADLX • verifique restauração".into());
+                    }
+                    result?;
+                    return Ok(vec![restored]);
                 }
                 let after = read()?;
                 if (mode == Mode::Reset && !after.factory)
@@ -347,7 +440,7 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
             rows.push(before);
         }
         if action.is_some() || rows.is_empty() {
-            return Err("Nenhuma Radeon dedicada compatível disponível.".into());
+            return Err("Nenhuma Radeon compatível disponível.".into());
         }
         Ok(rows)
     }
@@ -355,6 +448,7 @@ fn tune(helper: &AdlxHelper, action: Option<(Board, Mode)>) -> Result<Vec<Board>
 #[test]
 fn changes_require_factory_and_matching_board() {
     let mut b = Board {
+        integrated: false,
         name: "Radeon".into(),
         id: 12,
         pnp: "A".into(),
@@ -363,6 +457,11 @@ fn changes_require_factory_and_matching_board() {
         active: None,
     };
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Memory));
+    b.integrated = true;
+    b.supported = [true; 3];
+    assert!(b.allows(Mode::Core));
+    assert!(!b.allows(Mode::Memory) && !b.allows(Mode::Undervolt));
+    b.integrated = false;
     let request = (b.clone(), Mode::Core);
     assert_eq!(change(&b, Some(&request)), Ok(Some(Mode::Core)));
     b.pnp = "B".into();

@@ -366,7 +366,14 @@ impl Panel {
                 self.pending = None;
             } else if accept && self.consent {
                 let request = self.pending.take();
-                self.tuning = Some(std::thread::spawn(move || amd::run(request)));
+                if let Some((b, Mode::Core)) = &request
+                    && b.integrated
+                {
+                    self.geforce.amd(b);
+                    self.boards.clear();
+                } else {
+                    self.tuning = Some(std::thread::spawn(move || amd::run(request)));
+                }
                 self.consent = false;
                 ui.ctx().request_repaint();
             }

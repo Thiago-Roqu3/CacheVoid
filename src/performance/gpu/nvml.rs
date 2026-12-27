@@ -50,6 +50,9 @@ pub(super) struct Board {
 }
 impl Board {
     pub fn label(&self) -> String {
+        if self.uuid.starts_with("IGCL-") {
+            return format!("{} • IGCL {:08x}", self.name, self.bus);
+        }
         format!("{} • PCI {:02x}:{:02x}.0", self.name, self.bus, self.slot)
     }
 }
@@ -227,14 +230,24 @@ impl Card<'_> {
 }
 
 unsafe extern "C" {
-    fn tr_load_create(bus: u32, slot: u32) -> *mut c_void;
+    fn tr_load_create(bus: u32, slot: u32, vendor: u32) -> *mut c_void;
     fn tr_load_check(load: *mut c_void) -> i32;
     fn tr_load_destroy(load: *mut c_void);
 }
 pub(super) struct Load(*mut c_void);
 impl Load {
     pub fn new(board: &Board) -> io::Result<Self> {
-        let ptr = unsafe { tr_load_create(board.bus, board.slot) };
+        let ptr = unsafe {
+            tr_load_create(
+                board.bus,
+                board.slot,
+                if board.uuid.starts_with("IGCL-") {
+                    0x8086
+                } else {
+                    0x10de
+                },
+            )
+        };
         if ptr.is_null() {
             return Err(io::Error::other("Direct3D 11 • PCI / Shader Model 5"));
         }

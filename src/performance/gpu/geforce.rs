@@ -1,5 +1,7 @@
-//! Session-only P0 graphics tuning. Only the UAC worker may change clocks.
+//! Session-only graphics tuning. Only the UAC worker may change clocks.
 //! It owns the rollback guard and watches the UI process even off the GPU tab.
+#[path = "intel.rs"]
+mod intel;
 use super::nvml::{Board, Card, Clock, Driver, Load};
 use crate::{admin, egui, localized as tr};
 use std::{
@@ -104,9 +106,9 @@ struct Session<'a> {
 }
 fn changed() -> Error {
     Error::other(tr!(
-        "Offset P0 alterado. Confira o driver.",
-        "P0 offset changed. Check driver settings.",
-        "Offset P0 cambiado. Comprueba el controlador."
+        "Offset alterado. Confira o driver.",
+        "Offset changed. Check driver settings.",
+        "Offset cambiado. Comprueba el controlador."
     ))
 }
 impl Session<'_> {
@@ -156,12 +158,15 @@ impl Drop for Session<'_> {
     }
 }
 
-struct Worker {
+pub(super) struct Worker {
     parent: OwnedHandle,
     signals: Signals,
 }
 impl Worker {
-    fn stopped(&self, ms: u32) -> bool {
+    pub(super) fn active(&self) -> Result<()> {
+        self.signals.send(ACTIVE)
+    }
+    pub(super) fn stopped(&self, ms: u32) -> bool {
         let handles = [
             self.parent.as_raw_handle(),
             self.signals.0[STOP].as_raw_handle(),
@@ -201,14 +206,14 @@ impl Worker {
         s: &mut Session<'_>,
         cap: i32,
         temperature: impl Fn() -> Result<u32>,
-        loaded: impl Fn() -> Result<bool>,
+        mut loaded: impl FnMut() -> Result<bool>,
         mut workload: impl FnMut(bool) -> Result<()>,
     ) -> Result<()> {
         loop {
             self.signals.send(BASE + (s.current / STEP) as usize)?;
             let mut consecutive = 0;
             let mut peak = 0;
-            // Require 12 consecutive loaded P0 observations at each step,
+            // Require 12 consecutive loaded observations at each step,
             // including a baseline before the first write.
             for _ in 0..24 {
                 for _ in 0..4 {
@@ -227,7 +232,7 @@ impl Worker {
                 }
             }
             if consecutive < 12 {
-                return Err(Error::other("GPU • P0 / carga < 50%"));
+                return Err(Error::other("GPU • / carga < 50%"));
             }
             if self.stopped(0) {
                 return Ok(());
@@ -271,6 +276,15 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    if uuid.starts_with("ADLX-") {
+        return super::amd::integrated(&uuid, &worker);
+    }
+    if uuid.starts_with("IGCL-") {
+        return intel::Intel::cards()
+            .find(|c| c.board.uuid == uuid)
+            .ok_or(io::ErrorKind::NotFound)?
+            .run(&worker);
+    }
     let driver = Driver::open()?;
     let card = driver
         .cards()?
@@ -280,7 +294,7 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
     card.check_profile()?;
     let cap = limit(card.clock()?)?;
     admin::confirm(&format!(
-        "{}\nOverclock do núcleo P0 de 0 até +{cap} MHz. Teste sob carga e ajuste até sair do TR Tweaks. Pode causar travamentos e perda de dados. Salve seu trabalho e desative outros perfis.",
+        "{}\nOverclock do núcleo de 0 até +{cap} MHz. Teste sob carga e ajuste até sair do TR Tweaks. Pode causar travamentos e perda de dados. Salve seu trabalho e desative outros perfis.",
         card.board.label()
     ))?;
     if limit(card.clock()?)? != cap {
@@ -297,6 +311,9 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         previous: 0,
     };
     let outcome = worker.scan(&card, &mut session, cap);
+    finish(session, outcome)
+}
+fn finish(mut session: Session<'_>, outcome: Result<()>) -> Result<()> {
     let mut restored = session.restore();
     for _ in 0..2 {
         if restored.is_ok() {
@@ -314,6 +331,20 @@ struct Offer {
     cap: Result<i32>,
 }
 fn discover() -> Result<Vec<Offer>> {
+    let mut list: Vec<_> = intel::Intel::cards()
+        .map(|c| Offer {
+            cap: c.cap(),
+            board: c.board.clone(),
+        })
+        .collect();
+    match nvidia_offers() {
+        Ok(rows) => list.extend(rows),
+        Err(e) if list.is_empty() => return Err(e),
+        Err(_) => {}
+    }
+    Ok(list)
+}
+fn nvidia_offers() -> Result<Vec<Offer>> {
     let driver = Driver::open()?;
     Ok(driver
         .cards()?
@@ -336,12 +367,14 @@ impl Drop for Job {
 }
 impl Job {
     fn start(board: Board) -> Result<Self> {
+        Self::launch(board.label(), board.uuid)
+    }
+    fn launch(label: String, uuid: String) -> Result<Self> {
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
         let signals = Signals::connect(key, true)?;
-        let label = board.label();
-        let task = std::thread::Builder::new().spawn(move || {
-            admin::request(admin::Task::GeForce(board.uuid, std::process::id(), key))
-        })?;
+
+        let task = std::thread::Builder::new()
+            .spawn(move || admin::request(admin::Task::GeForce(uuid, std::process::id(), key)))?;
         Ok(Self {
             label,
             signals,
@@ -359,23 +392,29 @@ impl Job {
             ));
             return;
         }
-        if let Some(stage) = phase {
+        if self.label.starts_with("AMD ADLX") {
+            ui.label(if self.signals.sent(ACTIVE) {
+                "ADLX • ativo"
+            } else {
+                "ADLX • aguardando confirmação ou ajuste"
+            });
+        } else if let Some(stage) = phase {
             let mhz = (stage - BASE) as i32 * STEP;
             if self.signals.sent(ACTIVE) {
                 ui.colored_label(
                     super::CYAN,
                     tr!(
-                        "Ativo nesta sessão • P0 +{mhz} MHz",
-                        "Active this session • P0 +{mhz} MHz",
-                        "Activo en esta sesión • P0 +{mhz} MHz"
+                        "Ativo nesta sessão • +{mhz} MHz",
+                        "Active this session • +{mhz} MHz",
+                        "Activo en esta sesión • +{mhz} MHz"
                     ),
                 );
             } else {
                 ui.spinner();
                 ui.label(tr!(
-                    "Teste em carga • P0 +{mhz} MHz",
-                    "Load test • P0 +{mhz} MHz",
-                    "Prueba en carga • P0 +{mhz} MHz"
+                    "Teste em carga • +{mhz} MHz",
+                    "Load test • +{mhz} MHz",
+                    "Prueba en carga • +{mhz} MHz"
                 ));
             }
         } else {
@@ -409,15 +448,27 @@ pub(super) struct Panel {
     message: String,
 }
 impl Panel {
+    pub fn amd(&mut self, b: &super::amd::Board) {
+        match Job::launch(
+            format!(
+                "AMD ADLX • {} • aguarde a conclusão do driver antes da restauração",
+                b.name
+            ),
+            b.key(),
+        ) {
+            Ok(j) => self.job = Some(j),
+            Err(e) => self.message = e.to_string(),
+        }
+    }
     pub fn busy(&self) -> bool {
         self.job.is_some() || self.pending.is_some()
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
-        super::section(ui, "NVIDIA GeForce • NVML");
+        super::section(ui, "NVIDIA NVML • Intel IGCL");
         ui.weak(tr!(
-            "Núcleo P0 • passos de 15 MHz até +60 MHz. Sem alteração de tensão, potência ou VRAM.",
-            "P0 core • 15 MHz steps up to +60 MHz. No voltage, power or VRAM changes.",
-            "Núcleo P0 • pasos de 15 MHz hasta +60 MHz. Sin cambios de voltaje, potencia o VRAM."
+            "Núcleo • passos de 15 MHz até +60 MHz. Sem alteração de tensão, potência ou VRAM.",
+            "GPU core • 15 MHz steps up to +60 MHz. No voltage, power or VRAM changes.",
+            "Núcleo • pasos de 15 MHz hasta +60 MHz. Sin cambios de voltaje, potencia o VRAM."
         ));
         if self.query.as_ref().is_some_and(JoinHandle::is_finished) {
             match self
@@ -429,9 +480,9 @@ impl Panel {
             {
                 Ok(list) if list.is_empty() => {
                     self.message = tr!(
-                        "Nenhuma GeForce compatível.",
-                        "No compatible GeForce.",
-                        "No hay GeForce compatible."
+                        "Nenhuma GPU compatível.",
+                        "No compatible GPU.",
+                        "No hay GPU compatible."
                     )
                 }
                 Ok(list) => self.offers = list,
@@ -446,9 +497,9 @@ impl Panel {
             let mut job = self.job.take().unwrap();
             self.message = match job.task.take().unwrap().join() {
                 Ok(Ok(_)) => tr!(
-                    "Sessão encerrada • offset P0 original confirmado.",
-                    "Session ended • original P0 offset verified.",
-                    "Sesión finalizada • offset P0 original verificado."
+                    "Sessão encerrada • offset original confirmado.",
+                    "Session ended • original offset verified.",
+                    "Sesión finalizada • offset original verificado."
                 ),
                 Ok(Err(e)) => e.to_string(),
                 Err(_) => tr!(
@@ -469,9 +520,9 @@ impl Panel {
         }
         if ui
             .button(tr!(
-                "Consultar GeForce",
-                "Check GeForce",
-                "Consultar GeForce"
+                "Consultar NVIDIA / Intel",
+                "Check NVIDIA / Intel",
+                "Consultar NVIDIA / Intel"
             ))
             .clicked()
         {

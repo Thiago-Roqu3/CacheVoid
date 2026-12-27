@@ -19,10 +19,11 @@ struct Module {
     }
 };
 
-bool matches(IDXGIAdapter1* adapter, UINT bus, UINT slot) {
+bool matches(IDXGIAdapter1* adapter, UINT bus, UINT slot, UINT vendor) {
     DXGI_ADAPTER_DESC1 desc{};
-    if (FAILED(adapter->GetDesc1(&desc)) || desc.VendorId != 0x10de ||
+    if (FAILED(adapter->GetDesc1(&desc)) || desc.VendorId != vendor ||
         (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) return false;
+    if(vendor==0x8086) return desc.AdapterLuid.LowPart==bus && UINT(desc.AdapterLuid.HighPart)==slot;
     D3DKMT_OPENADAPTERFROMLUID open{};
     open.AdapterLuid = desc.AdapterLuid;
     if (D3DKMTOpenAdapterFromLuid(&open) != 0) return false;
@@ -56,7 +57,7 @@ struct Load {
     ComPtr<ID3D11UnorderedAccessView> view;
     UINT expected[elements];
 
-    bool init(UINT bus, UINT slot) {
+    bool init(UINT bus, UINT slot, UINT vendor) {
         auto factoryFn = dxgi.get<decltype(&CreateDXGIFactory1)>("CreateDXGIFactory1");
         auto deviceFn = d3d.get<decltype(&D3D11CreateDevice)>("D3D11CreateDevice");
         auto compile = compiler.get<decltype(&D3DCompile)>("D3DCompile");
@@ -65,7 +66,7 @@ struct Load {
         ComPtr<IDXGIAdapter1> adapter;
         for (UINT i = 0; ; ++i) {
             if (FAILED(factory->EnumAdapters1(i, adapter.ReleaseAndGetAddressOf()))) return false;
-            if (matches(adapter.Get(), bus, slot)) break;
+            if (matches(adapter.Get(), bus, slot, vendor)) break;
         }
         const D3D_FEATURE_LEVEL level = D3D_FEATURE_LEVEL_11_0;
         if (FAILED(deviceFn(adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, 0, &level, 1,
@@ -97,9 +98,9 @@ struct Load {
 };
 }
 
-extern "C" void* tr_load_create(UINT bus, UINT slot) {
+extern "C" void* tr_load_create(UINT bus, UINT slot, UINT vendor) {
     auto load = new(std::nothrow) Load;
-    if (load && load->init(bus, slot)) return load;
+    if (load && load->init(bus, slot, vendor)) return load;
     delete load;
     return nullptr;
 }
@@ -155,4 +156,88 @@ extern "C" UINT tr_sensors(SensorRow* rows, UINT capacity, UINT vendor) {
         D3DKMTCloseAdapter(&close);
     }
     return count;
+}
+
+#include "../../../vendor/igcl/igcl_api.h"
+#include <cmath>
+namespace {
+struct Intel {
+    Module lib{L"ControlLib.dll"};
+    ctl_api_handle_t api{};
+    ctl_device_adapter_handle_t device{};
+#define IGCL(fn) decltype(&ctl##fn) fn=lib.get<decltype(&ctl##fn)>("ctl" #fn)
+    IGCL(Init);
+    IGCL(Close);
+    IGCL(EnumerateDevices);
+    IGCL(GetDeviceProperties);
+    IGCL(OverclockGetProperties);
+    IGCL(OverclockWaiverSet);
+    IGCL(OverclockGpuFrequencyOffsetGetV2);
+    IGCL(OverclockGpuFrequencyOffsetSetV2);
+    IGCL(PowerTelemetryGet);
+#undef IGCL
+    ~Intel(){ if(api) Close(api); }
+    bool init(UINT index,ctl_device_adapter_properties_t& desc,LUID& luid,UINT* total){
+        if(!Init || !Close || !EnumerateDevices || !GetDeviceProperties || !OverclockGetProperties ||
+           !OverclockWaiverSet || !OverclockGpuFrequencyOffsetGetV2 || !OverclockGpuFrequencyOffsetSetV2 || !PowerTelemetryGet) return false;
+        ctl_init_args_t args{};
+        args.Size=sizeof(args);
+        args.AppVersion=CTL_IMPL_VERSION;
+        args.flags=CTL_INIT_FLAG_USE_LEVEL_ZERO;
+        if(Init(&args,&api)!=CTL_RESULT_SUCCESS || !api) return false;
+        ctl_device_adapter_handle_t list[16]{};
+        UINT count=0;
+        if(EnumerateDevices(api,&count,nullptr)||count>16)return false;
+        *total=count;
+        if(index>=count||
+           EnumerateDevices(api,&count,list)||index>=count) return false;
+        device=list[index];
+        desc.Size=sizeof(desc);
+        desc.pDeviceID=&luid;
+        desc.device_id_size=sizeof(luid);
+        return device && !GetDeviceProperties(device,&desc) && desc.pci_vendor_id==0x8086 &&
+            desc.device_type==CTL_DEVICE_TYPE_GRAPHICS && (luid.LowPart||luid.HighPart);
+    }
+};
+}
+struct IntelId { UINT lo,hi; char name[100]; };
+extern "C" void* tr_intel_open(UINT index,IntelId* id,UINT* total){
+    auto p=new(std::nothrow) Intel;
+    ctl_device_adapter_properties_t desc{};
+    LUID luid{};
+    if(!p || !p->init(index,desc,luid,total)){delete p;return nullptr;}
+    id->lo=luid.LowPart;id->hi=UINT(luid.HighPart);
+    memcpy(id->name,desc.name,100);
+    return p;
+}
+extern "C" void tr_intel_close(Intel* p){delete p;}
+extern "C" int tr_intel_read(Intel* p,int* current,int* ceiling){
+    ctl_oc_properties_t props{};
+    props.Size=sizeof(props);
+    if(p->OverclockGetProperties(p->device,&props)||!props.bSupported)return 0;
+    auto& c=props.gpuFrequencyOffset;
+    double offset=0;
+    if(!c.bSupported || c.units!=CTL_UNITS_FREQUENCY_MHZ || c.Default!=0 ||
+       !(c.min<=0 && c.max>=15 && c.step>=0.01 && c.step<=15) || fmod(15.,c.step)!=0 ||
+       p->OverclockGpuFrequencyOffsetGetV2(p->device,&offset) || !std::isfinite(offset) ||
+       offset<0 || offset>60 || floor(offset)!=offset)return 0;
+    *current=int(offset);*ceiling=c.max>=60?60:int(c.max);
+    return 1;
+}
+extern "C" int tr_intel_accept(Intel* p){return !p->OverclockWaiverSet(p->device);}
+extern "C" int tr_intel_set(Intel* p,int mhz){
+    return mhz>=0 && mhz<=60 && mhz%15==0 && !p->OverclockGpuFrequencyOffsetSetV2(p->device,mhz);
+}
+extern "C" int tr_intel_sample(Intel* p,double* values){
+    ctl_power_telemetry_t t{};
+    t.Size=sizeof(t);
+    if(p->PowerTelemetryGet(p->device,&t))return 0;
+    auto get=[](const ctl_oc_telemetry_item_t& item,ctl_units_t units,double& out){
+        if(!item.bSupported||item.type!=CTL_DATA_TYPE_DOUBLE||item.units!=units)return false;
+        out=item.value.datadouble;
+        return std::isfinite(out)&&out>=0;
+    };
+    return get(t.gpuCurrentTemperature,CTL_UNITS_TEMPERATURE_CELSIUS,values[0]) &&
+           get(t.timeStamp,CTL_UNITS_TIME_SECONDS,values[1]) &&
+           get(t.globalActivityCounter,CTL_UNITS_TIME_SECONDS,values[2]);
 }

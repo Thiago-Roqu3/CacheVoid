@@ -3,6 +3,7 @@ use std::{env, fs, io::Cursor, path::PathBuf, process::Command};
 fn main() {
     println!("cargo:rerun-if-changed=images");
     println!("cargo:rerun-if-changed=src/performance/gpu/load.cpp");
+    println!("cargo:rerun-if-changed=vendor/igcl/igcl_api.h");
     cc::Build::new()
         .cpp(true)
         .file("src/performance/gpu/load.cpp")

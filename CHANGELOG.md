@@ -1,5 +1,10 @@
 # Histórico de versões
 
+## 2.6.2 · Preview 1
+
+- Ajuste experimental de núcleo para Intel integrada e dedicada via IGCL e AMD integrada via ADLX, condicionado às capacidades informadas pelo driver. Sem validação física nesses dispositivos.
+- Proteções de sessão, confirmação, temperatura e restauração. Na AMD integrada o driver precisa terminar o ajuste antes da restauração.
+
 ## 2.6.1 · Preview 1
 
 - GeForce com NVML compatível ganha ajuste automático do núcleo P0 por sessão. Teste interno Direct3D 11, verificação de resultados, monitoramento de temperatura e parada com restauração. Testado na RTX 4060 até +60 MHz com restauração confirmada.
