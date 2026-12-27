@@ -28,6 +28,7 @@ pub struct Monitor {
     memory: Option<(u64, u64)>,
     committed: Option<(u64, u64)>,
     hz: Option<u32>,
+    volumes_at: Option<Instant>,
     volumes: Vec<(PathBuf, u64, u64)>,
     history: std::collections::VecDeque<[Option<f32>; 2]>,
     failed: bool,
@@ -155,6 +156,25 @@ fn memory_info() -> Option<PERFORMANCE_INFORMATION> {
     (unsafe { GetPerformanceInfo(&mut m, size) } != 0 && m.PageSize > 0 && m.PhysicalTotal > 0)
         .then_some(m)
 }
+pub(crate) fn tabs() -> [(usize, String); 6] {
+    let labels = [
+        crate::localized!("Visão geral", "Overview", "Resumen"),
+        crate::localized!("Ajustes", "Settings", "Ajustes"),
+        crate::localized!("Energia", "Power", "Energía"),
+        crate::localized!("Manutenção", "Maintenance", "Mantenimiento"),
+        "Internet".into(),
+        crate::localized!("Inicialização", "Startup", "Inicio"),
+    ];
+    let [overview, settings, power, maintenance, internet, startup] = labels;
+    [
+        (0, overview),
+        (4, internet),
+        (5, startup),
+        (1, settings),
+        (2, power),
+        (3, maintenance),
+    ]
+}
 impl Monitor {
     pub fn offer_energy_plan(&mut self, ui: &egui::Ui) -> bool {
         if self.energy.first_open(ui) {
@@ -163,7 +183,27 @@ impl Monitor {
         }
         false
     }
-    fn sample(&mut self, disks: &[PathBuf]) {
+    pub(crate) fn go_to(&mut self, tab: usize) {
+        self.tab = tab;
+        if tab == 0 {
+            self.lab.page = 0;
+        }
+    }
+    pub(crate) fn usage(&self) -> [Option<f32>; 2] {
+        self.history.back().copied().unwrap_or_default()
+    }
+    pub(crate) fn recent(&self, index: usize) -> impl ExactSizeIterator<Item = Option<f32>> + '_ {
+        self.history
+            .iter()
+            .rev()
+            .take(24)
+            .rev()
+            .map(move |point| point[index])
+    }
+    pub(crate) fn memory_used(&self) -> Option<u64> {
+        self.memory.map(|(free, total)| total.saturating_sub(free))
+    }
+    pub(crate) fn refresh_usage(&mut self) {
         let now = Instant::now();
         if self
             .last
@@ -197,6 +237,24 @@ impl Monitor {
         };
         self.memory = bytes(m.PhysicalAvailable, m.PhysicalTotal);
         self.committed = bytes(m.CommitTotal, m.CommitLimit);
+        if self.last.is_none() || self.cpu.is_none() {
+            self.history.clear();
+        }
+        if self.history.len() == WINDOW {
+            self.history.pop_front();
+        }
+        self.history
+            .push_back([self.cpu, self.memory.and_then(|(f, t)| usage(t, f))]);
+    }
+    fn sample(&mut self, disks: &[PathBuf]) {
+        self.refresh_usage();
+        if self
+            .volumes_at
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.volumes_at = Some(Instant::now());
         use windows_sys::Win32::Graphics::Gdi::{
             DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
         };
@@ -209,14 +267,6 @@ impl Monitor {
                 != 0
                 && mode.dmDisplayFrequency > 1)
                 .then_some(mode.dmDisplayFrequency);
-        if self.last.is_none() || self.cpu.is_none() {
-            self.history.clear();
-        }
-        if self.history.len() == WINDOW {
-            self.history.pop_front();
-        }
-        self.history
-            .push_back([self.cpu, self.memory.and_then(|(f, t)| usage(t, f))]);
         self.volumes = disks
             .iter()
             .filter_map(|p| cache::space(p).map(|(free, total)| (p.clone(), free, total)))
@@ -224,28 +274,25 @@ impl Monitor {
     }
     pub fn show(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(18., 4.);
-            let labels = [
-                crate::localized!("Visão geral", "Overview", "Resumen"),
-                crate::localized!("Ajustes", "Settings", "Ajustes"),
-                crate::localized!("Energia", "Power", "Energía"),
-                crate::localized!("Manutenção", "Maintenance", "Mantenimiento"),
-                "Internet".into(),
-                crate::localized!("Inicialização", "Startup", "Inicio"),
-            ];
+            ui.spacing_mut().item_spacing = vec2(6., 4.);
             let origin = ui.cursor().min;
             let mut targets = [egui::Rect::NOTHING; 6];
-            for i in [0, 4, 5, 1, 2, 3] {
+            for (i, label) in tabs() {
                 let active = self.tab == i;
                 let selected = motion::ease(ui, ui.scope_id().with(("tab", i)), active);
                 let hit = ui.add(
                     egui::Button::new(
-                        RichText::new(&labels[i])
+                        RichText::new(label)
                             .font(bold(15.))
                             .color(motion::mix(MUTED, CYAN, selected)),
                     )
-                    .frame(false)
-                    .min_size(vec2(0., 40.)),
+                    .fill(motion::mix(CARD, Color::from_rgb(16, 56, 81), selected))
+                    .stroke(Stroke::new(
+                        1.,
+                        motion::mix(Color::from_rgb(34, 44, 61), CYAN, selected * 0.6),
+                    ))
+                    .corner_radius(13.)
+                    .min_size(vec2(0., 38.)),
                 );
                 if hit.clicked() {
                     self.tab = i;

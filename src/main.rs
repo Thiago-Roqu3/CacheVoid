@@ -49,6 +49,7 @@ struct App {
     scope: Scope,
     prefs: library::Prefs,
     center: tools::Center,
+    navigation: ui::Navigation,
     before: Vec<(PathBuf, u64, u64)>,
     records: Vec<library::Receipt>,
     source: String,

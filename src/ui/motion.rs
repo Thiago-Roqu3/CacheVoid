@@ -193,28 +193,6 @@ pub(super) fn emblem(ui: &Ui, center: egui::Pos2, size: f32, logo: egui::Texture
         .paint_at(ui, area);
 }
 
-pub(super) fn signature(ui: &Ui, r: Rect, phase: f32, logo: egui::TextureId) {
-    if !ui.is_rect_visible(r) {
-        return;
-    }
-    let p = ui.painter().with_clip_rect(ui.clip_rect().intersect(r));
-    let radius = r.width().min(r.height()) * 0.47;
-    for (i, color) in [CYAN, BLUE, IRIS].into_iter().enumerate() {
-        let start = phase + i as f32 * std::f32::consts::TAU / 3.;
-        arc(&p, r.center(), radius, start, 1.92, 2.5, color);
-        arc(
-            &p,
-            r.center(),
-            radius - 5.,
-            start + 0.35,
-            1.06,
-            1.,
-            color.gamma_multiply(0.6),
-        );
-    }
-    emblem(ui, r.center(), (radius - 8.) * 2., logo);
-}
-
 pub(crate) fn banner(ui: &mut Ui, glyph: &str, title: &str, subtitle: &str, color: C) {
     frame(tint(color), 18).corner_radius(21.).show(ui, |ui| {
         ui.set_width(ui.available_width());

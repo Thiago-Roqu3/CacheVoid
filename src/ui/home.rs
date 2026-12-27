@@ -5,7 +5,14 @@ impl App {
         self.offer_energy_plan(ui);
         let busy = self.job.is_some();
         ui.horizontal(|ui| {
-            ui.label(T::new(crate::l10n::t("Início")).font(bold(30.)));
+            ui.label(
+                T::new(crate::localized!(
+                    "Painel do PC",
+                    "PC dashboard",
+                    "Panel del PC"
+                ))
+                .font(bold(30.)),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if busy {
                     if ui
@@ -29,86 +36,7 @@ impl App {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 ui.add_space(5.);
-                frame(C::from_rgb(16, 20, 30), 22)
-                    .corner_radius(26.)
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        let width = ui.available_width();
-                        let art = (width * 0.34).min(266.);
-                        ui.horizontal(|ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(width - art - 14.);
-                                ui.spacing_mut().item_spacing.y = 4.;
-                                ui.label(
-                                    T::new(crate::localized!(
-                                        "Limpeza  /  {}",
-                                        "Cleanup  /  {}",
-                                        "Limpieza  /  {}",
-                                        self.prefs.profile.label()
-                                    ))
-                                    .font(bold(15.))
-                                    .color(CYAN),
-                                );
-                                let metric = if busy {
-                                    crate::l10n::t("Analisando…").into()
-                                } else {
-                                    amount(self.overview.available)
-                                };
-                                ui.label(T::new(metric).font(bold(39.)));
-                                ui.label(
-                                    T::new(crate::l10n::t(
-                                        "Estimativa sem os apps detectados em uso",
-                                    ))
-                                    .size(13.)
-                                    .color(DIM),
-                                );
-                                ui.add_space(10.);
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.spacing_mut().button_padding = vec2(14., 10.);
-                                    if ui
-                                        .add_enabled(
-                                            !busy && self.overview.available > 0,
-                                            button(crate::l10n::t("Revisar e limpar"), true),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.select_profile();
-                                    }
-                                    if ui
-                                        .add_enabled(
-                                            !busy && !self.rows.is_empty(),
-                                            egui::Button::new(
-                                                T::new(crate::l10n::t("Ver todos os itens"))
-                                                    .color(FG),
-                                            )
-                                            .frame(false),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.scope = Scope::All;
-                                        self.kind = None;
-                                        self.filter.clear();
-                                    }
-                                });
-                            });
-                            let (r, hit) = ui.allocate_exact_size(vec2(art, 164.), Sense::hover());
-                            let hover = motion::ease(ui, hit.id.with("art"), hit.hovered());
-                            let phase = if busy && motion::enabled(ui) {
-                                ui.ctx()
-                                    .request_repaint_after(std::time::Duration::from_millis(33));
-                                self.started
-                                    .map_or(0., |start| start.elapsed().as_secs_f32() * 1.2)
-                            } else {
-                                hover * 0.35
-                            };
-                            motion::signature(
-                                ui,
-                                r,
-                                phase - 0.7 * (1. - progress),
-                                self.logo.as_ref().unwrap().id(),
-                            );
-                        });
-                    });
+                self.cockpit(ui, progress);
                 ui.add_space(3.);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(T::new(crate::l10n::t("Armazenamento")).font(bold(19.)));

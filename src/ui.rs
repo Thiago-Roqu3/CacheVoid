@@ -5,9 +5,9 @@ pub(crate) const CYAN: C = C::from_rgb(99, 225, 243);
 pub(crate) const IRIS: C = C::from_rgb(190, 159, 255);
 const BLUE: C = C::from_rgb(116, 166, 255);
 const FG: C = C::from_rgb(237, 242, 255);
-pub(crate) const CARD: C = C::from_rgb(24, 25, 29);
-const LINE: C = C::from_rgb(49, 50, 55);
-const BASE: C = C::from_rgb(0, 0, 0);
+pub(crate) const CARD: C = C::from_rgb(16, 21, 31);
+const LINE: C = C::from_rgb(39, 50, 68);
+const BASE: C = C::from_rgb(4, 6, 10);
 
 pub fn theme(ctx: &egui::Context) {
     ctx.set_theme(egui::Theme::Dark);
@@ -84,8 +84,15 @@ pub(crate) fn button(label: &str, primary: bool) -> egui::Button<'_> {
             .color(if primary { BASE } else { FG }),
     )
     .fill(if primary { CYAN } else { CARD })
-    .stroke(Stroke::NONE)
-    .corner_radius(24.)
+    .stroke(Stroke::new(
+        1.,
+        if primary {
+            C::from_rgb(140, 239, 255)
+        } else {
+            LINE
+        },
+    ))
+    .corner_radius(16.)
 }
 const OPTIONS: [(tools::Page, &str); 2] = [
     (tools::Page::Settings, "\u{e713}"),
@@ -185,97 +192,10 @@ pub(crate) fn more_options(
         });
     selected
 }
-fn nav(
-    ui: &mut Ui,
-    label: &str,
-    glyph: &str,
-    active: bool,
-    detail: Option<&str>,
-    image: Option<&egui::TextureHandle>,
-) -> bool {
-    let (r, response) = ui.allocate_exact_size(
-        vec2(
-            ui.available_width(),
-            if detail.is_some() { 54. } else { 46. },
-        ),
-        Sense::click(),
-    );
-    let paint = ui.painter();
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, label)
-    });
-    let accent = match glyph {
-        "\u{e8b7}" => C::from_rgb(253, 167, 75),
-        "\u{e774}" => CYAN,
-        "\u{e8ea}" => C::from_rgb(96, 223, 164),
-        "\u{e943}" => IRIS,
-        _ => BLUE,
-    };
-    let anim = motion::ease(ui, response.id.with("active"), active);
-    let color = motion::mix(FG, CYAN, anim * 0.62);
-    let hover = motion::ease(
-        ui,
-        response.id.with("hot"),
-        response.hovered() || response.has_focus(),
-    );
-    if anim + hover > 0. {
-        paint.rect_filled(
-            r,
-            14.,
-            motion::mix(
-                motion::mix(C::from_rgb(14, 15, 18), CARD, hover),
-                C::from_rgb(29, 39, 52),
-                anim,
-            ),
-        );
-        let bar = Rect::from_center_size(r.left_center() + vec2(2., 0.), vec2(3., 24. * anim));
-        paint.rect_filled(bar, 2., CYAN);
-    }
-    let offset = hover * 2. + anim * 3.;
-    let mark = r.left_center() + vec2(23. + offset, 0.);
-    if let Some(texture) = image {
-        let size = 40. + 3. * anim;
-        paint.image(
-            texture.id(),
-            Rect::from_center_size(mark, vec2(size, size)),
-            Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
-            C::WHITE,
-        );
-    } else {
-        paint.circle_filled(
-            mark,
-            14. + hover + anim,
-            motion::mix(tint(accent), tint(CYAN), anim),
-        );
-        paint.text(mark, Align2::CENTER_CENTER, glyph, icon(15.), accent);
-    }
-    paint.text(
-        r.left_center() + vec2(44. + offset, if detail.is_some() { -9. } else { 0. }),
-        Align2::LEFT_CENTER,
-        label,
-        bold(14.),
-        color,
-    );
-    if let Some(free) = detail {
-        paint.text(
-            r.left_center() + vec2(44. + offset, 10.),
-            Align2::LEFT_CENTER,
-            crate::localized!("{free} livres", "{free} free", "{free} libres"),
-            FontId::proportional(12.),
-            DIM,
-        );
-    }
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .clicked()
-}
-fn category(ui: &mut Ui, title: &str) {
-    ui.add_space(12.);
-    ui.horizontal(|ui| {
-        ui.add_space(12.);
-        ui.label(T::new(title).font(bold(13.)).color(DIM));
-    });
-}
+mod navigation;
+pub(crate) use navigation::Navigation;
+mod panel;
+mod tower;
 impl Scope {
     pub(crate) fn title(&self) -> String {
         match self {
@@ -286,6 +206,31 @@ impl Scope {
             Self::Dev => crate::l10n::t("Desenvolvimento").into(),
             Self::All => crate::l10n::t("Todos os discos").into(),
             Self::Disk(p) => crate::localized!("Disco {}", "Drive {}", "Disco {}", p.display()),
+        }
+    }
+}
+impl App {
+    fn visit_scope(&mut self, scope: Scope, restart: bool) {
+        if scope != self.scope || restart {
+            self.center.page = tools::Page::None;
+            self.quick = false;
+        }
+        if !restart
+            && scope != self.scope
+            && overview::full(&scope)
+            && overview::full(&self.scope)
+            && !self.cleaning
+            && (self.job.is_some() || !self.rows.is_empty())
+        {
+            self.scope = scope.clone();
+            self.kind = None;
+            self.filter.clear();
+        }
+        if restart || scope != self.scope {
+            self.custom = false;
+            self.editing_ide = false;
+            self.scope = scope;
+            self.restart();
         }
     }
 }
@@ -320,138 +265,15 @@ impl eframe::App for App {
         let requested = tray::take_request(allow_scan);
         let restart = requested.is_some();
         let mut scope = requested.unwrap_or_else(|| self.scope.clone());
-        egui::Panel::left("menu")
-            .resizable(false)
-            .exact_size(232.)
-            .frame(frame(C::from_rgb(14, 15, 18), 14).stroke(Stroke::new(1_f32, LINE)))
-            .show(root, |ui| {
-                if self.prefs.reduced_motion {
-                    ui.style_mut().animation_time = 0.;
-                }
-                ui.add_space(7.);
-                ui.horizontal(|ui| {
-                    ui.add_space(3.);
-                    ui.image((self.logo.as_ref().unwrap().id(), vec2(44., 44.)));
-                    ui.label(T::new("TR Tweaks").font(bold(23.)).color(FG));
-                });
-                ui.add_space(10.);
-                ui.spacing_mut().item_spacing.y = 4.;
-
-                egui::ScrollArea::vertical()
-                    .id_salt("navigation")
-                    .max_height(ui.available_height() - 34.)
-                    .show(ui, |ui| {
-                        ui.add_enabled_ui(!self.confirm && !self.cleaning_active(), |ui| {
-                            if nav(
-                                ui,
-                                crate::l10n::t("Início"),
-                                "\u{e80f}",
-                                self.center.page == tools::Page::None && scope == Scope::Home,
-                                None,
-                                None,
-                            ) {
-                                self.center.page = tools::Page::None;
-                                scope = Scope::Home;
-                            }
-
-                            use tools::Page;
-                            if nav(
-                                ui,
-                                Page::Performance.label(),
-                                "\u{e9d9}",
-                                self.center.page == Page::Performance,
-                                None,
-                                None,
-                            ) {
-                                self.open_page(Page::Performance);
-                            }
-                            if nav(
-                                ui,
-                                Page::Drivers.label(),
-                                "\u{e895}",
-                                self.center.page == Page::Drivers,
-                                None,
-                                None,
-                            ) {
-                                self.open_page(Page::Drivers);
-                            }
-                            category(ui, crate::l10n::t("Armazenamento"));
-                            if nav(
-                                ui,
-                                crate::l10n::t("Todos os discos"),
-                                "\u{e7f4}",
-                                self.center.page == tools::Page::None && scope == Scope::All,
-                                None,
-                                None,
-                            ) {
-                                self.center.page = tools::Page::None;
-                                scope = Scope::All
-                            }
-                            {
-                                for (p, free) in self.disks.iter().zip(&self.free) {
-                                    let target = Scope::Disk(p.clone());
-                                    if nav(
-                                        ui,
-                                        &target.title(),
-                                        "\u{eda2}",
-                                        self.center.page == tools::Page::None && scope == target,
-                                        Some(free),
-                                        None,
-                                    ) {
-                                        self.center.page = tools::Page::None;
-                                        scope = target
-                                    }
-                                }
-                            }
-                            category(ui, crate::l10n::t("Acesso rápido"));
-                            if nav(
-                                ui,
-                                Page::Settings.label(),
-                                "\u{e713}",
-                                self.center.page == Page::Settings,
-                                None,
-                                None,
-                            ) {
-                                self.open_page(Page::Settings);
-                            }
-                        });
-                    });
-                ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
-                    ui.label(
-                        T::new(format!("   TR Tweaks    v{}", env!("CARGO_PKG_VERSION")))
-                            .size(12.)
-                            .color(DIM),
-                    );
-                    ui.separator();
-                });
-            });
-        if scope != self.scope || restart {
-            self.center.page = tools::Page::None;
-            self.quick = false;
-        }
-        if !restart
-            && scope != self.scope
-            && overview::full(&scope)
-            && overview::full(&self.scope)
-            && !self.cleaning
-            && (self.job.is_some() || !self.rows.is_empty())
-        {
-            self.scope = scope.clone();
-            self.kind = None;
-            self.filter.clear();
-        }
-        if restart || scope != self.scope {
-            self.custom = false;
-            self.editing_ide = false;
-            self.scope = scope;
-            self.restart();
-        }
+        self.sidebar(root, &mut scope, allow_scan);
+        self.visit_scope(scope, restart);
         egui::CentralPanel::default()
-            .frame(frame(BASE, 24))
+            .frame(frame(BASE, 16))
             .show(root, |ui| {
                 if self.prefs.reduced_motion {
                     ui.style_mut().animation_time = 0.;
                 }
+                self.toolbar(ui, allow_scan);
                 let progress = motion::reveal(
                     ui,
                     "main",
@@ -503,7 +325,8 @@ fn arc(
 fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.), Sense::hover());
     let paint = ui.painter();
-    paint.rect_filled(r, 26., CARD);
+    paint.rect_filled(r, 20., C::from_rgb(10, 18, 30));
+    paint.rect_stroke(r, 20., Stroke::new(1., LINE), egui::StrokeKind::Inside);
     let center = r.left_center() + vec2(65., 0.);
     let total = totals[0].0 + totals[1].0;
     let ratio = motion::value(
@@ -513,6 +336,8 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     );
     let turn = std::f32::consts::TAU;
     let top = -turn / 4.;
+    paint.circle_filled(center, 49., BLUE.gamma_multiply(0.08));
+    paint.circle_stroke(center, 49., Stroke::new(1., BLUE.gamma_multiply(0.4)));
     paint.circle_stroke(center, 39., Stroke::new(9_f32, LINE));
     if total > 0 {
         let gap = if ratio > 0. && ratio < 1. { 0.07 } else { 0. };
@@ -527,7 +352,7 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
             IRIS,
         );
     }
-    paint.text(center, Align2::CENTER_CENTER, "\u{eda2}", icon(23.), FG);
+    paint.text(center, Align2::CENTER_CENTER, "\u{e74d}", icon(25.), CYAN);
     let left = r.left_center() + vec2(128., 0.);
     paint.text(
         left - vec2(0., 18.),
@@ -943,7 +768,7 @@ impl App {
                 });
         });
         let visible = self.filtered();
-        let h = (ui.available_height() - 116.).max(72.);
+        let h = (ui.available_height() - 134.).max(55.);
         frame(CARD, 8).corner_radius(22.).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             egui::ScrollArea::vertical()
