@@ -13,7 +13,7 @@
 
 O CacheVoid analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, funciona sem instalação e permite limpar arquivos offline.
 
-**Novidades da [versão 2.2.1](CHANGELOG.md)** · [Desempenho máximo](#dynamic-boost-performance), verificação do estacionamento de núcleos em tempo real e proteção de pastas de código-fonte. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.2.2](CHANGELOG.md)** · [Desempenho máximo](#dynamic-boost-performance), verificação do estacionamento de núcleos em tempo real e proteção de pastas de código-fonte. [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ![Tela inicial do CacheVoid com os maiores caches, o espaço livre e o histórico de uma unidade](docs/inicio.png)
 
@@ -101,7 +101,7 @@ A revisão compara a janela automática TCP do perfil Internet com `Normal`, e R
 
 Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv6. O catálogo foi extraído das seis listas do arquivo DnsJumper.ini fornecido para o projeto (DNS Jumper 2.3, 2023). Ele contém 75 perfis e 146 endereços distintos. Os nomes e os grupos refletem o arquivo original. Verifique se o provedor escolhido ainda opera os endereços e oferece a filtragem esperada.
 
-- **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. O teste faz 5.000 tentativas por IP, alternando os endereços a no máximo uma consulta por segundo no total. Reserve ao menos 1 h 23 min e 20 s por IP. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
+- **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. A prévia mede 5 amostras por IP e serve para comparar provedores. Marque **Completo** e teste o perfil escolhido para habilitar a aplicação após 5.000 tentativas por IP. Até seis endereços são medidos em paralelo, com intervalo mínimo de 200 ms por fila. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
 - Os resultados mostram a mediana das respostas válidas e o número de respostas por endereço. A lista prioriza a taxa de resposta e depois a mediana do primário. A medição não comprova a segurança do provedor.
 - **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\CacheVoid`. O CacheVoid não sobrescreve um valor divergente alterado fora do aplicativo.
 

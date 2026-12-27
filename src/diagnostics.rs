@@ -10,6 +10,7 @@ fn tr(s: Trio) -> &'static str {
     s[usize::from(crate::l10n::language().min(2))]
 }
 struct Report(Trio, &'static str, &'static [&'static str]);
+#[cfg(test)]
 const REPORTS: &[Report] = &[Report(
     ["Plano de energia", "Power plan", "Plan de energía"],
     "powercfg.exe",

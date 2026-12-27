@@ -1,4 +1,4 @@
-use super::{REPORTS, Report, report};
+use super::{Report, report};
 use crate::{
     egui, library, localized,
     performance::system_file,
@@ -24,7 +24,7 @@ struct Change {
     #[serde(default)]
     fixed_limit: bool,
 }
-#[derive(PartialEq)]
+#[derive(PartialEq, Clone)]
 struct Plans {
     current: String,
     choices: Vec<(String, String)>,
@@ -69,12 +69,14 @@ fn parse_plans(list: &str, active: &str) -> io::Result<Plans> {
 }
 fn plans() -> io::Result<Plans> {
     let list = report(&Report([""; 3], "powercfg.exe", &["/list"]))?;
-    let mut state = parse_plans(&list, &report(&REPORTS[0])?)?;
+    let mut state = parse_plans(&list, &profile::active_id()?)?;
     state.undo = library::load(BACKUP)?;
     state.limit = profile::parking_limit()?;
     for (id, _) in &state.choices {
         let name = state.name(id);
-        if (name.eq_ignore_ascii_case(PLAN_NAME) || name.eq_ignore_ascii_case(MAX_PLAN))
+        if (name.eq_ignore_ascii_case(PLAN_NAME)
+            || name.eq_ignore_ascii_case(MAX_PLAN)
+            || state.undo.as_ref().is_some_and(|b| b.new == *id))
             && profile::configured(id)?
         {
             state.verified.push(id.clone());
@@ -254,13 +256,19 @@ fn install(view: &Plans, action: Action<'_>, fix: bool) -> io::Result<Plans> {
         Action::Activate(id) => (None, id.to_owned()),
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
-    let preview = plans()?;
-    if preview.current != view.current
-        || preview.undo != view.undo
-        || !preview.verified.contains(&dest)
-        || preview.limit < 100
+    // Windows may delay listing a freshly duplicated plan or decorate its label.
+    if profile::active_id()? != view.current
+        || library::load::<Option<Change>>(BACKUP)? != view.undo
     {
-        return Err(io::Error::other("Falha ao verificar a configuração de CPU"));
+        return Err(io::Error::other("Plano alterado. Atualize a leitura."));
+    }
+    if profile::parking_limit()? < 100 {
+        return Err(io::Error::other("CPMinCores • limite abaixo de 100%"));
+    }
+    if !profile::configured(&dest)? {
+        return Err(io::Error::other(
+            "O Windows não manteve os parâmetros do plano. Atualize a leitura.",
+        ));
     }
     let previous = view.undo.as_ref();
     let backup = Change {
@@ -306,6 +314,7 @@ pub struct Energy {
     pending: bool,
     restoring: bool,
     parking: Option<(u32, u32)>,
+    cpu: Option<[[Option<u32>; 5]; 2]>,
     sampled: Option<std::time::Instant>,
     msg: String,
     job: Option<JoinHandle<io::Result<Plans>>>,
@@ -333,7 +342,6 @@ impl Energy {
             {
                 Ok(view) => self.state = Some(view),
                 Err(err) => {
-                    self.state = None;
                     self.msg = err.to_string();
                     self.pending = false;
                 }
@@ -349,7 +357,7 @@ impl Energy {
     }
 
     fn apply(&mut self, ui: &egui::Ui) {
-        let Some(view) = self.state.take() else {
+        let Some(view) = self.state.clone() else {
             return;
         };
         self.pending = false;
@@ -498,10 +506,10 @@ impl Energy {
         if !self.msg.is_empty() {
             ui.colored_label(crate::RED, &self.msg);
         }
-        let Some(view) = &self.state else { return };
         let interval = std::time::Duration::from_secs(1);
         if self.sampled.is_none_or(|last| last.elapsed() >= interval) {
             self.parking = profile::parking().ok();
+            self.cpu = profile::cpu_values().ok();
             self.sampled = Some(std::time::Instant::now());
         }
         ui.ctx().request_repaint_after(interval);
@@ -519,6 +527,54 @@ impl Energy {
                 "Estado de núcleos no disponible"
             ));
         }
+        if let Some(rows) = self.cpu {
+            ui.add_space(10.);
+            frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                egui::Grid::new("cpu-plan")
+                    .spacing(egui::vec2(28., 8.))
+                    .show(ui, |ui| {
+                        ui.strong("CPU");
+                        ui.colored_label(CYAN, localized!("Tomada", "AC", "Corriente"));
+                        ui.colored_label(CYAN, localized!("Bateria", "Battery", "Batería"));
+                        ui.end_row();
+                        for (i, label) in [
+                            localized!("Estado mínimo", "Minimum state", "Estado mínimo"),
+                            localized!("Estado máximo", "Maximum state", "Estado máximo"),
+                            localized!(
+                                "Núcleos disponíveis (mín.)",
+                                "Minimum unparked",
+                                "Núcleos disponibles (mín.)"
+                            ),
+                            "Boost".into(),
+                            localized!(
+                                "Preferência de economia",
+                                "Energy preference",
+                                "Preferencia de ahorro"
+                            ),
+                        ]
+                        .iter()
+                        .enumerate()
+                        {
+                            ui.label(label);
+                            for row in rows {
+                                ui.label(match (i, row[i]) {
+                                    (_, None) => "—".into(),
+                                    (3, Some(2)) => {
+                                        localized!("Agressivo", "Aggressive", "Agresivo")
+                                    }
+                                    (3, Some(0)) => localized!("Desligado", "Off", "Desactivado"),
+                                    (3, Some(n)) => format!("Modo {n}"),
+                                    (_, Some(n)) => format!("{n}%"),
+                                });
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+            ui.add_space(10.);
+        }
+        let Some(view) = &self.state else { return };
         frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(

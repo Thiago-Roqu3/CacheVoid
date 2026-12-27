@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 2.2.2 · 26 de dezembro de 2026
+
+- **Discos** reúne os controles de seleção no rodapé da lista. **Desmarcar itens** remove as marcações sem excluir arquivos.
+- **Energia** verifica o novo plano pelo identificador do Windows, sem depender do nome exibido ou da atualização imediata da lista de planos. A tela mostra os estados mínimo e máximo da CPU, o limite de estacionamento de núcleos, o boost e a preferência de energia na tomada e na bateria.
+- **DNS** oferece uma prévia de cinco consultas por endereço e mede até seis endereços em paralelo. Para aplicar, marque **Completo**, teste o perfil escolhido e confirme a alteração. São necessárias 5.000 tentativas e pelo menos 90% de respostas válidas por IP.
+
+Esta versão continua sem exigência de assinatura. Para atualizar, saia pela bandeja, confira o SHA-256 do download e substitua o executável. Preserve a pasta de dados e os backups. O binário não possui assinatura Authenticode.
+
 ## 2.2.1 · 26 de dezembro de 2026
 
 ### Desempenho máximo

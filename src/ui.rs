@@ -931,6 +931,24 @@ impl App {
                 });
         });
         let visible = self.filtered();
+        let h = (ui.available_height() - 116.).max(72.);
+        frame(CARD, 8).corner_radius(22.).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            egui::ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .max_height(h)
+                .id_salt("results")
+                .show_rows(ui, 58., visible.len(), |ui, range| {
+                    if visible.is_empty() {
+                        ui.label(crate::l10n::t("Nenhum resultado para este filtro."));
+                    }
+                    for &i in &visible[range] {
+                        let (entry, on) = &mut self.rows[i];
+                        row(ui, entry, on);
+                    }
+                });
+        });
+        ui.add_space(4.);
         ui.horizontal(|ui| {
             let known = visible
                 .iter()
@@ -947,7 +965,7 @@ impl App {
                         ))
                         .color(CYAN),
                     )
-                    .frame(false),
+                    .corner_radius(10.),
                 )
                 .clicked()
             {
@@ -956,7 +974,7 @@ impl App {
             if ui
                 .add_enabled(
                     !visible.is_empty(),
-                    egui::Button::new(crate::l10n::t("Selecionar tudo")).frame(false),
+                    egui::Button::new(crate::l10n::t("Selecionar tudo")).corner_radius(10.),
                 )
                 .on_hover_text(crate::l10n::t(
                     "Marca todos os itens visíveis, inclusive os de revisão manual.",
@@ -968,7 +986,7 @@ impl App {
             if ui
                 .add_enabled(
                     totals[2].1 > 0,
-                    egui::Button::new(crate::l10n::t("Limpar seleção")).frame(false),
+                    egui::Button::new(crate::l10n::t("Desmarcar itens")).corner_radius(10.),
                 )
                 .clicked()
             {
@@ -989,28 +1007,11 @@ impl App {
             });
         });
         ui.separator();
-        let h = (ui.available_height() - 102.).max(72.);
-        frame(CARD, 8).corner_radius(22.).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.;
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .max_height(h)
-                .id_salt("results")
-                .show_rows(ui, 58., visible.len(), |ui, range| {
-                    if visible.is_empty() {
-                        ui.label(crate::l10n::t("Nenhum resultado para este filtro."));
-                    }
-                    for &i in &visible[range] {
-                        let (entry, on) = &mut self.rows[i];
-                        row(ui, entry, on);
-                    }
-                });
-        });
         ui.add_space(2.);
         ui.horizontal(|ui| {
             ui.label(
                 T::new(crate::localized!(
-                    "{} selecionados   ·   {}",
+                    "Seleção   ·   {}   ·   {}",
                     "{} selected   ·   {}",
                     "{} seleccionados   ·   {}",
                     totals[2].1,

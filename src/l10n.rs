@@ -64,7 +64,7 @@ pub fn t(pt: &'static str) -> &'static str {
             "Includes all visible items, even manual review items.",
             "Incluye todos los elementos visibles, incluso los de revisión manual.",
         ],
-        "Limpar seleção" => ["Clear selection", "Borrar selección"],
+        "Desmarcar itens" => ["Deselect items", "Desmarcar elementos"],
         "Nenhum resultado para este filtro." => [
             "No matches for this filter.",
             "Sin resultados para este filtro.",

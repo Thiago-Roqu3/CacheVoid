@@ -135,26 +135,75 @@ fn probe(addr: SocketAddr, index: u32) -> io::Result<f32> {
 const SAMPLES: usize = 5000;
 struct Run {
     rx: mpsc::Receiver<(IpAddr, Option<f32>)>,
-    _stop: mpsc::Sender<()>,
+    _stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     total: usize,
     done: usize,
 }
-fn start(ips: Vec<IpAddr>, index: u32) -> Run {
-    schedule(ips, Duration::from_secs(1), move |ip| {
+fn start(ips: Vec<IpAddr>, index: u32, full: bool) -> Run {
+    let count = if full { SAMPLES } else { 5 };
+    parallel(ips, count, Duration::from_millis(200), move |ip| {
         probe(SocketAddr::new(ip, 53), index).ok()
     })
 }
+fn parallel(
+    ips: Vec<IpAddr>,
+    count: usize,
+    interval: Duration,
+    measure: impl Fn(IpAddr) -> Option<f32> + Copy + Send + 'static,
+) -> Run {
+    let workers = ips.len().clamp(1, 6);
+    let (run, tx, stop) = Run::empty(ips.len() * count);
+    for i in 0..workers {
+        let chunk = ips.iter().copied().skip(i).step_by(workers).collect();
+        worker(chunk, count, interval, tx.clone(), stop.clone(), measure);
+    }
+    run
+}
+#[cfg(test)]
 fn schedule(
     ips: Vec<IpAddr>,
     interval: Duration,
     measure: impl Fn(IpAddr) -> Option<f32> + Send + 'static,
 ) -> Run {
-    let total = ips.len() * SAMPLES;
-    let (tx, rx) = mpsc::channel();
-    let (stop, cancel) = mpsc::channel();
+    let (run, tx, stop) = Run::empty(ips.len() * SAMPLES);
+    worker(ips, SAMPLES, interval, tx, stop, measure);
+    run
+}
+type Stop = std::sync::Arc<std::sync::atomic::AtomicBool>;
+type Sender = mpsc::Sender<(IpAddr, Option<f32>)>;
+impl Run {
+    fn empty(total: usize) -> (Self, Sender, Stop) {
+        let (tx, rx) = mpsc::channel();
+        let stop = Stop::default();
+        (
+            Run {
+                rx,
+                _stop: stop.clone(),
+                total,
+                done: 0,
+            },
+            tx,
+            stop,
+        )
+    }
+}
+impl Drop for Run {
+    fn drop(&mut self) {
+        self._stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+fn worker(
+    ips: Vec<IpAddr>,
+    count: usize,
+    interval: Duration,
+    tx: Sender,
+    stop: Stop,
+    measure: impl Fn(IpAddr) -> Option<f32> + Send + 'static,
+) {
+    let total = ips.len() * count;
     std::thread::spawn(move || {
         for ip in ips.into_iter().cycle().take(total) {
-            if cancel.try_recv() != Err(mpsc::TryRecvError::Empty) {
+            if stop.load(std::sync::atomic::Ordering::Relaxed) {
                 break;
             }
             let now = Instant::now();
@@ -162,19 +211,18 @@ fn schedule(
             if tx.send((ip, time)).is_err() {
                 break;
             }
-            if cancel.recv_timeout(interval.saturating_sub(now.elapsed()))
-                != Err(mpsc::RecvTimeoutError::Timeout)
-            {
-                break;
+            while now.elapsed() < interval {
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    return;
+                }
+                std::thread::sleep(
+                    interval
+                        .saturating_sub(now.elapsed())
+                        .min(Duration::from_millis(40)),
+                );
             }
         }
     });
-    Run {
-        rx,
-        _stop: stop,
-        total,
-        done: 0,
-    }
 }
 
 struct Adapter {
@@ -341,6 +389,7 @@ pub struct Panel {
     providers: Vec<Provider>,
     v6: bool,
     group: usize,
+    full: bool,
     filter: String,
     results: HashMap<IpAddr, ResultRow>,
     run: Option<Run>,
@@ -427,7 +476,7 @@ impl Panel {
             .collect();
         self.results.retain(|ip, _| !seen.contains(ip));
         if let Some(adapter) = self.adapters.get(self.adapter) {
-            self.run = Some(start(ips, adapter.index));
+            self.run = Some(start(ips, adapter.index, self.full));
         }
     }
     pub fn show(&mut self, ui: &mut Ui) {
@@ -573,7 +622,9 @@ impl Panel {
                         .text(format!("{} / {}", run.done, run.total)),
                 );
                 if ui.button(crate::l10n::t("Cancelar")).clicked() {
-                    self.run = None
+                    self.run = None;
+                    self.results.clear();
+                    self.confirm = None;
                 }
             } else {
                 let n = ids.len();
@@ -594,11 +645,31 @@ impl Panel {
                     self.launch(&ids)
                 }
             }
-            ui.weak(localized!(
-                "5.000 consultas por IP  ·  1/s no total",
-                "5,000 queries per IP  ·  1/s overall",
-                "5.000 consultas por IP  ·  1/s en total"
-            ))
+            ui.add_enabled_ui(self.run.is_none() && !busy, |ui| {
+                if ui
+                    .checkbox(
+                        &mut self.full,
+                        localized!(
+                            "Completo · 5.000/IP",
+                            "Full · 5,000/IP",
+                            "Completo · 5.000/IP"
+                        ),
+                    )
+                    .changed()
+                {
+                    self.results.clear();
+                    self.confirm = None;
+                }
+            });
+            ui.weak(if self.full {
+                localized!(
+                    "Até 6 IPs em paralelo",
+                    "Up to 6 parallel IPs",
+                    "Hasta 6 IP en paralelo"
+                )
+            } else {
+                localized!("Prévia · 5/IP", "Preview · 5/IP", "Vista previa · 5/IP")
+            })
             .on_hover_text(localized!(
                 "example.com  ·  UDP 53  ·  Catálogo de 2023",
                 "example.com  ·  UDP 53  ·  2023 catalog",
@@ -728,7 +799,7 @@ impl Panel {
                             if let Some(ms) = r.median() {
                                 ui.colored_label(
                                     CYAN,
-                                    format!("{ms:.1} ms   •   {}/{SAMPLES}", r.ms.len()),
+                                    format!("{ms:.1} ms   •   {}/{}", r.ms.len(), r.attempts),
                                 );
                             } else {
                                 ui.colored_label(
@@ -833,6 +904,16 @@ mod tests {
         assert!(decoded.old.is_empty());
     }
     #[test]
+    fn preview_counts_each_address_once_per_round() {
+        let ips: Vec<IpAddr> = (1..=68).map(|n| IpAddr::from([127, 0, 0, n])).collect();
+        let run = parallel(ips.clone(), 5, Duration::ZERO, |_| Some(2.));
+        let rows: Vec<_> = run.rx.iter().collect();
+        assert_eq!(run.total, 340);
+        for ip in ips {
+            assert_eq!(rows.iter().filter(|r| r.0 == ip).count(), 5);
+        }
+    }
+    #[test]
     fn scheduling_and_cancel() {
         let ips: Vec<IpAddr> = vec!["127.0.0.1".parse().unwrap(), "::1".parse().unwrap()];
         let run = schedule(ips.clone(), Duration::ZERO, |_| Some(1.));
@@ -841,7 +922,7 @@ mod tests {
         assert!(rows.iter().enumerate().all(|(i, x)| x.0 == ips[i % 2]));
         let run = schedule(ips, Duration::from_secs(60), |_| None);
         run.rx.recv_timeout(Duration::from_secs(2)).unwrap();
-        drop(run._stop);
+        run._stop.store(true, std::sync::atomic::Ordering::Relaxed);
         assert_eq!(
             run.rx.recv_timeout(Duration::from_secs(2)),
             Err(mpsc::RecvTimeoutError::Disconnected)

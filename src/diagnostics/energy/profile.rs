@@ -128,6 +128,31 @@ fn settings_match(scheme: &GUID, apply: bool) -> io::Result<bool> {
     Ok(true)
 }
 
+pub(super) fn active_id() -> io::Result<String> {
+    allocated_guid(|out| unsafe { PowerGetActiveScheme(null_mut(), out) }).map(|id| id_text(&id))
+}
+
+pub(super) fn cpu_values() -> io::Result<[[Option<u32>; 5]; 2]> {
+    let id = allocated_guid(|out| unsafe { PowerGetActiveScheme(null_mut(), out) })?;
+    let mut rows = [[None; 5]; 2];
+    for (i, row) in rows.iter_mut().enumerate() {
+        let read = if i == 0 {
+            PowerReadACValueIndex
+        } else {
+            PowerReadDCValueIndex
+        };
+        for (slot, key) in
+            row.iter_mut()
+                .zip([MINIMUM, MAXIMUM, PARKING_MIN, BOOST_MODE, ENERGY_PREFERENCE])
+        {
+            let mut value = 0;
+            if unsafe { read(null_mut(), &id, &PROCESSOR, &key, &mut value) } == 0 {
+                *slot = Some(value);
+            }
+        }
+    }
+    Ok(rows)
+}
 pub(super) fn configured(id: &str) -> io::Result<bool> {
     let value = u128::from_str_radix(&id.replace('-', ""), 16).map_err(io::Error::other)?;
     settings_match(&GUID::from_u128(value), false)
