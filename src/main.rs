@@ -40,7 +40,6 @@ enum Scope {
     Home,
     Browser,
     Dev,
-    All,
     Disk(PathBuf),
 }
 #[derive(Default)]
@@ -50,9 +49,6 @@ struct App {
     prefs: library::Prefs,
     center: tools::Center,
     navigation: ui::Navigation,
-    before: Vec<(PathBuf, u64, u64)>,
-    records: Vec<library::Receipt>,
-    source: String,
     protected_error: bool,
     acknowledge: bool,
     quick: bool,
@@ -105,21 +101,15 @@ impl App {
         }
         let scope = self.scope.clone();
         let prefs = self.prefs.clone();
-        if self.cleaning {
-            self.before = self
-                .disks
-                .iter()
-                .filter_map(|d| cache::space(d).map(|(free, total)| (d.clone(), free, total)))
-                .collect();
-        }
         let custom = (scope == Scope::Dev && self.custom)
             .then(|| PathBuf::from(self.ide_path.trim().trim_matches('"')));
-        if overview::full(&scope) {
+        if scope == Scope::Home {
             self.overview.available = 0;
             self.overview.candidates.clear();
             self.overview.apps.clear();
         }
         self.overview.refresh(&self.disks);
+        let drive = self.overview.selected().cloned();
         self.rows.clear();
         self.status = if self.cleaning {
             crate::l10n::t("Excluindo e verificando…")
@@ -136,7 +126,7 @@ impl App {
                 Scope::Dev if custom.is_some() => cache::ide::custom(&custom.unwrap(), &stop),
                 Scope::Dev => cache::development(&stop),
                 Scope::Browser => cache::browser_scan(&stop),
-                Scope::Home | Scope::Quick | Scope::All => cache::scan(&cache::disks()?, &stop),
+                Scope::Home | Scope::Quick => cache::scan(drive.as_slice(), &stop),
                 Scope::Disk(root) => cache::scan(&[root], &stop),
             }
         }));
@@ -161,26 +151,15 @@ impl App {
                     .unwrap_or_else(|| p.display().to_string())
             })
             .collect();
+        let drive = self.overview.selected().cloned();
         self.overview.refresh(&self.disks);
+        if !self.cleaning && self.scope == Scope::Home && self.overview.selected() != drive.as_ref()
+        {
+            self.start(vec![]);
+            return;
+        }
         match result {
             Ok(r) if self.cleaning => {
-                let receipt = library::Receipt::measured(
-                    &r.items,
-                    r.errors.len(),
-                    &self.before,
-                    &self.overview.volumes,
-                    self.source.clone(),
-                );
-                self.records.insert(0, receipt);
-                self.records.truncate(100);
-                if library::save("reports.json", &self.records).is_err() {
-                    self.errors
-                        .push(crate::l10n::t("Falha ao gravar histórico").into());
-                }
-                if !r.items.is_empty() {
-                    self.overview
-                        .record(Some(r.items.iter().map(|e| e.bytes).sum()));
-                }
                 self.status = crate::localized!(
                     "{} excluídos   /   {} removidos   /   {} falhas",
                     "{} deleted   /   {} removed   /   {} failures",
@@ -190,7 +169,11 @@ impl App {
                     r.errors.len()
                 );
                 self.errors.extend(r.errors);
-                self.center.page = tools::Page::History;
+                if self.scope == Scope::Home
+                    && let Some(root) = drive
+                {
+                    self.scope = Scope::Disk(root);
+                }
             }
             Ok(mut r) => {
                 r.items.retain(|e| !self.prefs.protected(&e.path));
@@ -204,9 +187,8 @@ impl App {
                 );
                 self.rows = r.items.into_iter().map(|e| (e, false)).collect();
                 self.reindex();
-                if overview::full(&self.scope) {
+                if self.scope == Scope::Home {
                     self.overview.aggregate(&self.rows);
-                    self.overview.record(None);
                     self.apply_profile();
                     if self.quick {
                         self.quick = false;
@@ -314,8 +296,6 @@ fn main() -> eframe::Result {
                 egui::TextureOptions::LINEAR,
             ));
             ui::motion::register_logo(&cc.egui_ctx, app.logo.as_ref().unwrap().id());
-            app.records = library::load("reports.json").unwrap_or_default();
-            app.overview.load();
             app.scope = tray::take_request(true).unwrap_or_default();
             app.start(vec![]);
             if app.protected_error {

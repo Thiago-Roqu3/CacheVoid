@@ -10,7 +10,7 @@ mod checks;
 mod firmware;
 mod rollback;
 mod view;
-const HISTORY: &str = "device-history.json";
+const ROLLBACKS: &str = "driver-rollback.json";
 const INVENTORY: &str = include_str!("drivers/inventory.ps1");
 const CATALOG: &str = include_str!("drivers/catalog.ps1");
 const INSTALL: &str = include_str!("drivers/install.ps1");
@@ -101,11 +101,8 @@ struct Change {
     new: String,
     ok: bool,
 }
-#[derive(Deserialize, Serialize, Default)]
-struct Record {
-    date: String,
-    title: String,
-    detail: String,
+#[derive(Deserialize)]
+struct LegacyRecord {
     items: Vec<Change>,
 }
 #[derive(Deserialize)]
@@ -234,34 +231,34 @@ fn offers() -> io::Result<Vec<Offer>> {
     let all: Vec<Offer> = serde_json::from_str(&shell::run(CATALOG)?)?;
     Ok(all.into_iter().filter(Offer::valid).collect())
 }
-fn perform(action: Action) -> io::Result<String> {
-    let mut history = library::load::<Vec<Record>>(HISTORY)?;
-    let date = crate::overview::now();
-    history.truncate(99);
-    history.insert(
-        0,
-        Record {
-            date,
-            title: action.title(),
-            detail: tr!(
-                "Iniciado. Confira o resultado no Windows.",
-                "Started. Verify in Windows.",
-                "Iniciado. Verifica en Windows."
-            ),
-            items: vec![],
-        },
-    );
-    library::save(HISTORY, &history)?;
-    let result = action.execute();
-    match &result {
-        Ok((msg, items)) => {
-            history[0].detail = msg.clone();
-            history[0].items = items.clone();
-        }
-        Err(err) => history[0].detail = format!("⚠ {}", short(err)),
+fn load_rollbacks() -> io::Result<Vec<Change>> {
+    if let Some(saved) = library::load_optional::<Vec<Change>>(ROLLBACKS, library::MAX_JSON)? {
+        return Ok(rollback_options(saved));
     }
-    library::save(HISTORY, &history)?;
-    result.map(|(s, _)| s)
+    // Old versions stored operations newest first. Leave the original file untouched.
+    let records = library::load::<Vec<LegacyRecord>>("device-history.json")?;
+    Ok(rollback_options(records.into_iter().flat_map(|r| r.items)))
+}
+
+fn perform(action: Action) -> io::Result<String> {
+    if !matches!(action, Action::Install(_) | Action::Rollback(_)) {
+        return action.execute().map(|(message, _)| message);
+    }
+    let mut saved = load_rollbacks()?;
+    library::save(ROLLBACKS, &saved)?;
+    let (message, changes) = action.execute()?;
+    if let Action::Rollback(item) = action {
+        saved.retain(|c| !c.instance.eq_ignore_ascii_case(&item.instance));
+    }
+    let updated = rollback_options(changes.into_iter().chain(saved));
+    if library::save(ROLLBACKS, &updated).is_err() {
+        return Err(io::Error::other(tr!(
+            "{message} · Falha ao salvar os dados de reversão. Confira o dispositivo no Windows.",
+            "{message} · Could not save rollback data. Check the device in Windows.",
+            "{message} · No se pudieron guardar los datos de reversión. Revisa el dispositivo en Windows."
+        )));
+    }
+    Ok(message)
 }
 fn short(e: &io::Error) -> String {
     e.to_string()
@@ -273,6 +270,35 @@ fn short(e: &io::Error) -> String {
         .take(390)
         .collect()
 }
+fn rollback_options(items: impl IntoIterator<Item = Change>) -> Vec<Change> {
+    let mut seen = std::collections::HashSet::new();
+    items
+        .into_iter()
+        .filter(|item| !item.instance.is_empty() && seen.insert(item.instance.to_ascii_lowercase()))
+        .filter(|item| !item.new.is_empty() && item.new != item.old)
+        .collect()
+}
+
+#[test]
+fn only_most_recent_rollback_for_each_device_is_kept() {
+    let change = |id: &str, version: &str| Change {
+        instance: id.into(),
+        name: "Test".into(),
+        old: "1".into(),
+        new: version.into(),
+        ok: true,
+    };
+    let items = rollback_options([
+        change("gpu", "3"),
+        change("GPU", "2"),
+        change("lan", "1"),
+        change("lan", "2"),
+        change("", "2"),
+    ]);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].new, "3");
+}
+
 enum Output {
     Read(Box<Info>),
     Catalog(Vec<Offer>),
@@ -287,7 +313,7 @@ pub(crate) struct Panel {
     offers: Option<Vec<Offer>>,
     bios: Option<firmware::Release>,
     job: Option<JoinHandle<io::Result<Output>>>,
-    log: Vec<Record>,
+    rollbacks: Vec<Change>,
     review: Option<Action>,
     confirm: bool,
     message: String,
@@ -295,7 +321,7 @@ pub(crate) struct Panel {
     filter: String,
     channel: usize,
     working: bool,
-    log_failed: bool,
+    rollback_failed: bool,
 }
 impl Panel {
     fn start(&mut self, job: impl FnOnce() -> io::Result<Output> + Send + 'static) {
@@ -307,9 +333,9 @@ impl Panel {
     }
     fn refresh(&mut self) {
         self.attempted = true;
-        let log = library::load(HISTORY);
-        self.log_failed = log.is_err();
-        self.log = log.unwrap_or_default();
+        let saved = load_rollbacks();
+        self.rollback_failed = saved.is_err();
+        self.rollbacks = saved.unwrap_or_default();
         self.start(|| inventory().map(Box::new).map(Output::Read));
     }
     fn poll(&mut self, ui: &egui::Ui) {

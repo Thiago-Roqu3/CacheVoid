@@ -94,107 +94,9 @@ pub(crate) fn button(label: &str, primary: bool) -> egui::Button<'_> {
     ))
     .corner_radius(16.)
 }
-const OPTIONS: [(tools::Page, &str); 2] = [
-    (tools::Page::Settings, "\u{e713}"),
-    (tools::Page::History, "\u{e81c}"),
-];
-
-pub(crate) fn more_options(
-    ui: &mut Ui,
-    current: tools::Page,
-    reduced: bool,
-) -> Option<tools::Page> {
-    let label = crate::localized!("Mais opções", "More options", "Más opciones");
-    let trigger = ui.add(button(&label, false));
-    let popup = egui::Popup::from_toggle_button_response(&trigger);
-    let open = popup.is_open();
-    let progress = if reduced {
-        1.
-    } else {
-        motion::ease(ui, trigger.id.with("expand"), open)
-    };
-    let mut selected = None;
-    popup
-        .align(egui::RectAlign::BOTTOM_END)
-        .gap(7.)
-        .width(228.)
-        .layout(Layout::top_down(Align::Min))
-        .frame(
-            frame(C::from_rgb(21, 22, 26), 7)
-                .corner_radius(18.)
-                .stroke(Stroke::new(1_f32, LINE)),
-        )
-        .show(|ui| {
-            if reduced {
-                ui.style_mut().animation_time = 0.;
-            }
-            ui.set_width(214.);
-            ui.spacing_mut().item_spacing.y = 2.;
-            for (index, (page, glyph)) in OPTIONS.into_iter().enumerate() {
-                let active = page == current;
-                let (r, hit) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 39.), Sense::click());
-                hit.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::Role::MenuItem,
-                        ui.is_enabled(),
-                        active,
-                        page.label(),
-                    )
-                });
-                let hover =
-                    motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
-                let p = ui.painter();
-                let t = motion::amount_at((progress * 1.45 - index as f32 * 0.07).max(0.));
-                let base = if active {
-                    C::from_rgb(38, 40, 46)
-                } else {
-                    C::from_rgb(21, 22, 26)
-                };
-                p.rect_filled(r, 12., motion::mix(base, C::from_rgb(49, 51, 58), hover));
-                let start = r.left_center() + vec2(21. + hover * 2., -4. * (1. - t));
-                let alpha = 0.55 + 0.45 * t;
-                p.text(
-                    start,
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    icon(16.),
-                    if active { CYAN } else { DIM }.gamma_multiply(alpha),
-                );
-                p.text(
-                    start + vec2(22., 0.),
-                    Align2::LEFT_CENTER,
-                    page.label(),
-                    if active {
-                        bold(15.)
-                    } else {
-                        FontId::proportional(15.)
-                    },
-                    FG.gamma_multiply(alpha),
-                );
-                if active {
-                    p.text(
-                        r.right_center() - vec2(19., 0.),
-                        Align2::CENTER_CENTER,
-                        "\u{e73e}",
-                        icon(12. + 2. * t),
-                        CYAN,
-                    );
-                }
-                if hit
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    selected = Some(page);
-                    ui.close();
-                }
-            }
-        });
-    selected
-}
 mod navigation;
 pub(crate) use navigation::Navigation;
-mod panel;
+pub(crate) mod panel;
 mod tower;
 impl Scope {
     pub(crate) fn title(&self) -> String {
@@ -204,7 +106,6 @@ impl Scope {
             Self::Browser => crate::l10n::t("Navegadores").into(),
             Self::Home => crate::l10n::t("Início").into(),
             Self::Dev => crate::l10n::t("Desenvolvimento").into(),
-            Self::All => crate::l10n::t("Todos os discos").into(),
             Self::Disk(p) => crate::localized!("Disco {}", "Drive {}", "Disco {}", p.display()),
         }
     }
@@ -214,19 +115,26 @@ impl App {
         if scope != self.scope || restart {
             self.center.page = tools::Page::None;
             self.quick = false;
-        }
-        if !restart
-            && scope != self.scope
-            && overview::full(&scope)
-            && overview::full(&self.scope)
-            && !self.cleaning
-            && (self.job.is_some() || !self.rows.is_empty())
-        {
-            self.scope = scope.clone();
-            self.kind = None;
-            self.filter.clear();
-        }
-        if restart || scope != self.scope {
+            if let Scope::Disk(path) = &scope {
+                if !restart
+                    && self.scope == Scope::Home
+                    && !self.cleaning
+                    && self.overview.selected() == Some(path)
+                {
+                    self.scope = scope;
+                    self.kind = None;
+                    self.filter.clear();
+                    return;
+                }
+                if let Some(index) = self
+                    .overview
+                    .volumes
+                    .iter()
+                    .position(|(root, _, _)| root == path)
+                {
+                    self.overview.drive = index;
+                }
+            }
             self.custom = false;
             self.editing_ide = false;
             self.scope = scope;
@@ -237,7 +145,7 @@ impl App {
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         if tray::hidden() {
-            // Persist completed cleanups even if the window stays minimized.
+            // Collect the result even when the window stays minimized.
             if self.cleaning_active() {
                 if self.job.as_ref().is_some_and(|job| job.is_finished()) {
                     self.poll(ctx);
@@ -588,7 +496,7 @@ impl App {
                 Scope::Temp => "\u{e74d}",
                 Scope::Browser => "\u{e774}",
                 Scope::Dev => "\u{e943}",
-                Scope::Disk(_) | Scope::All => "\u{eda2}",
+                Scope::Disk(_) => "\u{eda2}",
                 _ => "\u{e945}",
             };
             ui.label(T::new(glyph).font(icon(22.)).color(CYAN));
@@ -865,7 +773,6 @@ impl App {
                     )
                     .clicked()
                 {
-                    self.source = "Manual".into();
                     self.acknowledge = false;
                     self.confirm = true;
                 }
@@ -996,65 +903,6 @@ pub(crate) fn test_frame(
     // Headless tests inspect shapes and events without a renderer to upload textures.
     frame.textures_delta.clear();
     frame
-}
-
-#[test]
-fn more_options_opens_selects_and_closes() {
-    let ctx = egui::Context::default();
-    theme(&ctx);
-    let mut page = tools::Page::Settings;
-    let mut draw = |events| {
-        let output = crate::ui::test_frame(
-            &ctx,
-            egui::RawInput {
-                events,
-                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(720., 560.))),
-                ..Default::default()
-            },
-            |root| {
-                egui::CentralPanel::default().show(root, |ui| {
-                    ui.horizontal(|ui| {
-                        if let Some(next) = more_options(ui, page, true) {
-                            page = next;
-                        }
-                    });
-                });
-            },
-        );
-        (output, page)
-    };
-    let center = |out: &egui::FullOutput, name: &str| {
-        out.shapes.iter().find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == name => {
-                Some(text.pos + text.galley.size() / 2.)
-            }
-            _ => None,
-        })
-    };
-    let click = |pos, pressed| {
-        vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
-        ]
-    };
-    let trigger = center(
-        &draw(vec![]).0,
-        &crate::localized!("Mais opções", "More options", "Más opciones"),
-    )
-    .unwrap();
-    for pressed in [true, false] {
-        draw(click(trigger, pressed));
-    }
-    draw(vec![]);
-    let history = center(&draw(vec![]).0, tools::Page::History.label()).unwrap();
-    draw(click(history, true));
-    assert!(draw(click(history, false)).1 == tools::Page::History);
-    assert!(!egui::Popup::is_any_open(&ctx));
 }
 
 #[cfg(test)]

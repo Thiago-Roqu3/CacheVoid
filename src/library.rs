@@ -4,7 +4,6 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -16,16 +15,6 @@ pub enum Profile {
     Balanced,
     Deep,
     Custom,
-}
-impl Profile {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Quick => crate::l10n::t("Rápida"),
-            Self::Balanced => crate::l10n::t("Padrão"),
-            Self::Deep => crate::l10n::t("Profunda"),
-            Self::Custom => crate::l10n::t("Personalizada"),
-        }
-    }
 }
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -121,7 +110,7 @@ fn local_file(root: &Path, name: &str) -> io::Result<PathBuf> {
         Err(e) => Err(e),
     }
 }
-const MAX_JSON: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_JSON: u64 = 8 * 1024 * 1024;
 fn read_json<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> io::Result<T> {
     use std::{
         io::Read,
@@ -228,46 +217,6 @@ impl Prefs {
         })
     }
 }
-#[derive(Default, Serialize, Deserialize)]
-pub struct Receipt {
-    pub date: String,
-    pub count: usize,
-    pub failed: usize,
-    pub bytes: u64,
-    pub by_drive: BTreeMap<String, (u64, u64)>,
-    pub groups: BTreeMap<String, u64>,
-    #[serde(default)]
-    pub profile: String,
-}
-impl Receipt {
-    pub fn measured(
-        items: &[Entry],
-        failed: usize,
-        before: &[(PathBuf, u64, u64)],
-        after: &[(PathBuf, u64, u64)],
-        profile: String,
-    ) -> Self {
-        let mut result = Self {
-            date: overview::now(),
-            count: items.len(),
-            failed,
-            profile,
-            ..Default::default()
-        };
-        for entry in items {
-            *result.groups.entry(app_name(&entry.path)).or_default() += entry.bytes;
-            result.bytes += entry.bytes;
-        }
-        for (drive, old, _) in before {
-            if let Some((_, free, _)) = after.iter().find(|(p, _, _)| p == drive) {
-                result
-                    .by_drive
-                    .insert(drive.display().to_string(), (*old, *free));
-            }
-        }
-        result
-    }
-}
 #[test]
 fn local_data_is_bounded_and_confined() {
     let dir = tempfile::tempdir().unwrap();
@@ -299,15 +248,4 @@ fn exclusion_in_both_directions() {
         assert!(p.protected(Path::new(f)))
     }
     assert!(!p.protected(Path::new("C:/folder/archive2")));
-}
-#[test]
-fn report_keeps_negative_variation() {
-    let r = Receipt::measured(
-        &[],
-        1,
-        &[("C:/".into(), 77, 100)],
-        &[("C:/".into(), 20, 100)],
-        String::new(),
-    );
-    assert_eq!(r.by_drive["C:/"], (77, 20));
 }

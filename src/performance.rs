@@ -156,23 +156,19 @@ fn memory_info() -> Option<PERFORMANCE_INFORMATION> {
     (unsafe { GetPerformanceInfo(&mut m, size) } != 0 && m.PageSize > 0 && m.PhysicalTotal > 0)
         .then_some(m)
 }
-pub(crate) fn tabs() -> [(usize, String); 6] {
-    let labels = [
-        crate::localized!("Visão geral", "Overview", "Resumen"),
-        crate::localized!("Ajustes", "Settings", "Ajustes"),
-        crate::localized!("Energia", "Power", "Energía"),
-        crate::localized!("Manutenção", "Maintenance", "Mantenimiento"),
-        "Internet".into(),
-        crate::localized!("Inicialização", "Startup", "Inicio"),
-    ];
-    let [overview, settings, power, maintenance, internet, startup] = labels;
+pub(crate) fn tabs() -> [(usize, &'static str, String); 6] {
+    use crate::localized as tr;
     [
-        (0, overview),
-        (4, internet),
-        (5, startup),
-        (1, settings),
-        (2, power),
-        (3, maintenance),
+        (0, "\u{e9d9}", tr!("Visão geral", "Overview", "Resumen")),
+        (4, "\u{e701}", "Internet".into()),
+        (5, "\u{e768}", tr!("Inicialização", "Startup", "Inicio")),
+        (1, "\u{e713}", tr!("Ajustes", "Settings", "Ajustes")),
+        (2, "\u{e945}", tr!("Energia", "Power", "Energía")),
+        (
+            3,
+            "\u{e90f}",
+            tr!("Manutenção", "Maintenance", "Mantenimiento"),
+        ),
     ]
 }
 impl Monitor {
@@ -273,48 +269,19 @@ impl Monitor {
             .collect();
     }
     pub fn show(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6., 4.);
-            let origin = ui.cursor().min;
-            let mut targets = [egui::Rect::NOTHING; 6];
-            for (i, label) in tabs() {
-                let active = self.tab == i;
-                let selected = motion::ease(ui, ui.scope_id().with(("tab", i)), active);
-                let hit = ui.add(
-                    egui::Button::new(
-                        RichText::new(label)
-                            .font(bold(15.))
-                            .color(motion::mix(MUTED, CYAN, selected)),
-                    )
-                    .fill(motion::mix(CARD, Color::from_rgb(16, 56, 81), selected))
-                    .stroke(Stroke::new(
-                        1.,
-                        motion::mix(Color::from_rgb(34, 44, 61), CYAN, selected * 0.6),
-                    ))
-                    .corner_radius(13.)
-                    .min_size(vec2(0., 38.)),
-                );
-                if hit.clicked() {
-                    self.tab = i;
-                }
+        let actions = tabs();
+        let origin = ui.cursor().min;
+        let mut targets = [egui::Rect::NOTHING; 6];
+        ui.columns(actions.len(), |cols| {
+            for (col, (i, glyph, label)) in cols.iter_mut().zip(actions) {
+                let hit = crate::ui::panel::tile(col, glyph, &label, self.tab == i);
                 targets[i] = hit.rect;
-                let t = motion::ease(
-                    ui,
-                    hit.id.with("line"),
-                    !active && (hit.hovered() || hit.has_focus()),
-                );
-                if t > 0. {
-                    ui.painter().hline(
-                        hit.rect
-                            .shrink2(vec2(hit.rect.width() * (1. - t) * 0.5, 0.))
-                            .x_range(),
-                        hit.rect.bottom(),
-                        Stroke::new(1.5_f32, MUTED.gamma_multiply(t)),
-                    );
+                if hit.clicked() {
+                    self.go_to(i);
                 }
             }
-            motion::tab_indicator(ui, origin, targets[self.tab]);
         });
+        motion::tab_indicator(ui, origin, targets[self.tab]);
         ui.add_space(8.);
         crate::ui::motion::reveal(ui, "performance", self.tab);
         if self.tab != 0 {
@@ -344,7 +311,7 @@ impl Monitor {
             3 => return self.diag.maintenance(ui),
             _ => {}
         }
-        motion::reveal(ui, "overview-mode", self.lab.page);
+        let progress = motion::reveal(ui, "overview-mode", self.lab.page);
         if self.lab.page != 0 {
             if self.lab.page == 1 {
                 self.sample(disks);
@@ -360,23 +327,41 @@ impl Monitor {
         let memory = self.memory.map_or_else(String::new, |(free, total)| {
             format!("{} / {}", amount(total.saturating_sub(free)), amount(total))
         });
-        self.review_ui(ui);
         let n = self.history.len();
-        ui.columns(2, |cols| {
-            chart(
-                &mut cols[0],
-                "CPU",
-                if self.cpu.is_none() {
-                    crate::localized!("Medindo…", "Measuring…", "Midiendo…")
-                } else {
-                    crate::localized!("Últimos {n} s", "Last {n} s", "Últimos {n} s")
-                },
-                &self.history,
-                0,
-                CYAN,
-            );
-            chart(&mut cols[1], t("Memória"), memory, &self.history, 1, IRIS);
-        });
+        let with_case = ui.available_width() >= 800.;
+        frame(Color::from_rgb(8, 14, 24), 12)
+            .corner_radius(24.)
+            .stroke(Stroke::new(1., Color::from_rgb(37, 58, 81)))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.columns(if with_case { 3 } else { 2 }, |cols| {
+                    chart(
+                        &mut cols[0],
+                        "CPU",
+                        if self.cpu.is_none() {
+                            crate::localized!("Medindo…", "Measuring…", "Midiendo…")
+                        } else {
+                            crate::localized!("Últimos {n} s", "Last {n} s", "Últimos {n} s")
+                        },
+                        &self.history,
+                        0,
+                        CYAN,
+                    );
+                    if with_case {
+                        crate::ui::panel::monitor_case(&mut cols[1], progress);
+                    }
+                    chart(
+                        cols.last_mut().unwrap(),
+                        t("Memória"),
+                        memory,
+                        &self.history,
+                        1,
+                        IRIS,
+                    );
+                });
+            });
+        ui.add_space(4.);
+        self.review_ui(ui);
         ui.add_space(6.);
         frame(CARD,14).corner_radius(18.).show(ui,|ui|{
             ui.set_width(ui.available_width());

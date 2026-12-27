@@ -293,13 +293,13 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
 impl Panel {
     pub(crate) fn show(&mut self, ui: &mut Ui) {
         self.poll(ui);
-        if self.log_failed {
+        if self.rollback_failed {
             ui.colored_label(
                 crate::RED,
                 tr!(
-                    "Histórico ilegível. Alterações bloqueadas até recuperar device-history.json.",
-                    "Unreadable history. Restore device-history.json before making changes.",
-                    "Historial ilegible. Recupera device-history.json para realizar cambios."
+                    "Não foi possível ler os dados de reversão dos drivers. Alterações bloqueadas.",
+                    "Cannot read driver rollback data. Changes are blocked.",
+                    "No se pueden leer los datos de reversión. Cambios bloqueados."
                 ),
             );
         }
@@ -321,7 +321,6 @@ impl Panel {
                 tr!("Visão geral", "Overview", "Resumen"),
                 tr!("Drivers", "Drivers", "Controladores"),
                 "Hardware".into(),
-                tr!("Histórico", "History", "Historial"),
             ]
             .iter()
             .enumerate()
@@ -380,23 +379,18 @@ impl Panel {
             .id_salt(("devices", self.tab))
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                if self.tab == 3 {
-                    if self.log.is_empty() {
-                        ui.weak(tr!(
-                            "Ainda não há operações.",
-                            "No operations yet.",
-                            "No hay operaciones."
-                        ));
-                    }
-                    for entry in &self.log {
-                        card(ui, &entry.title, |ui| {
-                            ui.weak(&entry.date);
-                            ui.label(&entry.detail);
-                            for item in &entry.items {
-                                ui.label(format!("{}   {} → {}", item.name, item.old, item.new));
+                if self.tab == 1 && !self.rollbacks.is_empty() {
+                    egui::CollapsingHeader::new(tr!(
+                        "Reverter driver",
+                        "Roll back driver",
+                        "Revertir controlador"
+                    ))
+                    .show(ui, |ui| {
+                        for item in &self.rollbacks {
+                            ui.horizontal_wrapped(|ui| {
                                 if ui
                                     .add_enabled(
-                                        !busy && !item.new.is_empty() && item.old != item.new,
+                                        !busy,
                                         egui::Button::new(tr!(
                                             "Reverter pelo Windows",
                                             "Windows rollback",
@@ -407,10 +401,10 @@ impl Panel {
                                 {
                                     action = Some(Action::Rollback(item.clone()));
                                 }
-                            }
-                        });
-                    }
-                    return;
+                                ui.label(&item.name);
+                            });
+                        }
+                    });
                 }
                 let Some(d) = &self.info else {
                     return;
@@ -539,7 +533,7 @@ impl Panel {
             self.bios = None;
             self.start(|| firmware::Release::latest().map(Output::Bios));
         }
-        if !self.log_failed && action.is_some() {
+        if !self.rollback_failed && action.is_some() {
             self.review = action;
             self.confirm = false;
         }
@@ -561,9 +555,9 @@ fn render_tabs_and_confirmations() {
         }),
         ..Default::default()
     };
-    for tab in 0..5 {
+    for tab in 0..4 {
         panel.tab = tab;
-        if tab == 4 {
+        if tab == 3 {
             panel.review = Some(Action::Memory(true));
         }
         let frame = crate::ui::test_frame(

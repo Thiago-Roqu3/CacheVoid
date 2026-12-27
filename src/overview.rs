@@ -1,7 +1,6 @@
-use super::{Scope, cache};
+use super::cache;
 use std::{
     collections::HashMap,
-    fs, io,
     path::{Path, PathBuf},
 };
 
@@ -9,17 +8,9 @@ use std::{
 pub struct Overview {
     pub drive: usize,
     pub volumes: Vec<(PathBuf, u64, u64)>,
-    pub history: Vec<Sample>,
-    pub last: Option<(String, u64)>,
     pub apps: Vec<(String, u64)>,
     pub available: u64,
     pub candidates: Vec<usize>,
-    pub save_failed: bool,
-}
-pub struct Sample {
-    pub when: String,
-    pub drive: String,
-    pub free: u64,
 }
 
 pub fn now() -> String {
@@ -30,10 +21,6 @@ pub fn now() -> String {
         "{:02}/{:02}/{:04} {:02}:{:02}",
         t.wDay, t.wMonth, t.wYear, t.wHour, t.wMinute
     )
-}
-
-fn file() -> io::Result<PathBuf> {
-    crate::library::data("history.tsv")
 }
 
 pub fn owner(p: &Path) -> Option<String> {
@@ -67,14 +54,20 @@ pub fn owner(p: &Path) -> Option<String> {
 }
 
 impl Overview {
+    pub fn selected(&self) -> Option<&PathBuf> {
+        self.volumes.get(self.drive).map(|(path, _, _)| path)
+    }
     pub fn refresh(&mut self, disks: &[PathBuf]) {
+        let selected = self.selected().cloned();
         self.volumes = disks
             .iter()
             .filter_map(|d| cache::space(d).map(|(free, total)| (d.clone(), free, total)))
             .collect();
-        if self.drive >= self.volumes.len() {
-            self.drive = 0;
-        }
+        self.drive = self
+            .volumes
+            .iter()
+            .position(|(root, _, _)| Some(root) == selected.as_ref())
+            .unwrap_or(0);
     }
     pub fn aggregate(&mut self, rows: &[(cache::Entry, bool)]) {
         let mut groups = HashMap::new();
@@ -96,62 +89,4 @@ impl Overview {
         self.apps = groups.into_iter().collect();
         self.apps.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     }
-    fn decode(&mut self, text: &str) {
-        for line in text.lines() {
-            let mut fields = line.split('\t');
-            if let (Some(key), Some(date), Some(n)) = (fields.next(), fields.next(), fields.next())
-                && let Ok(value) = n.parse()
-            {
-                if key == "clean" {
-                    self.last = Some((date.to_owned(), value));
-                } else if key.len() == 3 {
-                    self.history.push(Sample {
-                        when: date.into(),
-                        drive: key.into(),
-                        free: value,
-                    });
-                }
-            }
-        }
-    }
-    pub fn load(&mut self) {
-        if let Ok(text) = file().and_then(fs::read_to_string) {
-            self.decode(&text)
-        }
-    }
-    pub fn record(&mut self, cleaned: Option<u64>) {
-        let when = now();
-        if let Some(bytes) = cleaned {
-            self.last = Some((when.clone(), bytes));
-        }
-        for (drive, free, _) in &self.volumes {
-            let label = drive.display().to_string();
-            self.history.push(Sample {
-                when: when.clone(),
-                drive: label,
-                free: *free,
-            });
-        }
-        let mut text = String::new();
-        if let Some((date, n)) = &self.last {
-            text.push_str(&format!("clean\t{date}\t{n}\n"))
-        }
-        let n = self.history.len().saturating_sub(180);
-        self.history.drain(..n);
-        for s in &self.history {
-            text.push_str(&format!("{}\t{}\t{}\n", s.drive, s.when, s.free))
-        }
-        self.save_failed = file().and_then(|f| fs::write(f, text)).is_err();
-    }
-}
-pub fn full(scope: &Scope) -> bool {
-    matches!(scope, Scope::Home | Scope::All)
-}
-
-#[test]
-fn history_skips_invalid_data() {
-    let mut overview = Overview::default();
-    overview.decode("clean\t26/12/2026 10:00\t42\nC:\\\t26/12/2026 10:00\t2048\nbroken\n");
-    assert_eq!(overview.last.unwrap().1, 42);
-    assert_eq!(overview.history[0].free, 2048);
 }

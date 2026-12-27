@@ -3,6 +3,8 @@ use crate::{l10n::t, localized as tr};
 impl App {
     pub(super) fn cockpit(&mut self, ui: &mut Ui, progress: f32) {
         let busy = self.job.is_some();
+        let drive = self.overview.selected().cloned();
+        let mut open_disk = false;
         let wide = ui.available_width() > 740.;
         frame(C::from_rgb(8, 14, 24), 18)
             .stroke(Stroke::new(1., C::from_rgb(37, 58, 81)))
@@ -41,15 +43,13 @@ impl App {
                         |ui| {
                             ui.set_width(left);
                             ui.add_space((height - 206.).max(0.) * 0.5);
-                            ui.label(
-                                T::new(tr!(
-                                    "LIMPEZA DE CACHE",
-                                    "CACHE CLEANUP",
-                                    "LIMPIEZA DE CACHÉ"
-                                ))
-                                .font(bold(12.))
-                                .color(CYAN),
-                            );
+                            let label =
+                                tr!("LIMPEZA DE CACHE", "CACHE CLEANUP", "LIMPIEZA DE CACHÉ");
+                            let title = match &drive {
+                                Some(root) => format!("{label}   ·   {}", root.display()),
+                                None => label,
+                            };
+                            ui.label(T::new(title).font(bold(12.)).color(CYAN));
                             let metric = if busy {
                                 t("Analisando…").into()
                             } else {
@@ -74,18 +74,22 @@ impl App {
                             }
                             if ui
                                 .add_enabled(
-                                    !busy && !self.rows.is_empty(),
+                                    drive.is_some(),
                                     egui::Button::new(
-                                        T::new(t("Ver todos os itens")).color(BLUE).font(bold(14.)),
+                                        T::new(tr!(
+                                            "Ver itens do disco",
+                                            "View drive items",
+                                            "Ver elementos del disco"
+                                        ))
+                                        .color(BLUE)
+                                        .font(bold(14.)),
                                     )
                                     .frame(false)
                                     .min_size(vec2(170., 32.)),
                                 )
                                 .clicked()
                             {
-                                self.scope = Scope::All;
-                                self.kind = None;
-                                self.filter.clear();
+                                open_disk = true;
                             }
                         },
                     );
@@ -169,9 +173,7 @@ impl App {
                                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                                         .clicked()
                                 {
-                                    self.scope = Scope::All;
-                                    self.kind = None;
-                                    self.filter.clear();
+                                    open_disk = true;
                                 }
                                 if open {
                                     self.go_to_tab(0);
@@ -183,56 +185,74 @@ impl App {
             });
         ui.add_space(3.);
         self.shortcuts(ui);
+        if open_disk && let Some(root) = drive {
+            self.visit_scope(Scope::Disk(root), false);
+        }
     }
 
     fn shortcuts(&mut self, ui: &mut Ui) {
-        let actions = [
-            (0, "\u{e9d9}", tr!("Ao vivo", "Live", "En vivo")),
-            (4, "\u{e701}", "Internet".to_owned()),
-            (5, "\u{e768}", tr!("Inicialização", "Startup", "Inicio")),
-            (2, "\u{e945}", tr!("Energia", "Power", "Energía")),
-            (
-                3,
-                "\u{e90f}",
-                tr!("Manutenção", "Maintenance", "Mantenimiento"),
-            ),
-        ];
-        ui.columns(actions.len(), |cols| {
-            for (col, (tab, glyph, name)) in cols.iter_mut().zip(actions) {
-                let (r, hit) =
-                    col.allocate_exact_size(vec2(col.available_width(), 66.), Sense::click());
-                let t = motion::ease(col, hit.id.with("action"), hit.hovered() || hit.has_focus());
-                let p = col.painter();
-                p.rect_filled(r, 16., motion::mix(CARD, C::from_rgb(13, 45, 76), t));
-                p.rect_stroke(
-                    r,
-                    16.,
-                    Stroke::new(1., motion::mix(LINE, CYAN, t * 0.78)),
-                    egui::StrokeKind::Inside,
-                );
-                p.text(
-                    r.center() - vec2(0., 11. + 2. * t),
-                    Align2::CENTER_CENTER,
-                    glyph,
-                    icon(21.),
-                    motion::mix(BLUE, CYAN, t),
-                );
-                p.text(
-                    r.center() + vec2(0., 14.),
-                    Align2::CENTER_CENTER,
-                    &name,
-                    bold(if r.width() < 125. { 12. } else { 13. }),
-                    FG,
-                );
-                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &name));
-                if hit
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    self.go_to_tab(tab);
+        let actions = crate::performance::tabs();
+        let mut target = None;
+        ui.columns(actions.len() - 1, |cols| {
+            for (col, (tab, glyph, mut name)) in cols
+                .iter_mut()
+                .zip(actions.into_iter().filter(|a| a.0 != 1))
+            {
+                if tab == 0 {
+                    name = tr!("Ao vivo", "Live", "En vivo");
+                }
+                if tile(col, glyph, &name, false).clicked() {
+                    target = Some(tab);
                 }
             }
         });
+        if let Some(tab) = target {
+            self.go_to_tab(tab);
+        }
+    }
+}
+
+pub(crate) fn tile(ui: &mut Ui, glyph: &str, name: &str, active: bool) -> egui::Response {
+    let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 66.), Sense::click());
+    let hover = motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
+    let t = motion::ease(ui, hit.id.with("action"), active).max(hover * 0.65);
+    let p = ui.painter();
+    p.rect_filled(r, 16., motion::mix(CARD, C::from_rgb(13, 55, 81), t));
+    p.rect_stroke(
+        r,
+        16.,
+        Stroke::new(1., motion::mix(LINE, CYAN, t * 0.78)),
+        egui::StrokeKind::Inside,
+    );
+    p.text(
+        r.center() - vec2(0., 11. + 2. * hover),
+        Align2::CENTER_CENTER,
+        glyph,
+        icon(21.),
+        motion::mix(BLUE, CYAN, t),
+    );
+    let size = if r.width() < 105. {
+        11.5
+    } else if r.width() < 125. {
+        12.
+    } else {
+        13.
+    };
+    p.text(
+        r.center() + vec2(0., 14.),
+        Align2::CENTER_CENTER,
+        name,
+        bold(size),
+        motion::mix(FG, CYAN, t),
+    );
+    hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub(crate) fn monitor_case(ui: &mut Ui, progress: f32) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 188.), Sense::hover());
+    if let Some(logo) = motion::logo(ui) {
+        tower::paint(ui, rect, logo, progress, false);
     }
 }
 

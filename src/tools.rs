@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    library::{self, Receipt},
+    library,
     ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
 };
 use egui::{ScrollArea, Ui};
@@ -11,7 +11,6 @@ pub enum Page {
     None,
     Performance,
     Drivers,
-    History,
     Settings,
 }
 impl Page {
@@ -20,7 +19,6 @@ impl Page {
             Self::None => crate::l10n::t("Voltar"),
             Self::Drivers => crate::l10n::t("Atualizações"),
             Self::Performance => crate::l10n::t("Otimização do PC"),
-            Self::History => crate::l10n::t("Histórico"),
             Self::Settings => crate::l10n::t("Ajustes"),
         }
     }
@@ -33,37 +31,6 @@ pub struct Center {
     pub message: String,
     excluded: String,
     pub update: updates::Updater,
-}
-fn delta(before: u64, after: u64) -> String {
-    if after >= before {
-        format!("+{}", amount(after - before))
-    } else {
-        format!("−{}", amount(before - after))
-    }
-}
-fn receipt(ui: &mut Ui, r: &Receipt) {
-    ui.label(crate::localized!(
-        "{}  ·  {}  ·  {} itens  ·  {} falhas",
-        "{}  ·  {}  ·  {} items  ·  {} failures",
-        "{}  ·  {}  ·  {} elementos  ·  {} errores",
-        r.profile,
-        amount(r.bytes),
-        r.count,
-        r.failed
-    ));
-    for (disk, (before, after)) in &r.by_drive {
-        ui.label(crate::localized!(
-            "{disk}    {} → {} livres   ({})",
-            "{disk}    {} → {} free   ({})",
-            "{disk}    {} → {} libres   ({})",
-            amount(*before),
-            amount(*after),
-            delta(*before, *after)
-        ));
-    }
-    for (name, n) in &r.groups {
-        ui.label(format!("{name}   {}", amount(*n)));
-    }
 }
 impl App {
     pub(crate) fn offer_energy_plan(&mut self, ui: &Ui) {
@@ -119,7 +86,6 @@ impl App {
                 *on = !self.prefs.protected(&e.path)
             }
         }
-        self.source = self.prefs.profile.label().into();
         self.acknowledge = false;
         self.confirm = self.rows.iter().any(|(_, on)| *on);
         if !self.confirm {
@@ -142,20 +108,13 @@ impl App {
     pub fn page_ui(&mut self, ui: &mut Ui, progress: f32) {
         ui.horizontal(|ui| {
             ui.label(T::new(self.center.page.label()).font(bold(28.)));
-            if !matches!(self.center.page, Page::Performance | Page::Drivers) {
+            if self.center.page == Page::Settings {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if self.center.page == Page::Settings
-                        && ui
-                            .add(button(crate::l10n::t("Salvar ajustes"), true))
-                            .clicked()
+                    if ui
+                        .add(button(crate::l10n::t("Salvar ajustes"), true))
+                        .clicked()
                     {
                         self.persist();
-                    }
-                    if let Some(page) =
-                        crate::ui::more_options(ui, self.center.page, self.prefs.reduced_motion)
-                        && page != self.center.page
-                    {
-                        self.open_page(page);
                     }
                 });
             }
@@ -177,8 +136,6 @@ impl App {
                 Page::Performance | Page::Drivers => unreachable!(),
 
                 Page::Settings => self.settings(ui, progress),
-
-                Page::History => self.history_ui(ui),
 
                 Page::None => {}
             });
@@ -294,34 +251,6 @@ impl App {
                 ui.label(&self.center.update.note);
             }
         });
-    }
-    fn history_ui(&mut self, ui: &mut Ui) {
-        motion::banner(
-            ui,
-            "\u{e81c}",
-            crate::l10n::t("Histórico de limpezas"),
-            crate::l10n::t(
-                "A variação do espaço livre inclui outras gravações ocorridas durante a limpeza.",
-            ),
-            IRIS,
-        );
-        for e in &self.errors {
-            ui.colored_label(RED, e);
-        }
-        if self.records.is_empty() {
-            ui.label(crate::l10n::t("Nenhuma limpeza registrada"));
-        }
-        for (i, r) in self.records.iter().enumerate() {
-            egui::CollapsingHeader::new(format!(
-                "{}   ·   {}   ·   {}",
-                r.date,
-                r.profile,
-                amount(r.bytes)
-            ))
-            .id_salt(i)
-            .default_open(i == 0)
-            .show(ui, |ui| receipt(ui, r));
-        }
     }
 }
 #[test]

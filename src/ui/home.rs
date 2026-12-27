@@ -38,13 +38,18 @@ impl App {
                 ui.add_space(5.);
                 self.cockpit(ui, progress);
                 ui.add_space(3.);
+                let previous = self.overview.drive;
                 ui.horizontal_wrapped(|ui| {
                     ui.label(T::new(crate::l10n::t("Armazenamento")).font(bold(19.)));
                     for (i, (path, _, _)) in self.overview.volumes.iter().enumerate() {
                         motion::choice(ui, &mut self.overview.drive, i, path.display().to_string());
                     }
                 });
-                if let Some((path, free, total)) = self.overview.volumes.get(self.overview.drive) {
+                if previous != self.overview.drive {
+                    self.restart();
+                    ui.ctx().request_repaint();
+                }
+                if let Some((_, free, total)) = self.overview.volumes.get(self.overview.drive) {
                     let ratio = (*free as f64 / (*total).max(1) as f64).clamp(0., 1.) as f32;
                     frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -113,151 +118,55 @@ impl App {
                         );
                     });
                     ui.add_space(3.);
-                    ui.columns(2, |cols| {
-                        frame(CARD, 16).corner_radius(20.).show(&mut cols[0], |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.set_min_height(206.);
-                            ui.label(
-                                T::new(crate::l10n::t("Maiores caches por app")).font(bold(16.)),
-                            );
-                            if self.overview.apps.is_empty() {
-                                ui.label(if busy {
-                                    crate::l10n::t("Identificando aplicativos…")
-                                } else {
-                                    crate::l10n::t("Nenhum app identificado.")
-                                });
-                            }
-                            let largest =
-                                self.overview.apps.first().map_or(1, |(_, n)| (*n).max(1));
-                            for (name, bytes) in self.overview.apps.iter().take(4) {
-                                ui.horizontal(|ui| {
-                                    let (rect, _) = ui.allocate_exact_size(
-                                        vec2(ui.available_width(), 25.),
-                                        Sense::hover(),
-                                    );
-                                    let bar = Rect::from_min_size(
-                                        rect.left_bottom(),
-                                        vec2(
-                                            rect.width() * (*bytes as f32 / largest as f32).min(1.),
-                                            2.,
-                                        ),
-                                    );
-                                    ui.painter().rect_filled(bar, 1., BLUE.gamma_multiply(0.64));
-                                    ui.painter()
-                                        .with_clip_rect(ui.clip_rect().intersect(
-                                            Rect::from_min_max(rect.min, rect.max - vec2(96., 0.)),
-                                        ))
-                                        .text(
-                                            rect.left_center(),
-                                            Align2::LEFT_CENTER,
-                                            name,
-                                            FontId::proportional(14.),
-                                            FG,
-                                        );
-                                    ui.painter().text(
-                                        rect.right_center(),
-                                        Align2::RIGHT_CENTER,
-                                        amount(*bytes),
-                                        bold(14.),
-                                        CYAN,
-                                    );
-                                });
-                            }
-                            ui.label(
-                                T::new(crate::l10n::t("Itens reconhecidos em todos os discos"))
-                                    .size(12.)
-                                    .color(DIM),
-                            );
-                        });
-                        frame(CARD, 16).corner_radius(20.).show(&mut cols[1], |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.set_min_height(206.);
-                            ui.label(
-                                T::new(crate::localized!(
-                                    "Espaço livre em {}",
-                                    "Free space on {}",
-                                    "Espacio libre en {}",
-                                    path.display()
-                                ))
-                                .font(bold(16.)),
-                            );
-                            let drive = path.display().to_string();
-                            let mut data: Vec<_> = self
-                                .overview
-                                .history
-                                .iter()
-                                .rev()
-                                .filter(|h| h.drive == drive)
-                                .take(14)
-                                .collect();
-                            data.reverse();
-                            graph(ui, &data, progress);
-                            ui.separator();
-                            ui.label(
-                                T::new(crate::l10n::t("Última limpeza"))
-                                    .size(12.)
-                                    .color(DIM),
-                            );
-                            ui.label(match &self.overview.last {
-                                Some((date, n)) => format!("{date}   ·   {}", amount(*n)),
-                                None => crate::l10n::t("Nenhuma limpeza registrada").into(),
+                    frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(T::new(crate::l10n::t("Maiores caches por app")).font(bold(16.)));
+                        if self.overview.apps.is_empty() {
+                            ui.label(if busy {
+                                crate::l10n::t("Identificando aplicativos…")
+                            } else {
+                                crate::l10n::t("Nenhum app identificado.")
                             });
-                        });
+                        }
+                        let largest = self.overview.apps.first().map_or(1, |(_, n)| (*n).max(1));
+                        for (name, bytes) in self.overview.apps.iter().take(4) {
+                            ui.horizontal(|ui| {
+                                let (rect, _) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), 25.),
+                                    Sense::hover(),
+                                );
+                                let bar = Rect::from_min_size(
+                                    rect.left_bottom(),
+                                    vec2(
+                                        rect.width() * (*bytes as f32 / largest as f32).min(1.),
+                                        2.,
+                                    ),
+                                );
+                                ui.painter().rect_filled(bar, 1., BLUE.gamma_multiply(0.64));
+                                ui.painter()
+                                    .with_clip_rect(ui.clip_rect().intersect(Rect::from_min_max(
+                                        rect.min,
+                                        rect.max - vec2(96., 0.),
+                                    )))
+                                    .text(
+                                        rect.left_center(),
+                                        Align2::LEFT_CENTER,
+                                        name,
+                                        FontId::proportional(14.),
+                                        FG,
+                                    );
+                                ui.painter().text(
+                                    rect.right_center(),
+                                    Align2::RIGHT_CENTER,
+                                    amount(*bytes),
+                                    bold(14.),
+                                    CYAN,
+                                );
+                            });
+                        }
                     });
                 }
-                if self.overview.save_failed {
-                    ui.colored_label(
-                        RED,
-                        crate::l10n::t("Não foi possível salvar o histórico local."),
-                    );
-                }
             });
-    }
-}
-
-fn graph(ui: &mut Ui, data: &[&overview::Sample], progress: f32) {
-    let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 72.), Sense::hover());
-    let p = ui.painter();
-    if data.len() < 2 {
-        p.text(
-            r.center(),
-            Align2::CENTER_CENTER,
-            crate::l10n::t("O gráfico aparece após duas medições."),
-            FontId::proportional(13.),
-            DIM,
-        );
-        return;
-    }
-    let min = data.iter().map(|x| x.free).min().unwrap();
-    let max = data.iter().map(|x| x.free).max().unwrap();
-    let span = (max - min).max(128 * 1024 * 1024);
-    let r = r.shrink(6.);
-    let mut points = Vec::new();
-    for (i, d) in data.iter().enumerate() {
-        let x = r.left() + r.width() * i as f32 / (data.len() - 1) as f32;
-        let y = r.center().y
-            - r.height() * ((d.free - min) as f32 - (max - min) as f32 / 2.) / span as f32;
-        points.push(egui::pos2(x, y));
-    }
-    p.hline(r.x_range(), r.bottom(), Stroke::new(1_f32, LINE));
-    let mut clip = p.clip_rect();
-    clip.max.x = clip.max.x.min(r.left() + r.width() * progress + 5.);
-    let plot = p.with_clip_rect(clip);
-    let focus = hit.hover_pos().map(|pos| {
-        let x = ((pos.x - r.left()) / r.width().max(1.)).clamp(0., 1.);
-        (x * (data.len() - 1) as f32).round() as usize
-    });
-    for (i, point) in points.iter().enumerate() {
-        if focus == Some(i) {
-            plot.vline(point.x, r.y_range(), Stroke::new(1_f32, DIM));
-            plot.circle_filled(*point, 7., IRIS.gamma_multiply(0.35));
-        }
-        plot.circle_filled(*point, 3., IRIS);
-    }
-    plot.add(egui::Shape::line(points, Stroke::new(2_f32, IRIS)));
-    if let Some(i) = focus {
-        let d = data[i];
-        hit.on_hover_text(format!("{}   ·   {}", d.when, amount(d.free)));
     }
 }
 

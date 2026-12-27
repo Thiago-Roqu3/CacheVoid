@@ -27,7 +27,7 @@ O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo 
 
 ## Como começar
 
-Abra o executável para instalar o TR Tweaks automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → TR Tweaks → Desinstalar**. As configurações, o histórico, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
+Abra o executável para instalar o TR Tweaks automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → TR Tweaks → Desinstalar**. As configurações, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
 
 Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\TRTweaks.exe -Algorithm SHA512`. Compare o resultado com a linha de `TRTweaks.exe` no arquivo `SHA512.txt` da mesma versão. O executável desta versão não tem assinatura Authenticode.
 
@@ -38,15 +38,15 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 | Consultar a saúde de um SSD | Selecione a letra da unidade na barra lateral |
 | Gerenciar programas ao entrar no Windows | **Otimização do PC** → **Inicialização** |
 | Ver CPU, memória e energia | **Otimização do PC** |
-| Conferir o resultado de uma limpeza | **Ajustes** → **Mais opções** → **Histórico** |
+| Conferir o resultado de uma limpeza | A tela da unidade mostra o resumo e as falhas ao concluir a operação. |
 
 > [!WARNING]
 > A exclusão é permanente e não passa pela Lixeira. **Selecionar tudo** inclui itens de revisão manual. Caches identificados como **Shaders · individual** exigem marcação direta. Apagá-los pode causar travadas temporárias durante a recompilação. As seleções de outros filtros continuam marcadas. Confira os caminhos na tela de confirmação.
 
 ## Primeira limpeza
 
-1. Abra **TRTweaks.exe**. A análise inicial percorre os discos locais. Feche os aplicativos que pretende limpar.
-2. Entre em **Todos os discos**, escolha uma unidade ou use os atalhos da bandeja para temporários, navegadores e desenvolvimento.
+1. Abra **TRTweaks.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
+2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** preserva os shaders, inclui os demais itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
 
@@ -61,7 +61,6 @@ Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, 
 | Visão geral | Confira dispositivos com problemas e os canais oficiais AMD, Intel, NVIDIA e do fabricante do PC. Game Ready e Studio indicam o canal a escolher no NVIDIA App. |
 | Drivers | Busque por nome, classe, INF ou ID. Use **Buscar drivers** para consultar o catálogo configurado no Windows. Confira fornecedor, tamanho e hardware antes de revisar um pacote. |
 | Hardware | Confira módulos de RAM, versão do firmware e recomendações para a CPU. A compactação é uma escolha experimental com confirmação. |
-| Histórico | Revise as últimas 100 operações e o caminho dos backups. Quando a versão mudou, solicite a reversão pelo Windows nos dispositivos compatíveis. |
 
 ### Instalação e recuperação
 
@@ -69,8 +68,8 @@ A busca depende do serviço Windows Update e das políticas do computador. O cat
 
 1. Salve seu trabalho. Para instalar, execute a cópia instalada como administrador. Escolha um pacote por vez. Pacotes beta, firmware e instaladores que exigem interação ficam fora da instalação pelo app. Licenças pendentes devem ser revistas no Windows.
 2. O TR Tweaks confere de novo a identidade e revisão da oferta. Controladores de armazenamento exigem confirmação adicional. Se não conseguir exportar os pacotes OEM atuais, a operação para antes da instalação. A cópia fica em uma pasta **TRTweaks-Backup-…** em Arquivos de Programas.
-3. O Windows Update baixa, valida e instala. Aguarde a conclusão sem fechar o aplicativo. Reinicie quando indicado e confira a versão e o dispositivo. Se houver falha parcial, consulte o histórico antes de repetir.
-4. **Reverter pelo Windows** solicita o pacote anterior disponível no sistema. A reversão depende do driver e do Windows. O arquivo exportado não é aplicado à força. Para armazenamento, casos sem reversão e dispositivos não reconhecidos, siga a recuperação do fabricante. Mantenha também um backup dos seus arquivos.
+3. O Windows Update baixa, valida e instala. Aguarde a conclusão sem fechar o aplicativo. Reinicie quando indicado e confira a versão e o dispositivo. Se houver falha parcial, use **Reler PC** antes de repetir.
+4. Em **Drivers**, abra **Reverter driver** quando disponível. **Reverter pelo Windows** solicita o pacote anterior disponível no sistema. A reversão depende do driver e do Windows. O arquivo exportado não é aplicado à força. Para armazenamento, casos sem reversão e dispositivos não reconhecidos, siga a recuperação do fabricante. Mantenha também um backup dos seus arquivos.
 
 ### Memória e BIOS
 
@@ -187,10 +186,7 @@ Veja a [comparação com o painel de referência](COBERTURA.md) para conhecer os
 
 ## Menu lateral
 
-Em **Acesso rápido** fica apenas **Ajustes**. Dentro de Ajustes, abra **Mais opções** para consultar o Histórico.
-
-- **Ajustes** permite proteger caminhos, alterar o idioma e reduzir animações. Salve os ajustes antes de sair.
-- **Histórico** registra até 100 limpezas, com grupos, falhas e espaço livre por unidade.
+Use **Ctrl+K** para buscar uma seção ou uma unidade e **Enter** para abrir o primeiro resultado. Em **Ajustes**, proteja caminhos, altere o idioma ou reduza as animações. Salve os ajustes antes de sair.
 
 Ao iniciar com `--tray`, o TR Tweaks usa o menu nativo do Windows e só carrega a interface gráfica e inicia a varredura da tela inicial ao abrir a janela. Após a primeira abertura, minimizar mantém a interface carregada para preservar o estado da sessão. Os atalhos da bandeja podem iniciar diretamente a análise escolhida. Minimizar durante uma varredura permite que ela termine.
 
@@ -198,7 +194,7 @@ Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com
 
 ## Dados locais e atualizações
 
-Preferências e histórico ficam em `%LOCALAPPDATA%\TR Tweaks` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
+Preferências e dados de reversão ficam em `%LOCALAPPDATA%\TR Tweaks` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
 
 ### Atualização automática
 

@@ -152,7 +152,7 @@ fn show(hwnd: HWND) {
 }
 
 fn scopes() -> Vec<Scope> {
-    let mut items = vec![Scope::Home, Scope::Quick, Scope::All];
+    let mut items = vec![Scope::Home, Scope::Quick];
     items.extend(
         super::cache::disks()
             .unwrap_or_default()
@@ -321,7 +321,7 @@ fn tray_request_is_consumed_once() {
     REQUEST.set(Some(Scope::Quick));
     assert!(matches!(take_request(true), Some(Scope::Quick)));
     assert!(take_request(true).is_none());
-    REQUEST.set(Some(Scope::All));
+    REQUEST.set(Some(Scope::Disk("C:\\".into())));
     assert!(take_request(false).is_none());
     assert!(take_request(true).is_none());
 }

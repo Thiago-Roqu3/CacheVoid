@@ -156,6 +156,10 @@ pub(crate) fn register_logo(ctx: &egui::Context, logo: egui::TextureId) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("tr.logo"), logo));
 }
 
+pub(super) fn logo(ui: &Ui) -> Option<egui::TextureId> {
+    ui.ctx().data(|d| d.get_temp(egui::Id::unique("tr.logo")))
+}
+
 pub(crate) fn loading(ui: &mut Ui) {
     let (rect, _) = ui.allocate_exact_size(vec2(36., 36.), Sense::hover());
     if !ui.is_rect_visible(rect) {
@@ -168,10 +172,7 @@ pub(crate) fn loading(ui: &mut Ui) {
     } else {
         0.
     };
-    if let Some(id) = ui
-        .ctx()
-        .data(|d| d.get_temp::<egui::TextureId>(egui::Id::unique("tr.logo")))
-    {
+    if let Some(id) = logo(ui) {
         emblem(ui, rect.center(), 28., id);
     }
     arc(ui.painter(), rect.center(), 16., phase, 3.4, 2., CYAN);

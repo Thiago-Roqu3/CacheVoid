@@ -103,18 +103,6 @@ impl App {
                                         }
                                     }
                                     ui.separator();
-                                    let disks = tr!("Discos", "Drives", "Discos");
-                                    if nav(
-                                        ui,
-                                        t("Todos os discos"),
-                                        "\u{e7f4}",
-                                        page == Page::None && *scope == Scope::All,
-                                        None,
-                                        Some(&disks),
-                                    ) {
-                                        self.open_page(Page::None);
-                                        *scope = Scope::All;
-                                    }
                                     for (path, free) in self.disks.iter().zip(&self.free) {
                                         let target = Scope::Disk(path.clone());
                                         let short = path.display().to_string();
@@ -131,19 +119,15 @@ impl App {
                                         }
                                     }
                                     ui.separator();
-                                    for (target, glyph) in
-                                        [(Page::History, "\u{e81c}"), (Page::Settings, "\u{e713}")]
-                                    {
-                                        if nav(
-                                            ui,
-                                            target.label(),
-                                            glyph,
-                                            page == target,
-                                            None,
-                                            None,
-                                        ) {
-                                            self.open_page(target);
-                                        }
+                                    if nav(
+                                        ui,
+                                        Page::Settings.label(),
+                                        "\u{e713}",
+                                        page == Page::Settings,
+                                        None,
+                                        None,
+                                    ) {
+                                        self.open_page(Page::Settings);
                                     }
                                 });
                             });
@@ -274,7 +258,7 @@ impl App {
             egui::ScrollArea::vertical()
                 .max_height(360.)
                 .show(ui, |ui| {
-                    for (tab, label) in crate::performance::tabs() {
+                    for (tab, _, label) in crate::performance::tabs() {
                         row(
                             ui,
                             &format!("{}   ›   {label}", Page::Performance.label()),
@@ -282,13 +266,12 @@ impl App {
                             tab,
                         );
                     }
-                    for page in [Page::Drivers, Page::History, Page::Settings] {
+                    for page in [Page::Drivers, Page::Settings] {
                         row(ui, page.label(), page, 0);
                     }
                     row(ui, t("Início"), Page::None, 0);
-                    row(ui, t("Todos os discos"), Page::None, 1);
                     for (i, disk) in self.disks.iter().enumerate() {
-                        row(ui, &Scope::Disk(disk.clone()).title(), Page::None, i + 2);
+                        row(ui, &Scope::Disk(disk.clone()).title(), Page::None, i + 1);
                     }
                 });
             if first {
@@ -307,8 +290,7 @@ impl App {
                 if page == Page::None {
                     let target = match tab {
                         0 => Scope::Home,
-                        1 => Scope::All,
-                        i => Scope::Disk(self.disks[i - 2].clone()),
+                        i => Scope::Disk(self.disks[i - 1].clone()),
                     };
                     self.visit_scope(target, false);
                 }
@@ -426,7 +408,10 @@ mod tests {
     fn menu_opens_filters_and_routes_without_applying_any_action() {
         let ctx = egui::Context::default();
         theme(&ctx);
-        let mut app = App::default();
+        let mut app = App {
+            disks: vec!["C:\\".into(), "D:\\".into()],
+            ..Default::default()
+        };
         let mut draw = |events, enabled| {
             let output = test_frame(
                 &ctx,
@@ -456,6 +441,26 @@ mod tests {
         draw(vec![], true);
         assert!(draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true).0);
         draw(vec![], true);
+        draw(vec![egui::Event::Text(":".into())], true);
+        let (_, _, menus) = draw(vec![], true);
+        for disk in ["C:\\", "D:\\"] {
+            assert!(
+                menus.contains(&Scope::Disk(disk.into()).title()),
+                "{menus:?}"
+            );
+        }
+        for removed in ["Todos os discos", "Histórico"] {
+            draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true);
+            draw(vec![egui::Event::Text(removed.into())], true);
+            let (_, _, labels) = draw(vec![], true);
+            assert!(
+                labels.iter().any(|s| s.contains("Nenhum menu")
+                    || s.contains("No matching menu")
+                    || s.contains("No se encontró")),
+                "{labels:?}"
+            );
+        }
+        draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true);
         draw(vec![egui::Event::Text("inter".into())], true);
         let (_, _, labels) = draw(vec![], true);
         assert!(labels.iter().any(|s| s.ends_with("Internet")), "{labels:?}");
@@ -468,6 +473,19 @@ mod tests {
             app.navigation.query
         );
         assert!(app.job.is_none() && !app.confirm);
+    }
+
+    #[test]
+    fn opening_selected_disk_reuses_the_scan_without_changing_drive() {
+        let mut app = App::default();
+        app.overview.volumes = vec![("C:\\".into(), 11, 20), ("D:\\".into(), 6, 40)];
+        app.overview.drive = 1;
+        app.filter = "cache".into();
+        let target = Scope::Disk("D:\\".into());
+        app.visit_scope(target.clone(), false);
+        assert_eq!(app.scope, target);
+        assert!(app.job.is_none() && app.filter.is_empty());
+        assert!(!app.confirm && !app.cleaning);
     }
 
     #[test]
