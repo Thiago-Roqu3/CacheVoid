@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.4](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.5](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,11 +93,19 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
-#### Eficiência automática NVIDIA
+#### Eficiência automática em GPUs NVIDIA, AMD e Intel
 
-Em **Otimização do PC → GPU → Consultar NVIDIA / Intel**, escolha **Eficiência automática**. O número no botão é o limite de fábrica. O painel acompanha o limite em teste e o limite confirmado em watts. Quando o SMI não fornece o consumo, a leitura usa amostras da NVML se a placa puder ser identificada sem ambiguidade.
+Em **Otimização do PC → GPU**, use **Consultar NVIDIA / Intel** ou, na seção **AMD Radeon • ADLX**, **Consultar GPUs compatíveis**. Escolha **Eficiência automática** na placa desejada. Salve o trabalho, feche o MSI Afterburner e restaure o perfil original antes de iniciar.
 
-O app verifica o limite original e os offsets de núcleo e memória. Mede a referência com Direct3D e tenta até quatro reduções de 5%, 10%, 15% e 20%, arredondadas para cima em watts inteiros dentro da faixa do driver. Cada etapa descarta dois segundos de aquecimento e usa a mediana de cinco medições de desempenho e potência. O app compara cálculos verificados por segundo e por watt. O resultado não prevê FPS em jogos.
+| Driver | Limite e medição |
+|---|---|
+| NVIDIA NVML | Limite em watts. Se o SMI não fornecer o consumo, o app usa amostras da NVML quando consegue identificar a placa sem ambiguidade. |
+| AMD ADLX | Limite em percentual da potência de fábrica, com consumo em watts informado pela GPU. Requer controle manual de potência e perfil de fábrica. |
+| Intel IGCL | Limite sustentado da GPU em watts. O app calcula a potência média pela variação da energia em joules ao longo do tempo. Requer controle absoluto e um limite de fábrica positivo. |
+
+Em GPUs AMD e Intel integradas e dedicadas, a disponibilidade depende do driver. O app exige identificação da GPU correspondente no Direct3D, limites de potência válidos e telemetria de temperatura, uso e consumo. Não usa os limites compartilhados do processador como alternativa. A leitura do limite configurado no driver não prova que o consumo caiu. Por isso o teste mede o consumo separadamente. A validação física em AMD e Intel ainda está pendente nesta prévia.
+
+O teste Direct3D mede a referência e tenta reduções de 5%, 10%, 15% e 20%, respeitando a faixa e os incrementos disponíveis. Descarta dois segundos de aquecimento e usa a mediana de cinco medições por etapa, com pelo menos 50% de uso da GPU. O app compara cálculos verificados por segundo e por watt. O resultado não prevê FPS em jogos.
 
 A melhor opção precisa preservar pelo menos 95% do desempenho, reduzir o consumo em pelo menos 2% e aumentar a eficiência em pelo menos 2% em duas medições. Se não houver ganho confirmado, o app tenta restaurar o limite de fábrica. A medição para aos 72 °C. Com o perfil ativo, o app tenta restaurar aos 78 °C, ao perder a telemetria de segurança, ao parar ou ao fechar. Se outro programa mudar o limite, confira o driver. O modo não grava tensão, frequência nem ajustes de ventoinha.
 

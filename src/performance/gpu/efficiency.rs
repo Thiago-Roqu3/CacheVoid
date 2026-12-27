@@ -3,7 +3,7 @@ use super::*;
 const LEVELS: usize = STEPS;
 pub(super) const CHOSEN: usize = ACTIVE + 1;
 
-pub(super) fn target(stock: u32, stage: usize) -> u32 {
+fn target(stock: u32, stage: usize) -> u32 {
     if stage == 0 {
         return stock;
     }
@@ -27,34 +27,110 @@ fn plan(low: u32, stock: u32, high: u32) -> Result<Vec<u32>> {
     }
     Ok(levels)
 }
-fn profile(card: &Card<'_>) -> Result<()> {
-    card.check_profile()?;
-    if card.clock()?.value != 0 || card.offset(true)?.value != 0 {
+// Limits are native to the adapter: milliwatts for NVML and IGCL,
+// percent of factory power for ADLX. Never convert AMD percentages to watts.
+pub(in crate::performance::gpu) trait Power {
+    fn requested(&self) -> Result<u32>;
+    fn enforced(&self) -> Result<u32>;
+    fn write(&self, limit: u32) -> Result<()>;
+}
+#[derive(Default)]
+pub(in crate::performance::gpu) struct Window {
+    pub last: u64,
+    pub counters: Option<[f64; 3]>,
+}
+pub(in crate::performance::gpu) trait Adapter: Power {
+    fn board(&self) -> &Board;
+    fn levels(&self) -> Result<Vec<u32>>;
+    fn temperature(&self) -> Result<u32>;
+    fn profile(&self) -> Result<()>;
+    fn begin(&self) -> Result<Window> {
+        Ok(Window::default())
+    }
+    fn sample(&self, window: &mut Window) -> Result<(f64, bool)>;
+    fn authorize(&self) -> Result<()> {
+        Ok(())
+    }
+}
+// Small GPUs may have less than one watt between nominal 5% stages.
+// Round the reduction down to a supported increment and skip duplicates.
+pub(in crate::performance::gpu) fn steps(
+    low: u32,
+    stock: u32,
+    high: u32,
+    step: u32,
+) -> Result<Vec<u32>> {
+    if step == 0 || low == 0 || stock > 2_000_000 || stock > high || stock <= low {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    let mut levels = vec![stock];
+    for i in 1..=LEVELS {
+        let reduction = (stock * i as u32 / 20 / step) * step;
+        let next = stock - reduction;
+        if next < low {
+            break;
+        }
+        if Some(&next) != levels.last() {
+            levels.push(next)
+        }
+    }
+    if levels.len() < 2 {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    Ok(levels)
+}
+fn profile(card: &dyn Adapter) -> Result<()> {
+    if crate::cache::processes()?.contains("msiafterburner") {
         return Err(changed());
     }
+    card.profile()?;
     thermal(card.temperature()?)
 }
-fn limits(card: &Card<'_>) -> Result<Vec<u32>> {
+impl Adapter for Card<'_> {
+    fn board(&self) -> &Board {
+        &self.board
+    }
+    fn levels(&self) -> Result<Vec<u32>> {
+        let (low, stock, high) = self.bounds()?;
+        self.draw(&mut 0)?;
+        plan(low, stock, high)
+    }
+    fn temperature(&self) -> Result<u32> {
+        Card::temperature(self)
+    }
+    fn profile(&self) -> Result<()> {
+        self.check_profile()?;
+        if self.clock()?.value != 0 || self.offset(true)?.value != 0 {
+            return Err(changed());
+        }
+        Ok(())
+    }
+    fn sample(&self, window: &mut Window) -> Result<(f64, bool)> {
+        Ok((self.draw(&mut window.last)?, self.loaded()?))
+    }
+}
+pub(in crate::performance::gpu) fn limits(card: &dyn Adapter) -> Result<Vec<u32>> {
     profile(card)?;
-    let (low, stock, high) = card.bounds()?;
-    if card.requested()? != stock || card.enforced()? != stock {
+    let levels = card.levels()?;
+    validate(&levels, card.requested()?, card.enforced()?)?;
+    Ok(levels)
+}
+fn validate(levels: &[u32], requested: u32, enforced: u32) -> Result<()> {
+    if !(2..=LEVELS + 1).contains(&levels.len())
+        || levels.last() == Some(&0)
+        || levels.windows(2).any(|w| w[0] <= w[1])
+        || u64::from(*levels.last().unwrap()) * 5 < u64::from(levels[0]) * 4
+    {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
+    if requested != levels[0] || enforced != levels[0] {
         return Err(Error::other(tr!(
             "Restaure o limite de potência original.",
             "Restore the default power limit.",
             "Restaura el límite de potencia original."
         )));
     }
-    card.draw(&mut 0)?;
-    plan(low, stock, high)
-}
-pub(super) fn available(card: &Card<'_>) -> Result<i32> {
-    Ok(limits(card)?[0] as i32)
-}
-
-trait Power {
-    fn requested(&self) -> Result<u32>;
-    fn enforced(&self) -> Result<u32>;
-    fn write(&self, mw: u32) -> Result<()>;
+    Ok(())
 }
 impl Power for Card<'_> {
     fn requested(&self) -> Result<u32> {
@@ -76,7 +152,7 @@ struct Guard<'a> {
 impl Guard<'_> {
     fn verify(&self) -> Result<()> {
         if self.gpu.requested()? != self.current || self.gpu.enforced()? != self.current {
-            return Err(Error::other("NVML • limite de potência divergente"));
+            return Err(Error::other("GPU • limite de potência divergente"));
         }
         Ok(())
     }
@@ -138,13 +214,21 @@ impl Sample {
             && self.score() >= reference.score() * 1.02
     }
 }
+fn check_scan_temperature(card: &dyn Adapter) -> Result<u32> {
+    let t = card.temperature()?;
+    thermal(t)?;
+    if t >= 72 {
+        return Err(Error::other(format!("GPU • {t} °C ≥ 72 °C")));
+    }
+    Ok(t)
+}
 fn measure(
     w: &Worker,
-    card: &Card<'_>,
+    card: &dyn Adapter,
     guard: &Guard<'_>,
     load: &mut Load,
 ) -> Result<Option<Sample>> {
-    let mut last = 0;
+    let mut window = card.begin()?;
     let mut rates = [0.; 5];
     let mut watts = [0.; 5];
     #[cfg(test)]
@@ -158,14 +242,10 @@ fn measure(
                 return Ok(None);
             }
             guard.verify()?;
-            let t = card.temperature()?;
-            thermal(t)?;
-            if t >= 72 {
-                return Err(Error::other(format!("GPU • {t} °C ≥ 72 °C")));
-            }
+            let _temperature = check_scan_temperature(card)?;
             #[cfg(test)]
             {
-                peak = peak.max(t);
+                peak = peak.max(_temperature);
             }
             let tick = Instant::now();
             while tick.elapsed() < Duration::from_millis(250) {
@@ -174,10 +254,13 @@ fn measure(
             }
         }
         let rate = f64::from(count) / start.elapsed().as_secs_f64();
-        let draw = card.draw(&mut last)?;
+        let (draw, loaded) = card.sample(&mut window)?;
+        if !draw.is_finite() || !(0.001..=2000.).contains(&draw) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         profile(card)?;
         if second >= 2 {
-            if !card.loaded()? {
+            if !loaded {
                 return Err(Error::other("GPU • carga insuficiente para comparar"));
             }
             rates[second - 2] = rate;
@@ -191,15 +274,15 @@ fn measure(
         watts: watts[2],
     };
     #[cfg(test)]
-    println!("limit={}mW peak={peak}C {sample:?}", guard.current);
+    println!("limit={} peak={peak}C {sample:?}", guard.current);
 
     Ok(Some(sample))
 }
-fn scan(w: &Worker, card: &Card<'_>, g: &mut Guard<'_>) -> Result<()> {
+fn scan(w: &Worker, card: &dyn Adapter, g: &mut Guard<'_>) -> Result<()> {
     if w.stopped(0) {
         return Ok(());
     }
-    let mut load = Load::new(&card.board)?;
+    let mut load = Load::new(card.board())?;
     w.signals.send(BASE)?;
     let Some(reference) = measure(w, card, g, &mut load)? else {
         return Ok(());
@@ -211,6 +294,10 @@ fn scan(w: &Worker, card: &Card<'_>, g: &mut Guard<'_>) -> Result<()> {
             return Ok(());
         }
         profile(card)?;
+        check_scan_temperature(card)?;
+        if w.stopped(0) {
+            return Ok(());
+        }
         g.apply(i)?;
         w.signals.send(BASE + i)?;
         let Some(sample) = measure(w, card, g, &mut load)? else {
@@ -222,6 +309,8 @@ fn scan(w: &Worker, card: &Card<'_>, g: &mut Guard<'_>) -> Result<()> {
         }
     }
     let Some(i) = best else { return Ok(()) };
+    profile(card)?;
+    check_scan_temperature(card)?;
     if w.stopped(0) {
         return Ok(());
     }
@@ -235,6 +324,10 @@ fn scan(w: &Worker, card: &Card<'_>, g: &mut Guard<'_>) -> Result<()> {
     }
     drop(load);
     g.verify()?;
+    check_scan_temperature(card)?;
+    if w.stopped(0) {
+        return Ok(());
+    }
     w.active()?;
     while !w.stopped(500) {
         g.verify()?;
@@ -243,20 +336,34 @@ fn scan(w: &Worker, card: &Card<'_>, g: &mut Guard<'_>) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn run(w: &Worker, card: &Card<'_>) -> Result<()> {
+pub(in crate::performance::gpu) fn run(w: &Worker, card: &dyn Adapter) -> Result<()> {
     let levels = limits(card)?;
+    let range = if card.board().uuid.starts_with("ADLX-") {
+        format!("{}% a 100% do limite de fábrica", levels.last().unwrap())
+    } else {
+        format!(
+            "{:.1} a {:.1} W",
+            *levels.last().unwrap() as f64 / 1000.,
+            levels[0] as f64 / 1000.
+        )
+    };
+    let waiver = if card.board().uuid.starts_with("IGCL-") {
+        "\nA confirmação também aceita os riscos de ajuste da Intel, incluindo perda de dados, danos e possível perda de garantia."
+    } else {
+        ""
+    };
     admin::confirm(&format!(
-        "{} • Eficiência automática\nTeste Direct3D entre {:.1} e {:.1} W. Pode reduzir desempenho e causar instabilidade. Salve o trabalho. O ajuste vale até parar ou sair.",
-        card.board.label(),
-        *levels.last().unwrap() as f64 / 1000.,
-        levels[0] as f64 / 1000.
+        "{} • Eficiência automática\nTeste Direct3D entre {range}. Pode reduzir desempenho e causar instabilidade. Salve o trabalho. O ajuste vale até parar ou sair.{waiver}",
+        card.board().label()
     ))?;
+    if w.stopped(0) {
+        return Ok(());
+    }
+    card.authorize()?;
     execute(w, card, levels)
 }
-fn execute(w: &Worker, card: &Card<'_>, levels: Vec<u32>) -> Result<()> {
-    if card.temperature()? >= 72 {
-        return Err(Error::other("GPU ≥ 72 °C"));
-    }
+fn execute(w: &Worker, card: &dyn Adapter, levels: Vec<u32>) -> Result<()> {
+    check_scan_temperature(card)?;
     if limits(card)? != levels {
         return Err(changed());
     }
@@ -274,7 +381,7 @@ fn execute(w: &Worker, card: &Card<'_>, levels: Vec<u32>) -> Result<()> {
         std::thread::sleep(Duration::from_millis(300));
     }
     Err(Error::other(
-        "Não foi possível confirmar a restauração do limite de potência. Confira o driver NVIDIA.",
+        "Não foi possível confirmar a restauração do limite de potência. Confira o driver da GPU.",
     ))
 }
 
@@ -294,6 +401,53 @@ mod tests {
             self.0.set(mw);
             Ok(())
         }
+    }
+    #[test]
+    fn reject_unsafe_or_external_limits() {
+        for invalid in [
+            &[][..],
+            &[100],
+            &[100, 0],
+            &[100, 79],
+            &[100, 95, 95],
+            &[100, 95, 96],
+            &[100, 99, 98, 97, 96, 95],
+        ] {
+            assert!(validate(invalid, 100, 100).is_err());
+        }
+        for (base, next) in [(100, 80), (15000, 14000)] {
+            assert!(validate(&[base, next], base, base).is_ok());
+            assert!(validate(&[base, next], next, base).is_err());
+            assert!(validate(&[base, next], base, next).is_err());
+        }
+    }
+    #[test]
+    fn interrupted_session_restores_native_units() {
+        for (base, next) in [(100, 95), (15000, 14000)] {
+            let gpu = Mock(Cell::new(base));
+            {
+                let mut g = Guard {
+                    gpu: &gpu,
+                    levels: vec![base, next],
+                    current: base,
+                    pending: None,
+                };
+                g.apply(1).unwrap();
+                assert_eq!(gpu.0.get(), next);
+            }
+            assert_eq!(gpu.0.get(), base);
+        }
+    }
+    #[test]
+    fn small_adapters_use_native_steps() {
+        assert_eq!(
+            steps(8000, 15000, 25000, 1000).unwrap(),
+            [15000, 14000, 13000, 12000]
+        );
+        assert_eq!(steps(87, 100, 120, 1).unwrap(), [100, 95, 90]);
+        assert_eq!(steps(80, 100, 110, 4).unwrap(), [100, 96, 92, 88, 80]);
+        assert!(steps(80, 100, 110, 0).is_err());
+        assert!(steps(80, 100, 110, 25).is_err());
     }
     #[test]
     fn range_and_performance() {

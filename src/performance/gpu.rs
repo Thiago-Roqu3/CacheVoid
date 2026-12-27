@@ -343,7 +343,10 @@ impl Panel {
             });
             ui.label(format!("{} • {state}", board.name));
             ui.horizontal_wrapped(|ui| {
-                for mode in amd::MODES.into_iter().chain([Mode::Fan, Mode::Reset]) {
+                for mode in amd::MODES
+                    .into_iter()
+                    .chain([Mode::Efficiency, Mode::Fan, Mode::Reset])
+                {
                     if ui
                         .add_enabled(board.allows(mode), egui::Button::new(mode_name(mode)))
                         .clicked()
@@ -363,6 +366,8 @@ impl Panel {
                 ui.label(&board.name);
                 ui.label(if *mode==Mode::Reset{
                     tr!("O driver voltará aos padrões de fábrica de ajuste desta GPU. Seu perfil anterior não será recuperado.","Resets this GPU's tuning to factory defaults. It cannot recover a previous profile.","Restablece los ajustes de fábrica. No recupera el perfil anterior.")
+                }else if *mode==Mode::Efficiency{
+                    tr!("Compara consumo e desempenho da GPU com reduções de até 20% no limite de fábrica. Mede até 72 °C e tenta restaurar aos 78 °C, ao parar ou sair.","Compares GPU power and throughput with up to 20% lower factory limits. Measurement stops at 72 °C. Tries to restore at 78 °C, on stop or exit.","Compara consumo y rendimiento con reducciones de hasta el 20%. Mide hasta 72 °C e intenta restaurar a 78 °C, al detener o salir.")
                 }else if *mode==Mode::Fan{
                     tr!("Eleva o mínimo da ventoinha por sessão. Pode aumentar o ruído.","Raises the fan floor for this session. Noise may increase.","Eleva el mínimo del ventilador por sesión. Puede aumentar el ruido.")
                 }else{

@@ -3,7 +3,7 @@
 #[path = "fans.rs"]
 mod cooling;
 #[path = "efficiency.rs"]
-mod efficiency;
+pub(super) mod efficiency;
 #[path = "intel.rs"]
 mod intel;
 use super::amd::Mode;
@@ -33,7 +33,7 @@ fn parse_request(text: &str) -> Result<(Mode, &str)> {
         "1" => Mode::Memory,
         "2" => Mode::Undervolt,
         "3" => Mode::Fan,
-        "5" if id.starts_with("GPU-") => Mode::Efficiency,
+        "5" => Mode::Efficiency,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     if !["GPU-", "IGCL-", "ADLX-"]
@@ -369,10 +369,13 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         return super::amd::session(uuid, mode, &worker);
     }
     if uuid.starts_with("IGCL-") {
-        return intel::Intel::cards()
+        let card = intel::Intel::cards()
             .find(|c| c.board.uuid == uuid)
-            .ok_or(io::ErrorKind::NotFound)?
-            .run(&worker, mode);
+            .ok_or(io::ErrorKind::NotFound)?;
+        if mode == Mode::Efficiency {
+            return efficiency::run(&worker, &card);
+        }
+        return card.run(&worker, mode);
     }
     let driver = Driver::open()?;
     let card = driver
@@ -440,6 +443,7 @@ fn nv_cap(card: &Card<'_>, memory: bool) -> Result<i32> {
     limit(Nvidia(card, memory).read()?)
 }
 struct Offer {
+    levels: Vec<u32>,
     bytes: bool,
     board: Board,
     modes: Vec<(Mode, Result<i32>)>,
@@ -448,10 +452,13 @@ fn discover() -> Result<Vec<Offer>> {
     let mut list: Vec<_> = intel::Intel::cards()
         .map(|c| {
             let memory = c.cap(Mode::Memory);
+            let power = efficiency::limits(&c);
             Offer {
+                levels: power.as_ref().cloned().unwrap_or_default(),
                 bytes: c.bytes(),
                 board: c.board.clone(),
                 modes: vec![
+                    (Mode::Efficiency, power.map(|v| v[0] as i32)),
                     (Mode::Core, c.cap(Mode::Core)),
                     (Mode::Memory, memory),
                     (Mode::Undervolt, c.cap(Mode::Undervolt)),
@@ -463,10 +470,12 @@ fn discover() -> Result<Vec<Offer>> {
     match Driver::open() {
         Ok(driver) => {
             for card in driver.cards()? {
+                let power = efficiency::limits(&card);
                 list.push(Offer {
+                    levels: power.as_ref().cloned().unwrap_or_default(),
                     bytes: false,
                     modes: vec![
-                        (Mode::Efficiency, efficiency::available(&card)),
+                        (Mode::Efficiency, power.map(|v| v[0] as i32)),
                         (Mode::Core, nv_cap(&card, false)),
                         (Mode::Memory, nv_cap(&card, true)),
                         (Mode::Fan, card.check_profile().and_then(|_| fan_cap(&card))),
@@ -481,7 +490,7 @@ fn discover() -> Result<Vec<Offer>> {
     Ok(list)
 }
 struct Job {
-    stock: u32,
+    levels: Vec<u32>,
     bytes: bool,
     mode: Mode,
     intel: bool,
@@ -495,10 +504,13 @@ impl Drop for Job {
     }
 }
 impl Job {
-    fn start(board: Board, mode: Mode, bytes: bool, cap: i32) -> Result<Self> {
-        Self::launch(board.label(), board.uuid, mode, bytes, cap as u32)
-    }
-    fn launch(label: String, uuid: String, mode: Mode, bytes: bool, stock: u32) -> Result<Self> {
+    fn launch(
+        label: String,
+        uuid: String,
+        mode: Mode,
+        bytes: bool,
+        levels: Vec<u32>,
+    ) -> Result<Self> {
         let intel = uuid.starts_with("IGCL-");
         let uuid = format!("{}:{uuid}", mode as i32);
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
@@ -508,7 +520,7 @@ impl Job {
             .spawn(move || admin::request(admin::Task::GeForce(uuid, std::process::id(), key)))?;
         Ok(Self {
             label,
-            stock,
+            levels,
             bytes,
             mode,
             intel,
@@ -529,8 +541,14 @@ impl Job {
         }
         if self.mode == Mode::Efficiency {
             let best = (1..=STEPS).find(|i| self.signals.sent(efficiency::CHOSEN + i));
-            if let Some(index) = best.or_else(|| phase.map(|p| p - BASE)) {
-                let watts = efficiency::target(self.stock, index) as f64 / 1000.;
+            if let Some(index) = best.or_else(|| phase.map(|p| p - BASE))
+                && index < self.levels.len()
+            {
+                let limit = if self.label.starts_with("AMD ADLX") {
+                    format!("{}%", self.levels[index])
+                } else {
+                    format!("{:.1} W", self.levels[index] as f64 / 1000.)
+                };
                 let text = if self.signals.sent(ACTIVE) {
                     tr!("Limite ativo", "Active limit", "Límite activo")
                 } else if best.is_some() {
@@ -546,7 +564,7 @@ impl Job {
                         "Prueba de eficiencia"
                     )
                 };
-                ui.colored_label(super::CYAN, format!("{text} • {watts:.1} W"));
+                ui.colored_label(super::CYAN, format!("{text} • {limit}"));
             } else {
                 ui.spinner();
             }
@@ -615,14 +633,18 @@ pub(super) struct Panel {
 impl Panel {
     pub fn amd(&mut self, b: &super::amd::Board, mode: Mode) {
         match Job::launch(
-            format!(
-                "AMD ADLX • {} • aguarde a conclusão do driver antes da restauração",
-                b.name
-            ),
+            if mode == Mode::Efficiency {
+                format!("AMD ADLX • {}", b.name)
+            } else {
+                format!(
+                    "AMD ADLX • {} • aguarde a conclusão do driver antes da restauração",
+                    b.name
+                )
+            },
             b.key(),
             mode,
             false,
-            0,
+            b.power.clone(),
         ) {
             Ok(j) => self.job = Some(j),
             Err(e) => self.message = e.to_string(),
@@ -763,9 +785,15 @@ impl Panel {
         if cancel || modal.should_close() {
             self.pending = None
         } else if accept && self.consent {
-            let (board, mode, cap, bytes) = self.pending.take().unwrap();
+            let (board, mode, _, bytes) = self.pending.take().unwrap();
+            let levels = self
+                .offers
+                .iter()
+                .find(|o| o.board == board)
+                .map(|o| o.levels.clone())
+                .unwrap_or_default();
             self.offers.clear();
-            match Job::start(board, mode, bytes, cap) {
+            match Job::launch(board.label(), board.uuid, mode, bytes, levels) {
                 Ok(job) => self.job = Some(job),
                 Err(e) => self.message = e.to_string(),
             }
@@ -940,7 +968,8 @@ mod tests {
 
 #[test]
 fn only_named_modes_cross_uac() {
-    assert!(parse_request("5:IGCL-1").is_err());
+    assert_eq!(parse_request("5:IGCL-1").unwrap().0, Mode::Efficiency);
+    assert_eq!(parse_request("5:ADLX-a").unwrap().0, Mode::Efficiency);
     assert_eq!(parse_request("5:GPU-123").unwrap().0, Mode::Efficiency);
     assert!(parse_request("2:GPU-123").is_err());
     assert!(parse_request("4:ADLX-test").is_err());

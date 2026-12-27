@@ -28,6 +28,7 @@ pub struct Board {
     pub factory: bool,
     pub supported: [bool; 3],
     fan: bool,
+    pub power: Vec<u32>,
     pub active: Option<Mode>,
 }
 impl Board {
@@ -43,6 +44,7 @@ impl Board {
             return false;
         }
         match mode {
+            Mode::Efficiency => self.factory && self.active.is_none() && self.power.len() > 1,
             Mode::Fan => self.factory && self.active.is_none() && self.fan,
             Mode::Reset => !self.factory && self.active.is_some(),
             _ => {
@@ -84,6 +86,9 @@ macro_rules! acquire {
         Owned(raw, (*(*raw).pVtbl).Release)
     }};
 }
+#[path = "amd_power.rs"]
+mod power;
+use super::geforce::efficiency;
 // IGPUAutoTuning.h declares the completion listener as a single-method
 // vtable. It has no reference counting. Both objects have static lifetime.
 #[repr(C)]
@@ -247,6 +252,10 @@ pub(super) fn session(key: &str, mode: Mode, w: &super::geforce::Worker) -> std:
         .into_iter()
         .find(|x| x.key() == key && x.allows(mode))
         .ok_or(Error::other("ADLX • GPU"))?;
+    if mode == Mode::Efficiency {
+        tune(&h, Some((b, mode)), Some(w)).map_err(Error::other)?;
+        return Ok(());
+    }
     crate::admin::confirm(&format!(
         "{} • ADLX. {}. Risco de falhas e perda de dados. A parada aguarda a conclusão do driver. Continuar?",
         b.name,
@@ -301,6 +310,28 @@ fn tune(
             let pnp = CStr::from_ptr(pnp).to_string_lossy().into_owned();
             if pnp.is_empty() {
                 continue;
+            }
+            let energy = power::Radeon::open(helper, &handle, &services, &name);
+            let power = energy
+                .as_ref()
+                .ok()
+                .and_then(|c| efficiency::limits(c).ok())
+                .unwrap_or_default();
+            if let Some((expected, Mode::Efficiency)) = &action {
+                if expected.id != id {
+                    continue;
+                }
+                if expected.pnp != pnp
+                    || expected.name != name
+                    || power != expected.power
+                    || !expected.allows(Mode::Efficiency)
+                {
+                    return Err("ADLX • GPU ou perfil alterado".into());
+                }
+                let card = energy?;
+                efficiency::run(worker.ok_or("ADLX • sessão")?, &card)
+                    .map_err(|e| e.to_string())?;
+                return Ok(vec![]);
             }
             let temperature = || -> Result<f64> {
                 let perf = acquire!(IADLXPerformanceMonitoringServices, |out| (system
@@ -359,7 +390,7 @@ fn tune(
                 Ok((fan, value, next))
             })()
             .ok();
-            if !automatic && fan.is_none() {
+            if !automatic && fan.is_none() && power.is_empty() {
                 continue;
             }
             if !automatic || action.as_ref().is_some_and(|(_, m)| *m == Mode::Fan) {
@@ -374,6 +405,7 @@ fn tune(
                     supported: [false; 3],
                     active: None,
                     fan: fan.is_some(),
+                    power: power.clone(),
                 };
                 if let Some((expected, Mode::Fan)) = &action
                     && expected.id == id
@@ -459,6 +491,7 @@ fn tune(
                     factory: factory != 0,
                     supported: [false; 3],
                     fan: fan.is_some(),
+                    power: power.clone(),
                     active: None,
                 };
                 for (index, mode) in MODES.iter().enumerate() {
@@ -576,10 +609,13 @@ fn changes_require_factory_and_matching_board() {
         factory: true,
         supported: [true, false, true],
         fan: true,
+        power: vec![100, 95],
         active: None,
     };
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Memory));
+    assert!(b.allows(Mode::Efficiency));
     b.integrated = true;
+    assert!(b.allows(Mode::Efficiency));
     b.supported = [true; 3];
     assert!(b.allows(Mode::Core));
     assert!(!b.allows(Mode::Memory) && b.allows(Mode::Undervolt) && b.allows(Mode::Fan));
@@ -589,6 +625,7 @@ fn changes_require_factory_and_matching_board() {
     b.pnp = "B".into();
     assert!(change(&b, Some(&request)).is_err());
     b.factory = false;
+    assert!(!b.allows(Mode::Efficiency));
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Core));
     b.active = Some(Mode::Core);
     assert!(b.allows(Mode::Reset) && !b.allows(Mode::Undervolt));

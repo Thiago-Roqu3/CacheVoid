@@ -236,3 +236,91 @@ fn native_stage_validation() {
     assert_eq!(evaluate(18., 16., 20., 0.05, 0.05, 18.011), None);
     assert_eq!(evaluate(18., 16., 20., 0.05, 0.05, f64::NAN), None);
 }
+
+unsafe extern "C" {
+    fn tr_intel_power_read(h: Handle, out: *mut u32) -> i32;
+    fn tr_intel_power_set(h: Handle, mw: u32) -> i32;
+    fn tr_intel_stock_offsets(h: Handle) -> i32;
+    fn tr_intel_energy(h: Handle, out: *mut f64) -> i32;
+}
+impl Intel {
+    fn power_info(&self) -> Result<[u32; 5]> {
+        let mut values = [0; 5];
+        ok(unsafe { tr_intel_power_read(self.h, values.as_mut_ptr()) })?;
+        Ok(values)
+    }
+    fn energy(&self) -> Result<[f64; 3]> {
+        let mut values = [0.; 3];
+        ok(unsafe { tr_intel_energy(self.h, values.as_mut_ptr()) })?;
+        Ok(values)
+    }
+}
+fn energy_delta(prev: [f64; 3], next: [f64; 3]) -> Result<(f64, bool)> {
+    let dt = next[0] - prev[0];
+    let busy = next[1] - prev[1];
+    let joules = next[2] - prev[2];
+    if !(dt > 0.
+        && dt <= 3.
+        && busy >= 0.
+        && busy <= dt * 1.01
+        && joules > 0.
+        && joules.is_finite())
+    {
+        return Err(Error::other("IGCL • contadores de energia inválidos"));
+    }
+    Ok((joules / dt, busy >= 0.5 * dt))
+}
+impl efficiency::Power for Intel {
+    fn requested(&self) -> Result<u32> {
+        Ok(self.power_info()?[4])
+    }
+    fn enforced(&self) -> Result<u32> {
+        self.requested()
+    }
+    fn write(&self, limit: u32) -> Result<()> {
+        ok(unsafe { tr_intel_power_set(self.h, limit) })
+    }
+}
+impl efficiency::Adapter for Intel {
+    fn board(&self) -> &Board {
+        &self.board
+    }
+    fn levels(&self) -> Result<Vec<u32>> {
+        let [min, base, max, step, _] = self.power_info()?;
+        if step == 0 || min > base || !(base - min).is_multiple_of(step) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        self.energy()?;
+        efficiency::steps(min.max(1), base, max, step)
+    }
+    fn temperature(&self) -> Result<u32> {
+        Ok(self.sample()?[0].ceil() as u32)
+    }
+    fn profile(&self) -> Result<()> {
+        ok(unsafe { tr_intel_stock_offsets(self.h) })
+    }
+    fn begin(&self) -> Result<efficiency::Window> {
+        Ok(efficiency::Window {
+            counters: Some(self.energy()?),
+            last: 0,
+        })
+    }
+    fn sample(&self, w: &mut efficiency::Window) -> Result<(f64, bool)> {
+        let next = self.energy()?;
+        let prev = w.counters.replace(next).ok_or(io::ErrorKind::InvalidData)?;
+        energy_delta(prev, next)
+    }
+    fn authorize(&self) -> Result<()> {
+        ok(unsafe { tr_intel_accept(self.h) })
+    }
+}
+
+#[test]
+fn igcl_energy_is_a_delta_in_joules_per_second() {
+    let a = [10., 3., 200.];
+    assert_eq!(energy_delta(a, [12., 4.5, 230.]).unwrap(), (15., true));
+    assert_eq!(energy_delta(a, [11., 3.1, 300.]).unwrap(), (100., false));
+    for b in [a, [12., 4., 100.], [11., 5., 300.], [11., 4., f64::NAN]] {
+        assert!(energy_delta(a, b).is_err())
+    }
+}

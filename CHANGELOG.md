@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.5 · Preview 1
+
+- Eficiência automática para GPUs AMD e Intel integradas e dedicadas compatíveis. A AMD usa o limite percentual do ADLX. A Intel usa o limite sustentado da GPU pelo IGCL.
+- O teste Direct3D compara desempenho e consumo, repete a melhor opção e tenta restaurar o limite de fábrica ao encerrar. A medição para aos 72 °C e a proteção da sessão ativa atua aos 78 °C.
+- O modo exige telemetria e controle de potência da própria GPU. Não altera os limites de energia da CPU. Validação em hardware AMD e Intel pendente.
+
 ## 2.6.4 · Preview 1
 
 - Eficiência automática NVIDIA com comparação de consumo e desempenho sob carga, confirmação do limite escolhido e restauração por sessão.

@@ -23,7 +23,7 @@ bool matches(IDXGIAdapter1* adapter, UINT bus, UINT slot, UINT vendor) {
     DXGI_ADAPTER_DESC1 desc{};
     if (FAILED(adapter->GetDesc1(&desc)) || desc.VendorId != vendor ||
         (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)) return false;
-    if(vendor==0x8086) return desc.AdapterLuid.LowPart==bus && UINT(desc.AdapterLuid.HighPart)==slot;
+    if(vendor==0x8086 || vendor==0x1002) return desc.AdapterLuid.LowPart==bus && UINT(desc.AdapterLuid.HighPart)==slot;
     D3DKMT_OPENADAPTERFROMLUID open{};
     open.AdapterLuid = desc.AdapterLuid;
     if (D3DKMTOpenAdapterFromLuid(&open) != 0) return false;
@@ -178,6 +178,8 @@ struct Intel {
     IGCL(OverclockGpuFrequencyOffsetGetV2);
     IGCL(OverclockGpuFrequencyOffsetSetV2);
     IGCL(PowerTelemetryGet);
+    IGCL(OverclockPowerLimitGetV2);
+    IGCL(OverclockPowerLimitSetV2);
     IGCL(OverclockGpuMaxVoltageOffsetGetV2);
     IGCL(OverclockGpuMaxVoltageOffsetSetV2);
     IGCL(OverclockVramMemSpeedLimitGetV2);
@@ -400,4 +402,76 @@ extern "C" int tr_intel_fan_set(Intel* p,UINT i,UINT speed){
     ctl_fan_speed_t c{};
     c.Size=sizeof(c);c.units=CTL_FAN_SPEED_UNITS_PERCENT;c.speed=int(speed);
     return speed>=75 && speed<=100 && !p->FanSetFixedSpeedMode(p->fans[i],&c);
+}
+
+// Adapter-scoped sustained GPU limit only. Do not enumerate package
+// power domains, change CPU limits, averaging windows, PL2 or PL4.
+namespace {
+bool intelPower(Intel* p,ctl_oc_properties_t& props,double& scale){
+    if(!p->OverclockGetProperties || !p->OverclockPowerLimitGetV2 ||
+       !p->OverclockPowerLimitSetV2 || !p->OverclockWaiverSet)return false;
+    props.Size=sizeof(props);
+    props.Version=1;
+    if(p->OverclockGetProperties(p->device,&props))return false;
+    auto& c=props.powerLimit;
+    if(!props.bSupported || !c.bSupported || c.bRelative)return false;
+    if(c.units==CTL_UNITS_POWER_WATTS)scale=1000.;
+    else if(c.units==CTL_UNITS_POWER_MILLIWATTS)scale=1.;
+    else return false;
+    return true;
+}
+bool asMilliwatts(double v,double scale,UINT& out){
+    double mw=v*scale;
+    if(!std::isfinite(mw)||mw<0||mw>2000000||fabs(mw-round(mw))>1e-5)return false;
+    out=UINT(round(mw));
+    return true;
+}
+}
+extern "C" int tr_intel_power_read(Intel* p,UINT* out){
+    ctl_oc_properties_t props{};
+    double scale=0,current=0;
+    if(!intelPower(p,props,scale) || p->OverclockPowerLimitGetV2(p->device,&current))return 0;
+    auto& c=props.powerLimit;
+    return asMilliwatts(c.min,scale,out[0]) && asMilliwatts(c.Default,scale,out[1]) &&
+           asMilliwatts(c.max,scale,out[2]) && asMilliwatts(c.step,scale,out[3]) &&
+           asMilliwatts(current,scale,out[4]) && out[3]>0 && out[4]>0;
+}
+extern "C" int tr_intel_power_set(Intel* p,UINT mw){
+    ctl_oc_properties_t props{};
+    double scale=0;
+    if(!intelPower(p,props,scale))return 0;
+    auto& c=props.powerLimit;
+    const double value=mw/scale;
+    if(!mw || !(c.step>0 && c.min<=value && value<=c.Default && c.Default<=c.max &&
+                 value>=0.8*c.Default-1e-8))return 0;
+    double steps=(c.Default-value)/c.step;
+    if(!std::isfinite(steps)||fabs(steps-round(steps))>1e-5)return 0;
+    return !p->OverclockPowerLimitSetV2(p->device,value);
+}
+extern "C" int tr_intel_stock_offsets(Intel* p){
+    ctl_oc_properties_t props{};
+    double scale=0;
+    if(!intelPower(p,props,scale))return 0;
+    auto stock=[&](const ctl_oc_control_info_t& info,decltype(p->OverclockPowerLimitGetV2) read){
+        if(!info.bSupported)return true;
+        double value=0;
+        return read && !read(p->device,&value) && std::isfinite(value) &&
+               fabs(value-info.Default)<1e-6;
+    };
+    return stock(props.gpuFrequencyOffset,p->OverclockGpuFrequencyOffsetGetV2) &&
+           stock(props.gpuVoltageOffset,p->OverclockGpuMaxVoltageOffsetGetV2) &&
+           stock(props.vramMemSpeedLimit,p->OverclockVramMemSpeedLimitGetV2);
+}
+extern "C" int tr_intel_energy(Intel* p,double* out){
+    ctl_power_telemetry_t t{};
+    t.Size=sizeof(t);
+    if(p->PowerTelemetryGet(p->device,&t))return 0;
+    auto get=[](const ctl_oc_telemetry_item_t& item,ctl_units_t units,double& v){
+        if(!item.bSupported || item.type!=CTL_DATA_TYPE_DOUBLE || item.units!=units)return false;
+        v=item.value.datadouble;
+        return std::isfinite(v)&&v>=0;
+    };
+    return get(t.timeStamp,CTL_UNITS_TIME_SECONDS,out[0]) &&
+           get(t.globalActivityCounter,CTL_UNITS_TIME_SECONDS,out[1]) &&
+           get(t.gpuEnergyCounter,CTL_UNITS_ENERGY_JOULES,out[2]);
 }

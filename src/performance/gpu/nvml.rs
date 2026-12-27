@@ -53,6 +53,9 @@ impl Board {
         if self.uuid.starts_with("IGCL-") {
             return format!("{} • IGCL {:08x}", self.name, self.bus);
         }
+        if self.uuid.starts_with("ADLX-") {
+            return format!("{} • ADLX {:08x}", self.name, self.bus);
+        }
         format!("{} • PCI {:02x}:{:02x}.0", self.name, self.bus, self.slot)
     }
 }
@@ -254,6 +257,8 @@ impl Load {
                 board.slot,
                 if board.uuid.starts_with("IGCL-") {
                     0x8086
+                } else if board.uuid.starts_with("ADLX-") {
+                    0x1002
                 } else {
                     0x10de
                 },
