@@ -107,12 +107,13 @@ extern "C" void* tr_load_create(UINT bus, UINT slot, UINT vendor) {
     return nullptr;
 }
 extern "C" void tr_load_destroy(void* ptr) { delete static_cast<Load*>(ptr); }
-extern "C" int tr_load_check(void* ptr) {
+extern "C" int tr_load_check(void* ptr, UINT dispatches) {
     auto& l = *static_cast<Load*>(ptr);
     // Clear first so a skipped dispatch cannot pass with stale data.
     const UINT zero[4]{};
     l.context->ClearUnorderedAccessViewUint(l.view.Get(), zero);
-    l.context->Dispatch(elements / 128, 1, 1);
+    if (dispatches == 0 || dispatches > 12) return 0;
+    for (UINT i=0; i<dispatches; ++i) l.context->Dispatch(elements / 128, 1, 1);
     l.context->CopyResource(l.staging.Get(), l.output.Get());
     D3D11_MAPPED_SUBRESOURCE map{};
     if (FAILED(l.context->Map(l.staging.Get(), 0, D3D11_MAP_READ, 0, &map))) return 0;

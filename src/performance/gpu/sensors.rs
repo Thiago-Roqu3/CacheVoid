@@ -157,6 +157,28 @@ pub fn read() -> Vec<Reading> {
         rows.extend(super::amd::readings());
         rows
     });
+    // Some GeForce drivers expose sampled power even when SMI returns N/A.
+    // A name alone is ambiguous when multiple identical GPUs are installed.
+    if cards
+        .iter()
+        .any(|r| r.source == "NVIDIA SMI" && r.values[4].is_none())
+        && let Ok(driver) = super::nvml::Driver::open()
+        && let Ok(devices) = driver.cards()
+    {
+        for row in &mut cards {
+            if row.source != "NVIDIA SMI" || row.values[4].is_some() {
+                continue;
+            }
+            let mut matches = devices.iter().filter(|c| c.board.name == row.name);
+            if let Some(card) = matches.next()
+                && matches.next().is_none()
+                && let Ok(watts) = card.draw(&mut 0)
+            {
+                row.values[4] = acceptable(4, watts as f32);
+                row.source = "NVIDIA SMI + NVML";
+            }
+        }
+    }
     for r in native(0x8086) {
         if !cards
             .iter()
@@ -296,4 +318,13 @@ mod tests {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "Requires local GeForce telemetry"]
+fn local_sampled_power() {
+    let cards = read();
+    let r = cards.iter().find(|r| r.name.contains("GeForce")).unwrap();
+    println!("{} {} {:?}", r.source, r.name, r.values[4]);
+    assert!(r.values[4].is_some_and(|w| w > 0.));
 }

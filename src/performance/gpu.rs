@@ -34,6 +34,11 @@ fn mode_name(mode: Mode) -> String {
             "Raise fan minimum",
             "Elevar mínimo del ventilador"
         ),
+        Mode::Efficiency => tr!(
+            "Eficiência automática",
+            "Automatic efficiency",
+            "Eficiencia automática"
+        ),
         Mode::Core => "Overclock GPU".into(),
         Mode::Memory => "Overclock VRAM".into(),
         Mode::Undervolt => "Undervolt GPU".into(),

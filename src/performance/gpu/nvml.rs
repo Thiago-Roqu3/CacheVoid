@@ -242,7 +242,7 @@ impl Card<'_> {
 unsafe extern "C" {
     fn tr_load_create(bus: u32, slot: u32, vendor: u32) -> *mut c_void;
     fn tr_memory_check(load: *mut c_void) -> i32;
-    fn tr_load_check(load: *mut c_void) -> i32;
+    fn tr_load_check(load: *mut c_void, dispatches: u32) -> i32;
     fn tr_load_destroy(load: *mut c_void);
 }
 pub(super) struct Load(*mut c_void);
@@ -272,7 +272,13 @@ impl Load {
         }
     }
     pub fn batch(&mut self) -> io::Result<()> {
-        if unsafe { tr_load_check(self.0) } == 1 {
+        self.run_batch(1)
+    }
+    pub fn power_batch(&mut self) -> io::Result<()> {
+        self.run_batch(12)
+    }
+    fn run_batch(&mut self, n: u32) -> io::Result<()> {
+        if unsafe { tr_load_check(self.0, n) } == 1 {
             Ok(())
         } else {
             Err(io::Error::other("Direct3D 11 • GPU ≠ CPU / device lost"))
@@ -383,5 +389,103 @@ impl super::geforce::Fans for Card<'_> {
                 check(f(self.dev, index))
             }
         }
+    }
+}
+
+// Optional power-management entry points. NVML power figures are milliwatts.
+// nvmlSample_t contains a timestamp and an eight-byte nvmlValue_t union.
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct PowerSample {
+    timestamp: u64,
+    value: u32,
+    padding: u32,
+}
+type ReadPower = unsafe extern "C" fn(Device, *mut u32) -> Status;
+type SetPower = unsafe extern "C" fn(Device, u32) -> Status;
+type SamplePower =
+    unsafe extern "C" fn(Device, u32, u64, *mut u32, *mut u32, *mut PowerSample) -> Status;
+impl Card<'_> {
+    fn power_value(&self, name: &[u8]) -> io::Result<u32> {
+        let mut value = 0;
+        unsafe {
+            let read = self
+                .driver
+                ._dll
+                .get::<ReadPower>(name)
+                .map_err(io::Error::other)?;
+            check(read(self.dev, &mut value))?;
+        }
+        Ok(value)
+    }
+    pub fn requested(&self) -> io::Result<u32> {
+        self.power_value(b"nvmlDeviceGetPowerManagementLimit")
+    }
+    pub fn enforced(&self) -> io::Result<u32> {
+        self.power_value(b"nvmlDeviceGetEnforcedPowerLimit")
+    }
+    pub fn bounds(&self) -> io::Result<(u32, u32, u32)> {
+        let (mut low, mut high) = (0, 0);
+        unsafe {
+            let dll = &self.driver._dll;
+            let _ = dll
+                .get::<SetPower>(b"nvmlDeviceSetPowerManagementLimit")
+                .map_err(io::Error::other)?;
+            let range = dll
+                .get::<unsafe extern "C" fn(Device, *mut u32, *mut u32) -> Status>(
+                    b"nvmlDeviceGetPowerManagementLimitConstraints",
+                )
+                .map_err(io::Error::other)?;
+            check(range(self.dev, &mut low, &mut high))?;
+        }
+        Ok((
+            low,
+            self.power_value(b"nvmlDeviceGetPowerManagementDefaultLimit")?,
+            high,
+        ))
+    }
+    pub fn set_power(&self, mw: u32) -> io::Result<()> {
+        unsafe {
+            let f = self
+                .driver
+                ._dll
+                .get::<SetPower>(b"nvmlDeviceSetPowerManagementLimit")
+                .map_err(io::Error::other)?;
+            check(f(self.dev, mw))
+        }
+    }
+    pub fn draw(&self, last: &mut u64) -> io::Result<f64> {
+        // Some GeForce drivers expose only the timestamped TOTAL_POWER stream.
+        let mut rows = [PowerSample::default(); 512];
+        let mut count = rows.len() as u32;
+        let mut kind = 0;
+        let status = unsafe {
+            match self.driver._dll.get::<SamplePower>(b"nvmlDeviceGetSamples") {
+                Ok(read) => read(self.dev, 0, *last, &mut kind, &mut count, rows.as_mut_ptr()),
+                Err(_) => 3,
+            }
+        };
+        let mw = if status == 0 && kind == 1 && count > 0 && count <= rows.len() as u32 {
+            let data = &rows[..count as usize];
+            let mut total = 0u64;
+            let mut newest = *last;
+            for row in data {
+                if row.timestamp <= *last || row.value == 0 {
+                    return Err(io::ErrorKind::InvalidData.into());
+                }
+                newest = newest.max(row.timestamp);
+                total += u64::from(row.value);
+            }
+            *last = newest;
+            total as f64 / f64::from(count)
+        } else if *last == 0 {
+            f64::from(self.power_value(b"nvmlDeviceGetPowerUsage")?)
+        } else {
+            return Err(io::Error::other("NVML • sem amostras de potência recentes"));
+        };
+        if !(1.0..=2_000_000.0).contains(&mw) {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        Ok(mw / 1000.)
     }
 }

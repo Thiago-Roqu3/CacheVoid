@@ -16,6 +16,7 @@ pub enum Mode {
     Undervolt = 2,
     Fan = 3,
     Reset = 4,
+    Efficiency = 5,
 }
 pub const MODES: [Mode; 3] = [Mode::Core, Mode::Memory, Mode::Undervolt];
 #[derive(Clone, PartialEq, Debug)]
@@ -498,7 +499,7 @@ fn tune(
                         Mode::Core => t.StartOverclockGPU,
                         Mode::Memory => t.StartOverclockVRAM,
                         Mode::Undervolt => t.StartUndervoltGPU,
-                        Mode::Reset | Mode::Fan => unreachable!(),
+                        Mode::Efficiency | Mode::Reset | Mode::Fan => unreachable!(),
                     };
                     COMPLETE.store(false, Ordering::Release);
                     check(start(

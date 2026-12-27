@@ -2,6 +2,8 @@
 //! It owns the rollback guard and watches the UI process even off the GPU tab.
 #[path = "fans.rs"]
 mod cooling;
+#[path = "efficiency.rs"]
+mod efficiency;
 #[path = "intel.rs"]
 mod intel;
 use super::amd::Mode;
@@ -11,9 +13,10 @@ use cooling::{fan_cap, fans};
 fn setting(mode: Mode, stage: i32, intel: bool, bytes: bool) -> String {
     let steps = stage / STEP;
     match mode {
+        Mode::Efficiency => format!("{} • {:.1} W", super::mode_name(mode), stage as f64 / 1000.),
         Mode::Memory if intel && bytes => format!("VRAM +{:.2} GB/s", steps as f64 * 0.05),
         Mode::Memory if intel => format!("VRAM +{} MT/s", steps * 50),
-        Mode::Memory => format!("VRAM +{stage} MHz"),
+        Mode::Memory => format!("VRAM • offset NVML +{} MHz", memory_target(stage)),
         Mode::Undervolt => format!("Undervolt −{} mV", steps * 5),
         Mode::Fan => tr!(
             "Ventoinha • 75–100%",
@@ -30,6 +33,7 @@ fn parse_request(text: &str) -> Result<(Mode, &str)> {
         "1" => Mode::Memory,
         "2" => Mode::Undervolt,
         "3" => Mode::Fan,
+        "5" if id.starts_with("GPU-") => Mode::Efficiency,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     if !["GPU-", "IGCL-", "ADLX-"]
@@ -92,7 +96,7 @@ fn owned(raw: *mut std::ffi::c_void) -> Result<OwnedHandle> {
 impl Signals {
     fn connect(key: u64, create: bool) -> Result<Self> {
         let mut list = Vec::new();
-        for i in 0..=ACTIVE {
+        for i in 0..=efficiency::CHOSEN + STEPS {
             let name: Vec<u16> = format!("Local\\TRTweaks-OC-{key:016x}-{i}\0")
                 .encode_utf16()
                 .collect();
@@ -131,13 +135,35 @@ trait Control {
     fn read(&self) -> Result<Clock>;
     fn set(&self, mhz: i32) -> Result<()>;
 }
+// The 4060 driver rounds odd memory offsets down to even values.
+// Use explicit reversible targets. Never accept an arbitrary rounded
+// readback: a different value could belong to another controller.
+fn memory_target(stage: i32) -> i32 {
+    stage & !1
+}
+fn memory_stage(mut c: Clock) -> Result<Clock> {
+    let stages = 0..=STEPS as i32;
+    c.value = stages
+        .clone()
+        .map(|i| i * STEP)
+        .find(|&s| memory_target(s) == c.value)
+        .ok_or_else(changed)?;
+    c.max = stages
+        .map(|i| i * STEP)
+        .rev()
+        .find(|&s| memory_target(s) <= c.max)
+        .ok_or_else(changed)?;
+    Ok(c)
+}
 struct Nvidia<'a>(&'a Card<'a>, bool);
 impl Control for Nvidia<'_> {
     fn read(&self) -> Result<Clock> {
-        self.0.offset(self.1)
+        let c = self.0.offset(self.1)?;
+        if self.1 { memory_stage(c) } else { Ok(c) }
     }
     fn set(&self, mhz: i32) -> Result<()> {
-        self.0.write(self.1, mhz)
+        self.0
+            .write(self.1, if self.1 { memory_target(mhz) } else { mhz })
     }
 }
 struct Session<'a> {
@@ -354,6 +380,9 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         .into_iter()
         .find(|c| c.board.uuid == uuid)
         .ok_or(io::ErrorKind::NotFound)?;
+    if mode == Mode::Efficiency {
+        return efficiency::run(&worker, &card);
+    }
     card.check_profile()?;
     if mode == Mode::Fan {
         fan_cap(&card)?;
@@ -408,7 +437,7 @@ fn nv_cap(card: &Card<'_>, memory: bool) -> Result<i32> {
     if !memory && card.offset(true).is_ok_and(|c| c.value != 0) {
         return Err(changed());
     }
-    limit(card.offset(memory)?)
+    limit(Nvidia(card, memory).read()?)
 }
 struct Offer {
     bytes: bool,
@@ -437,6 +466,7 @@ fn discover() -> Result<Vec<Offer>> {
                 list.push(Offer {
                     bytes: false,
                     modes: vec![
+                        (Mode::Efficiency, efficiency::available(&card)),
                         (Mode::Core, nv_cap(&card, false)),
                         (Mode::Memory, nv_cap(&card, true)),
                         (Mode::Fan, card.check_profile().and_then(|_| fan_cap(&card))),
@@ -451,6 +481,7 @@ fn discover() -> Result<Vec<Offer>> {
     Ok(list)
 }
 struct Job {
+    stock: u32,
     bytes: bool,
     mode: Mode,
     intel: bool,
@@ -464,10 +495,10 @@ impl Drop for Job {
     }
 }
 impl Job {
-    fn start(board: Board, mode: Mode, bytes: bool) -> Result<Self> {
-        Self::launch(board.label(), board.uuid, mode, bytes)
+    fn start(board: Board, mode: Mode, bytes: bool, cap: i32) -> Result<Self> {
+        Self::launch(board.label(), board.uuid, mode, bytes, cap as u32)
     }
-    fn launch(label: String, uuid: String, mode: Mode, bytes: bool) -> Result<Self> {
+    fn launch(label: String, uuid: String, mode: Mode, bytes: bool, stock: u32) -> Result<Self> {
         let intel = uuid.starts_with("IGCL-");
         let uuid = format!("{}:{uuid}", mode as i32);
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
@@ -477,6 +508,7 @@ impl Job {
             .spawn(move || admin::request(admin::Task::GeForce(uuid, std::process::id(), key)))?;
         Ok(Self {
             label,
+            stock,
             bytes,
             mode,
             intel,
@@ -490,12 +522,35 @@ impl Job {
         if self.signals.sent(STOP) {
             ui.label(tr!(
                 "Parando e verificando o ajuste…",
-                "Stopping and verifying clock…",
-                "Deteniendo y verificando el reloj…"
+                "Stopping and verifying settings…",
+                "Deteniendo y verificando el ajuste…"
             ));
             return;
         }
-        if self.label.starts_with("AMD ADLX") {
+        if self.mode == Mode::Efficiency {
+            let best = (1..=STEPS).find(|i| self.signals.sent(efficiency::CHOSEN + i));
+            if let Some(index) = best.or_else(|| phase.map(|p| p - BASE)) {
+                let watts = efficiency::target(self.stock, index) as f64 / 1000.;
+                let text = if self.signals.sent(ACTIVE) {
+                    tr!("Limite ativo", "Active limit", "Límite activo")
+                } else if best.is_some() {
+                    tr!(
+                        "Confirmando limite",
+                        "Verifying limit",
+                        "Verificando límite"
+                    )
+                } else {
+                    tr!(
+                        "Teste de eficiência",
+                        "Efficiency test",
+                        "Prueba de eficiencia"
+                    )
+                };
+                ui.colored_label(super::CYAN, format!("{text} • {watts:.1} W"));
+            } else {
+                ui.spinner();
+            }
+        } else if self.label.starts_with("AMD ADLX") {
             ui.label(if self.signals.sent(ACTIVE) {
                 "ADLX • ativo"
             } else {
@@ -567,6 +622,7 @@ impl Panel {
             b.key(),
             mode,
             false,
+            0,
         ) {
             Ok(j) => self.job = Some(j),
             Err(e) => self.message = e.to_string(),
@@ -604,6 +660,17 @@ impl Panel {
         {
             let mut job = self.job.take().unwrap();
             self.message = match job.task.take().unwrap().join() {
+                Ok(Ok(_))
+                    if job.mode == Mode::Efficiency
+                        && !job.signals.sent(ACTIVE)
+                        && !job.signals.sent(STOP) =>
+                {
+                    tr!(
+                        "Sem ganho confirmado. Limite original restaurado.",
+                        "No confirmed gain. Original limit restored.",
+                        "Sin mejora confirmada. Límite original restaurado."
+                    )
+                }
                 Ok(Ok(_)) => tr!(
                     "Sessão encerrada • ajuste original confirmado.",
                     "Session ended • original setting verified.",
@@ -676,12 +743,16 @@ impl Panel {
             ui.set_width(450.);
             ui.heading(board.label());
             ui.strong(setting(*mode,*cap,board.uuid.starts_with("IGCL-"),*bytes));
-            if *mode==Mode::Fan{
+            if *mode==Mode::Efficiency{
+                ui.label(tr!("Compara consumo e desempenho em Direct3D com limites até 20% menores. Mantém o melhor resultado confirmado com pelo menos 95% do desempenho inicial. Não altera tensão nem offsets.","Compares Direct3D performance and power at up to 20% lower limits. Keeps the best verified result with at least 95% of baseline throughput. Voltage and offsets stay unchanged.","Compara consumo y rendimiento Direct3D con límites hasta un 20% menores. Conserva el mejor resultado confirmado con al menos el 95% del rendimiento inicial. No modifica voltaje ni offsets."));
+            }else if *mode==Mode::Fan{
                 ui.label(tr!("Perfil crescente de 75 a 100%. Pode causar ruído. Mantenha o app aberto.","Rising fan profile from 75 to 100%. May cause noise. Keep the app open.","Perfil creciente de 75 a 100%. Puede producir ruido. Mantén la app abierta."));
             }else{
                 ui.label(tr!("Teste Direct3D. Para de subir a 72 °C. Na Intel, a VRAM pode exigir reinício e ficar com ajuste pendente.","Direct3D test. Stops increasing at 72 °C. Intel VRAM may require a restart and retain a pending change.","Prueba Direct3D. Deja de subir a 72 °C. La VRAM Intel puede requerir reinicio y dejar un cambio pendiente."));
             }
-            ui.label(tr!("Tenta restaurar a 78 °C, ao parar ou ao sair.","Attempts restoration at 78 °C, on stop or exit.","Intenta restaurar a 78 °C, al detener o salir."));
+            if *mode==Mode::Efficiency{
+                ui.label(tr!("A medição para aos 72 °C. Na sessão ativa, o app tenta restaurar o limite aos 78 °C, ao parar ou ao sair.","Measurement stops at 72 °C. In an active session, restoration is attempted at 78 °C, on stop or exit.","La medición se detiene a 72 °C. En sesión activa se intenta restaurar a 78 °C, al detener o salir."));
+            }else{ui.label(tr!("Tenta restaurar a 78 °C, ao parar ou ao sair.","Attempts restoration at 78 °C, on stop or exit.","Intenta restaurar a 78 °C, al detener o salir."));}
             ui.label(tr!("O teste não garante estabilidade. Travamentos podem impedir a restauração. Desative outros ajustes antes de iniciar.","The test cannot guarantee stability. Crashes may prevent restoration. Disable other tuning first.","La prueba no garantiza estabilidad. Un bloqueo puede impedir la restauración. Desactiva otros ajustes."));
             ui.checkbox(&mut self.consent,tr!("Salvei meu trabalho e aceito o risco.","I saved my work and accept the risk.","Guardé mi trabajo y acepto el riesgo."));
             ui.horizontal(|ui|{
@@ -692,9 +763,9 @@ impl Panel {
         if cancel || modal.should_close() {
             self.pending = None
         } else if accept && self.consent {
-            let (board, mode, _, bytes) = self.pending.take().unwrap();
+            let (board, mode, cap, bytes) = self.pending.take().unwrap();
             self.offers.clear();
-            match Job::start(board, mode, bytes) {
+            match Job::start(board, mode, bytes, cap) {
                 Ok(job) => self.job = Some(job),
                 Err(e) => self.message = e.to_string(),
             }
@@ -869,6 +940,8 @@ mod tests {
 
 #[test]
 fn only_named_modes_cross_uac() {
+    assert!(parse_request("5:IGCL-1").is_err());
+    assert_eq!(parse_request("5:GPU-123").unwrap().0, Mode::Efficiency);
     assert!(parse_request("2:GPU-123").is_err());
     assert!(parse_request("4:ADLX-test").is_err());
     assert!(parse_request("1:unknown").is_err());
@@ -878,7 +951,10 @@ fn only_named_modes_cross_uac() {
         assert_eq!(parse_request(&input).unwrap(), (mode, "IGCL-1"));
     }
     assert_eq!(setting(Mode::Memory, MAX, true, false), "VRAM +200 MT/s");
-    assert_eq!(setting(Mode::Memory, MAX, false, false), "VRAM +60 MHz");
+    assert_eq!(
+        setting(Mode::Memory, MAX, false, false),
+        "VRAM • offset NVML +60 MHz"
+    );
     assert_eq!(
         setting(Mode::Undervolt, MAX, true, false),
         "Undervolt −20 mV"
@@ -909,4 +985,19 @@ fn stock_memory_and_fans() -> Result<()> {
         assert_eq!(fan_cap(&card)?, n);
     }
     Ok(())
+}
+
+#[test]
+fn memory_targets_are_even_bounded_and_reversible() {
+    for (index, raw) in [0, 14, 30, 44, 60].into_iter().enumerate() {
+        let stage = index as i32 * STEP;
+        assert_eq!(memory_target(stage), raw);
+        let mut c = Clock::default();
+        c.max = raw;
+        c.value = raw;
+        let mapped = memory_stage(c).unwrap();
+        assert_eq!((mapped.max, mapped.value), (stage, stage));
+        c.value += 1;
+        assert!(memory_stage(c).is_err());
+    }
 }

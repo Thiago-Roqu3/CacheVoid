@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.4 · Preview 1
+
+- Eficiência automática NVIDIA com comparação de consumo e desempenho sob carga, confirmação do limite escolhido e restauração por sessão.
+- Leitura de potência por amostras NVML em GeForce compatível quando o NVIDIA SMI retorna N/A.
+- Correção da VRAM GeForce para evitar que o arredondamento de offsets ímpares impeça a restauração. A interface identifica o offset NVML.
+
 ## 2.6.3 · Preview 1
 
 - Novos ajustes por sessão para VRAM e ventoinhas em placas compatíveis. AMD usa os modos ADLX e Intel exige suporte explícito do IGCL a valores negativos para undervolt. A integração NVML não oferece undervolt.

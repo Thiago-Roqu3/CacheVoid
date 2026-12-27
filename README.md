@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.3](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.4](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,16 +93,25 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Eficiência automática NVIDIA
+
+Em **Otimização do PC → GPU → Consultar NVIDIA / Intel**, escolha **Eficiência automática**. O número no botão é o limite de fábrica. O painel acompanha o limite em teste e o limite confirmado em watts. Quando o SMI não fornece o consumo, a leitura usa amostras da NVML se a placa puder ser identificada sem ambiguidade.
+
+O app verifica o limite original e os offsets de núcleo e memória. Mede a referência com Direct3D e tenta até quatro reduções de 5%, 10%, 15% e 20%, arredondadas para cima em watts inteiros dentro da faixa do driver. Cada etapa descarta dois segundos de aquecimento e usa a mediana de cinco medições de desempenho e potência. O app compara cálculos verificados por segundo e por watt. O resultado não prevê FPS em jogos.
+
+A melhor opção precisa preservar pelo menos 95% do desempenho, reduzir o consumo em pelo menos 2% e aumentar a eficiência em pelo menos 2% em duas medições. Se não houver ganho confirmado, o app tenta restaurar o limite de fábrica. A medição para aos 72 °C. Com o perfil ativo, o app tenta restaurar aos 78 °C, ao perder a telemetria de segurança, ao parar ou ao fechar. Se outro programa mudar o limite, confira o driver. O modo não grava tensão, frequência nem ajustes de ventoinha.
+
 #### Ajustes experimentais por sessão
 
 Use **Consultar NVIDIA / Intel** ou, na seção AMD, **Consultar GPUs compatíveis**. Confira o modelo e escolha um ajuste por vez. Os botões indicam os limites da tentativa. Uma consulta bem-sucedida não garante que o driver aceitará a gravação. Autorize o Windows e confirme os riscos. Use **Parar e restaurar** para encerrar e aguarde a verificação.
 
 | Driver | Núcleo e memória | Undervolt | Ventoinha |
 | --- | --- | --- | --- |
-| NVIDIA NVML | Núcleo ou VRAM P0 em passos de 15 MHz até +60 MHz | Indisponível pela interface usada | Perfil crescente por temperatura |
+| NVIDIA NVML | Núcleo P0 em passos de 15 MHz até +60 MHz. VRAM com offsets NVML de +14, +30, +44 e +60 MHz | Indisponível pela interface usada | Perfil crescente por temperatura |
 | AMD ADLX | Modos automáticos do fabricante. VRAM apenas em dedicada | Modo automático se o driver oferecer | Elevação do mínimo em cerca de 10% da faixa, respeitando os passos do driver |
 | Intel IGCL | Núcleo até +60 MHz. VRAM dedicada em passos de 50 MT/s ou 0,05 GB/s conforme a unidade do driver, até quatro passos | Limite de tensão em passos negativos de 5 mV até −20 mV, somente se a faixa permitir | Perfil crescente por temperatura |
 
+- **VRAM GeForce** · Os valores exibidos são os offsets solicitados ao driver. Na RTX 4060 testada, +60 MHz de offset NVML equivalem a cerca de +30 MHz no clock de memória informado pelo driver. O app usa valores pares para evitar arredondamento de offsets ímpares.
 - **NVIDIA e Intel** · A varredura verifica os cálculos Direct3D em relação à CPU, primeiro no estado original e depois em cada etapa. Exige 12 amostras consecutivas sob carga de pelo menos 50% em até 24 tentativas por etapa. Na NVIDIA também exige P0. O teste de VRAM compara blocos de 32 MiB, sem cobrir toda a memória. Não há garantia de estabilidade. A subida para aos 72 °C.
 - **Intel** · A leitura nativa usa DXGI e WDDM. Alguns controladores de memória adiam a gravação até reiniciar o dispositivo ou o PC. Se isso ocorrer, a varredura para e o app solicita o valor original. A mudança pendente pode não aparecer na leitura atual. Confira no software Intel antes de reiniciar. O app não reinicia o dispositivo.
 - **Ventoinhas NVIDIA e Intel** · Requerem controle automático inicial. O app solicita pelo menos 75%, sobe para 85% a 60 °C e 100% a 68 °C, sem reduzir o alvo durante a sessão. O pedido ao driver não comprova rotação física. A parada tenta restaurar o modo automático de cada canal. Na AMD, o app preserva a curva do driver e altera apenas o mínimo quando suportado.
