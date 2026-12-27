@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 2.5.1 · Segurança
+
+- O canal assinado valida a identidade do publicador e vincula a versão aos hashes. O CI gera uma prévia portátil separada.
+- A interface normal solicita elevação por tarefa. As proteções do Windows ficam em Segurança avançada.
+- A limpeza pede consentimento para itens manuais em lote e confirmação para itens ocultos.
+- Os ajustes registram progresso. Energia e TCP preservam os dados para recuperação.
+- Os testes DNS distinguem consulta HTTPS, medição UDP e catálogo antigo.
+
 ## 2.5.0 · TR Tweaks
 
 - Novo painel com indicadores de CPU e RAM, atalhos, menu lateral expansível e busca por Ctrl+K.

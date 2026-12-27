@@ -6,10 +6,7 @@ use crate::{
     ui::{CARD, CYAN, bold, button, frame, motion},
 };
 use std::{io, thread::JoinHandle, time::Duration};
-use windows_sys::Win32::{
-    System::Registry::{HKEY, HKEY_LOCAL_MACHINE},
-    UI::Shell::IsUserAnAdmin,
-};
+use windows_sys::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE};
 
 const MEMORY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management";
 const VBS: Policy = Policy {
@@ -152,13 +149,23 @@ impl Panel {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, admin: bool) {
+    pub fn warning(&mut self, ui: &mut egui::Ui) {
         if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
             self.running = self.job.take().unwrap().join().ok().flatten();
         }
         if self.job.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(180));
         }
+        if self.running == Some(0)
+            || self
+                .states
+                .iter()
+                .any(|(_, r)| matches!(r, Ok(Status::Applied | Status::Missing)))
+        {
+            ui.colored_label(crate::RED, localized!("Proteção reduzida ou alteração pendente. Confira VBS e CPU em Segurança avançada.","Reduced protection or pending change. Review VBS and CPU in Advanced security.","Protección reducida o cambio pendiente. Revisa VBS y CPU en Seguridad avanzada."));
+        }
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui) {
         crate::performance::section(
             ui,
             &localized!(
@@ -247,8 +254,7 @@ impl Panel {
                         localized!("Restaurar…", "Restore…", "Restaurar…")
                     };
                     if ui
-                        .add_enabled(
-                            admin,
+                        .add(
                             egui::Button::new(egui::RichText::new(label).color(if disable {
                                 crate::RED
                             } else {
@@ -304,8 +310,16 @@ impl Panel {
         });
         if cancel || modal.should_close() {
             self.pending = None;
-        } else if accept && self.ready() && unsafe { IsUserAnAdmin() != 0 } {
-            let result = feature.change(HKEY_LOCAL_MACHINE, status);
+        } else if accept && self.ready() {
+            let result = if crate::admin::elevated() {
+                feature.change(HKEY_LOCAL_MACHINE, status)
+            } else {
+                crate::admin::request(crate::admin::Task::Protection(
+                    feature == Feature::Vbs,
+                    status as u8,
+                ))
+                .map(|_| ())
+            };
             self.refresh();
             self.note = match result {
                 Ok(()) => localized!(
@@ -317,6 +331,34 @@ impl Panel {
             };
         }
     }
+}
+
+pub(crate) fn run_protection(vbs: bool, s: u8) -> io::Result<()> {
+    let feature = if vbs { Feature::Vbs } else { Feature::Cpu };
+    let status = feature.status(HKEY_LOCAL_MACHINE)?;
+    if status as u8 != s || status == Status::External {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if vbs && status == Status::Available {
+        let current = crate::shell::run(
+            r"(Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard).VirtualizationBasedSecurityStatus",
+        )?;
+        if !feature.available(status, current.trim().parse().ok()) {
+            return Err(io::Error::other("Confira o estado do VBS."));
+        }
+    }
+    let policy = &feature.entries()[0];
+    let operation = if status == Status::Available {
+        "DESATIVAR • Reduz a segurança de todas as contas"
+    } else {
+        "Restaurar"
+    };
+    crate::admin::confirm(&format!(
+        "{operation}\n{}\n{}",
+        super::tr(policy.title),
+        super::tr(policy.note)
+    ))?;
+    feature.change(HKEY_LOCAL_MACHINE, status)
 }
 
 #[cfg(test)]

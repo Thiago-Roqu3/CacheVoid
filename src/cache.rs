@@ -620,8 +620,10 @@ fn browser_open(p: &Path, base: &Path, tasks: &Processes) -> bool {
         .any(|(dir, app)| p.starts_with(base.join(dir)) && tasks.contains(*app))
 }
 pub(crate) fn activity_check() -> Result<impl Fn(&Entry) -> Result<()> + Sync> {
+    activity_for(processes()?)
+}
+fn activity_for(tasks: Processes) -> Result<impl Fn(&Entry) -> Result<()> + Sync> {
     let base = browser_base()?;
-    let tasks = processes()?;
     let active_tools: Vec<_> = dev_paths()?
         .into_iter()
         .filter_map(|(path, apps)| apps.iter().any(|app| tasks.contains(*app)).then_some(path))
@@ -661,8 +663,14 @@ pub fn clean(selected: &[Entry]) -> Result<Report> {
     clean_with(selected, &crate::library::Prefs::default())
 }
 pub fn clean_with(selected: &[Entry], prefs: &crate::library::Prefs) -> Result<Report> {
+    clean_checked(selected, prefs, activity_check()?)
+}
+fn clean_checked(
+    selected: &[Entry],
+    prefs: &crate::library::Prefs,
+    check: impl Fn(&Entry) -> Result<()> + Sync,
+) -> Result<Report> {
     let roots = disks()?;
-    let check = activity_check()?;
     let mut report = Report::default();
     let remove = |e: &Entry| -> Result<()> {
         if prefs.protected(&e.path) {
@@ -939,7 +947,19 @@ fn mixed_caches() {
         .into_iter()
         .filter(|i| i.kind != Kind::Review || i.file)
         .collect();
-    let result = clean(&selected).unwrap();
+    let steam = selected
+        .iter()
+        .find(|e| e.path.ends_with("shadercache"))
+        .unwrap();
+    let active = activity_for(HashSet::from(["steam".to_owned()])).unwrap();
+    assert!(active(steam).is_err());
+    assert!(steam.path.exists());
+    let result = clean_checked(
+        &selected,
+        &crate::library::Prefs::default(),
+        activity_for(HashSet::new()).unwrap(),
+    )
+    .unwrap();
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     assert_eq!(result.items.len(), 7);
     for p in [

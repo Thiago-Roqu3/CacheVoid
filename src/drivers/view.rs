@@ -266,9 +266,9 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
             ui.colored_label(
                 IRIS,
                 tr!(
-                    "Abra a cópia instalada como administrador para confirmar.",
-                    "Run the installed copy as administrator to confirm.",
-                    "Abre la copia instalada como administrador."
+                    "O Windows pedirá autorização para esta operação.",
+                    "Windows will request permission for this operation.",
+                    "Windows solicitará permiso para esta operación."
                 ),
             );
         }
@@ -278,7 +278,7 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
             }
             if ui
                 .add_enabled(
-                    allowed && (!a.extra() || *confirm),
+                    !a.extra() || *confirm,
                     button(&tr!("Confirmar", "Confirm", "Confirmar"), true),
                 )
                 .clicked()

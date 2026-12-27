@@ -1,7 +1,7 @@
 //! Machine policies are opt-in, never part of a preset. Only values that were
 //! absent can be created. Record ownership in HKLM, outside the user profile.
 use super::{check, wide};
-mod protections;
+pub(crate) mod protections;
 use crate::{
     egui, localized,
     ui::{CARD, CYAN, bold, button, frame},
@@ -262,9 +262,9 @@ impl Panel {
                 ui.colored_label(
                     crate::ui::IRIS,
                     localized!(
-                        "Abra como administrador para alterar.",
-                        "Run as administrator to change.",
-                        "Abre como administrador para cambiar."
+                        "O Windows pedirá autorização por alteração.",
+                        "Windows will ask permission for each change.",
+                        "Windows pedirá permiso para cada cambio."
                     ),
                 );
             } else {
@@ -279,7 +279,9 @@ impl Panel {
         }
         egui::ScrollArea::vertical().id_salt("machine-policies").auto_shrink([false,false]).show(ui, |ui| {
             ui.weak(localized!("A edição do Windows pode limitar os efeitos. Políticas já configuradas ficam protegidas.","Windows edition may limit effects. Existing policies are protected.","La edición de Windows puede limitar los efectos. Se protegen las directivas existentes."));
-            self.protections.show(ui,self.admin);
+            self.protections.warning(ui);
+egui::CollapsingHeader::new(localized!("Segurança avançada • Proteções do Windows","Advanced security • Windows protections","Seguridad avanzada • Protecciones de Windows"))
+.default_open(false).show(ui,|ui| self.protections.show(ui));
             crate::performance::section(ui,&localized!("Atividade em segundo plano","Background activity","Actividad en segundo plano"));
             for (i,(policy,status)) in POLICIES.iter().zip(&self.rows).enumerate(){
                 frame(CARD,14).corner_radius(16.).show(ui, |ui| {
@@ -291,7 +293,7 @@ impl Panel {
                             Err(err)=>{ui.colored_label(crate::RED,err.to_string());}
                             Ok(s)=>{
                                 let label=action(*s);
-                                if ui.add_enabled(self.admin,button(&label,*s==Status::Available)).clicked(){
+                                if ui.add(button(&label,*s==Status::Available)).clicked(){
                                     self.pending=Some((i,*s));
                                 }
                             }
@@ -340,7 +342,12 @@ impl Panel {
         if cancel || modal.should_close() {
             self.pending = None;
         } else if accepted {
-            self.note = match p.commit(HKEY_LOCAL_MACHINE, status) {
+            let result = if self.admin {
+                p.commit(HKEY_LOCAL_MACHINE, status)
+            } else {
+                crate::admin::request(crate::admin::Task::Policy(index, status as u8)).map(|_| ())
+            };
+            self.note = match result {
                 Ok(()) => localized!(
                     "Registro verificado. Pode ser necessário reiniciar.",
                     "Registry verified. You may need to restart.",
@@ -351,6 +358,20 @@ impl Panel {
             self.refresh();
         }
     }
+}
+pub(crate) fn run_policy(index: usize, s: u8) -> io::Result<()> {
+    let policy = POLICIES.get(index).ok_or(io::ErrorKind::InvalidInput)?;
+    let status = policy.status(HKEY_LOCAL_MACHINE)?;
+    if status as u8 != s || status == Status::External {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    crate::admin::confirm(&format!(
+        "{} • {}\n{}",
+        action(status),
+        tr(policy.title),
+        tr(policy.note)
+    ))?;
+    policy.commit(HKEY_LOCAL_MACHINE, status)
 }
 fn action(s: Status) -> String {
     if s == Status::Available {

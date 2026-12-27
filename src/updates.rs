@@ -23,6 +23,12 @@ fn handle(p: *mut c_void) -> io::Result<Handle> {
     }
 }
 pub(crate) fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
+    https(host, path, limit, None)
+}
+pub(crate) fn dns_query(host: &str, query: &[u8]) -> io::Result<Vec<u8>> {
+    https(host, "/dns-query", 65535, Some(query))
+}
+fn https(host: &str, path: &str, limit: usize, body: Option<&[u8]>) -> io::Result<Vec<u8>> {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     // WinHTTP keeps default certificate verification. All calls are synchronous.
     unsafe {
@@ -39,14 +45,40 @@ pub(crate) fn get(host: &str, path: &str, limit: usize) -> io::Result<Vec<u8>> {
         let conn = handle(WinHttpConnect(session.0, wide(host).as_ptr(), 443, 0))?;
         let req = handle(WinHttpOpenRequest(
             conn.0,
-            windows_sys::w!("GET"),
+            if body.is_some() {
+                windows_sys::w!("POST")
+            } else {
+                windows_sys::w!("GET")
+            },
             wide(path).as_ptr(),
             null(),
             null(),
             null(),
             WINHTTP_FLAG_SECURE,
         ))?;
-        if WinHttpSendRequest(req.0, null(), 0, null(), 0, 0, 0) == 0
+        let (headers, len, ptr, size) = if let Some(bytes) = body {
+            let policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+            if WinHttpSetOption(
+                req.0,
+                WINHTTP_OPTION_REDIRECT_POLICY,
+                std::ptr::from_ref(&policy).cast(),
+                4,
+            ) == 0
+            {
+                return Err(Error::last_os_error());
+            }
+            (
+                windows_sys::w!(
+                    "Content-Type: application/dns-message\r\nAccept: application/dns-message\r\n"
+                ),
+                u32::MAX,
+                bytes.as_ptr().cast(),
+                bytes.len() as u32,
+            )
+        } else {
+            (null(), 0, null(), 0)
+        };
+        if WinHttpSendRequest(req.0, headers, len, ptr, size, size, 0) == 0
             || WinHttpReceiveResponse(req.0, null_mut()) == 0
         {
             return Err(Error::last_os_error());
@@ -104,6 +136,93 @@ fn version(tag: &str) -> Option<[u32; 3]> {
 const MAX_EXE: usize = 32 * 1024 * 1024;
 const EXE: &str = "TRTweaks.exe";
 const CHECKSUMS: &str = "SHA512.txt";
+const SIGNATURE: &str = "SHA512.p7s";
+
+fn trusted_pin(pins: &str, fingerprint: &str) -> bool {
+    let valid = |s: &str| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit());
+    valid(fingerprint)
+        && pins
+            .split(',')
+            .any(|pin| valid(pin) && pin.eq_ignore_ascii_case(fingerprint))
+}
+
+// The detached CMS covers the precise release version and both artifact hashes.
+// Trust comes from build-time pins, never from the release or the host environment.
+fn authenticate(
+    version: [u32; 3],
+    manifest: &[u8],
+    signature: &[u8],
+    pins: &str,
+) -> io::Result<()> {
+    let denied = || Error::other("Atualização sem assinatura de confiança. Confira o publicador.");
+    if pins.is_empty() || signature.is_empty() || signature.len() > 16384 {
+        return Err(denied());
+    }
+    let [a, b, c] = version;
+    let header = format!("TRTweaks Windows x64 {a}.{b}.{c}\n");
+    let mut payload = header.into_bytes();
+    payload.extend_from_slice(manifest);
+    // Use stdin for the binary data to avoid shell parsing and environment size limits.
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = crate::shell::command(
+        include_str!("verify-release.ps1"),
+        &payload.len().to_string(),
+    )?
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::null())
+    .spawn()?;
+    let mut input = child.stdin.take().ok_or_else(denied)?;
+    let sent = input
+        .write_all(&payload)
+        .and_then(|_| input.write_all(signature));
+    drop(input);
+    let output = child.wait_with_output()?;
+    sent?;
+    if !output.status.success()
+        || !trusted_pin(pins, String::from_utf8_lossy(&output.stdout).trim())
+    {
+        return Err(denied());
+    }
+    Ok(())
+}
+#[test]
+fn identity_is_pinned_and_rotatable() {
+    let a = "ab".repeat(32);
+    let b = "cd".repeat(32);
+    assert!(trusted_pin(&format!("{a},{b}"), &b.to_uppercase()));
+    assert!(!trusted_pin(&a, &b));
+    assert!(!trusted_pin("", ""));
+    assert!(!trusted_pin("bad", "bad"));
+    assert!(authenticate([2, 5, 1], b"test", b"not a CMS", &a).is_err());
+}
+#[test]
+fn signed_metadata_binds_version_and_hashes() {
+    // Ephemeral test identity. Never installed or exported.
+    let out=crate::shell::run(r#"
+Add-Type -AssemblyName System.Security
+$rsa=[Security.Cryptography.RSACng]::new(2048)
+$r=[Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=TR Test',$rsa,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+$c=$r.CreateSelfSigned([DateTimeOffset]::Now.AddDays(-1),[DateTimeOffset]::Now.AddDays(1))
+$payload=[Text.Encoding]::ASCII.GetBytes('TRTweaks Windows x64 2.5.1'+[char]10+'manifest')
+$cms=[Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new($payload),$true)
+$signer=[Security.Cryptography.Pkcs.CmsSigner]::new($c)
+$signer.IncludeOption='EndCertOnly'
+$signer.DigestAlgorithm=[Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
+$cms.ComputeSignature($signer)
+[Console]::Write([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($c.RawData)).Replace('-','')+':'+[BitConverter]::ToString($cms.Encode()))
+"#).unwrap();
+    let (pin, hex) = out.trim().split_once(':').unwrap();
+    let signature = hex
+        .split('-')
+        .map(|v| u8::from_str_radix(v, 16).unwrap())
+        .collect::<Vec<_>>();
+    authenticate([2, 5, 1], b"manifest", &signature, pin).unwrap();
+    assert!(authenticate([2, 5, 2], b"manifest", &signature, pin).is_err());
+    assert!(authenticate([2, 5, 1], b"changed", &signature, pin).is_err());
+    assert!(authenticate([2, 5, 1], b"manifest", &signature, &"00".repeat(32)).is_err());
+}
 const MAX_MANIFEST: usize = 4096;
 
 fn download_asset(
@@ -163,6 +282,7 @@ fn release_asset<'a>(
     let limit = match name {
         EXE => MAX_EXE,
         CHECKSUMS => MAX_MANIFEST,
+        SIGNATURE => 16384,
         _ => return Err(invalid()),
     };
     let mut matches = release["assets"]
@@ -247,6 +367,13 @@ fn update(closing: &Mutex<bool>) -> io::Result<String> {
         ));
     }
     let manifest = download_asset(&release, repo, tag, CHECKSUMS)?;
+    let signature = download_asset(&release, repo, tag, SIGNATURE)?;
+    authenticate(
+        latest,
+        &manifest,
+        &signature,
+        option_env!("TRTWEAKS_SIGNER_SHA256").unwrap_or(""),
+    )?;
     let digest = executable_digest(&manifest)?;
     let current = crate::sha512_hex(&std::fs::read(&exe)?);
     if digest.eq_ignore_ascii_case(&current) {

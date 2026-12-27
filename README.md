@@ -13,9 +13,11 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.5.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.5.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
+
+**Pacote de teste (preview)** · Execute sem elevação. A prévia é portátil, sem assinatura, instalação ou atualização automática. Ela usa o mesmo perfil de configurações do TR Tweaks. As instruções de instalação abaixo se aplicam à distribuição oficial assinada.
 
 **Primeira migração para TR Tweaks** · Feche o aplicativo anterior pela bandeja e abra [TRTweaks.exe](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe) uma vez. O nome do arquivo e o endereço do repositório mudaram. O instalador registra o novo atalho e a desinstalação no Painel de Controle, preservando a cópia anterior como backup.
 
@@ -29,7 +31,7 @@ O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo 
 
 Abra o executável para instalar o TR Tweaks automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → TR Tweaks → Desinstalar**. As configurações, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
 
-Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\TRTweaks.exe -Algorithm SHA512`. Compare o resultado com a linha de `TRTweaks.exe` no arquivo `SHA512.txt` da mesma versão. O executável desta versão não tem assinatura Authenticode.
+Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\TRTweaks.exe -Algorithm SHA512`. Compare o resultado com a linha de `TRTweaks.exe` no arquivo `SHA512.txt` da mesma versão. Na distribuição oficial confira também o publicador e o status válido com Get-AuthenticodeSignature .\TRTweaks.exe. Consulte [Segurança](SECURITY.md) antes da primeira instalação.
 
 | Quero… | Onde começar |
 |---|---|
@@ -41,13 +43,13 @@ Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-F
 | Conferir o resultado de uma limpeza | A tela da unidade mostra o resumo e as falhas ao concluir a operação. |
 
 > [!WARNING]
-> A exclusão é permanente e não passa pela Lixeira. **Selecionar tudo** inclui itens de revisão manual. Caches identificados como **Shaders · individual** exigem marcação direta. Apagá-los pode causar travadas temporárias durante a recompilação. As seleções de outros filtros continuam marcadas. Confira os caminhos na tela de confirmação.
+> A exclusão é permanente e não passa pela Lixeira. **Marcar visíveis** exige marcar **Manuais** para incluir itens de revisão manual. Caches identificados como **Shaders · individual** exigem marcação direta. Apagá-los pode causar travadas temporárias durante a recompilação. As seleções de outros filtros continuam marcadas. Confira os caminhos na tela de confirmação.
 
 ## Primeira limpeza
 
 1. Abra **TRTweaks.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
 2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
-3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Selecionar tudo** preserva os shaders, inclui os demais itens visíveis de revisão manual e mantém marcações anteriores, mesmo quando ocultas pelo filtro.
+3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Marcar visíveis** preserva os shaders. A opção **Manuais** vale para uma seleção em lote. A revisão exige confirmação separada para itens ocultos pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
 
 A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome pode conter trabalho pessoal. O reconhecimento por nome, caminho e processo é uma estimativa. Mantenha backups. A validação pode rejeitar arquivos em uso ou alterados. Pastas parcialmente removidas podem gerar uma falha. A variação de espaço livre também depende de outras gravações no disco.
@@ -66,7 +68,7 @@ Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, 
 
 A busca depende do serviço Windows Update e das políticas do computador. O catálogo pode omitir versões disponíveis no site do fabricante. Um resultado vazio significa que a consulta não encontrou ofertas elegíveis. Use o canal do fabricante para pacotes completos de chipset e recursos específicos de vídeo.
 
-1. Salve seu trabalho. Para instalar, execute a cópia instalada como administrador. Escolha um pacote por vez. Pacotes beta, firmware e instaladores que exigem interação ficam fora da instalação pelo app. Licenças pendentes devem ser revistas no Windows.
+1. Salve seu trabalho. Abra normalmente. O Windows solicita elevação por operação na mesma conta. Revise o dispositivo na janela administrativa. Escolha um pacote por vez. Pacotes beta, firmware e instaladores que exigem interação ficam fora da instalação pelo app. Licenças pendentes devem ser revistas no Windows.
 2. O TR Tweaks confere de novo a identidade e revisão da oferta. Controladores de armazenamento exigem confirmação adicional. Se não conseguir exportar os pacotes OEM atuais, a operação para antes da instalação. A cópia fica em uma pasta **TRTweaks-Backup-…** em Arquivos de Programas.
 3. O Windows Update baixa, valida e instala. Aguarde a conclusão sem fechar o aplicativo. Reinicie quando indicado e confira a versão e o dispositivo. Se houver falha parcial, use **Reler PC** antes de repetir.
 4. Em **Drivers**, abra **Reverter driver** quando disponível. **Reverter pelo Windows** solicita o pacote anterior disponível no sistema. A reversão depende do driver e do Windows. O arquivo exportado não é aplicado à força. Para armazenamento, casos sem reversão e dispositivos não reconhecidos, siga a recuperação do fabricante. Mantenha também um backup dos seus arquivos.
@@ -134,11 +136,11 @@ Tema escuro dos aplicativos e do Windows, barras de rolagem sempre visíveis, en
 
 Em **Computador**, cada alteração exige administrador e confirmação individual. Políticas existentes são protegidas. É possível limitar as transferências de atualizações entre PCs, os apps da Store em segundo plano e o compartilhamento de atividades ou da área de transferência. Restringir apps em segundo plano pode interromper notificações e sincronização. O botão **Restaurar** remove a política criada pelo TR Tweaks se ela ainda corresponder ao valor gravado. A edição do Windows pode limitar os efeitos.
 
-Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual e o lote pode ter falhas parciais. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\TR Tweaks precisam ser preservados até a restauração.
+Para desfazer ajustes de conta, marque os itens com backup ou use Restaurar tudo na mesma aba. O backup é individual. Se o lote parar, revise os itens verificados e pendentes na próxima abertura. Confirme a revisão e restaure ou reaplique apenas os itens necessários. Se o valor atual divergir do esperado, a aplicação bloqueia a restauração desse item. Os backups em %LOCALAPPDATA%\TR Tweaks precisam ser preservados até a restauração.
 
 #### Proteções do Windows
 
-Em **Otimização do PC → Ajustes → Computador**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. A seleção em lote não inclui essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
+Em **Otimização do PC → Ajustes → Computador → Segurança avançada**, as opções de segurança exigem administrador, reconhecimento do risco e confirmação individual. A seleção em lote não inclui essas opções. Mantenha as proteções em computadores compartilhados e de trabalho. O impacto das mitigações varia conforme a geração do processador, a versão do Windows e a carga de trabalho. A [análise da Microsoft](https://www.microsoft.com/en-us/security/blog/2018/01/09/understanding-the-performance-impact-of-spectre-and-meltdown-mitigations-on-windows-systems/) descreve diferenças entre PCs e servidores com uso intenso de entrada e saída.
 
 - **VBS** mostra o [estado informado pelo Windows](https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity). Quando está habilitado, o TR Tweaks permite solicitar a desativação por política local. Isso pode afetar o isolamento de credenciais e a integridade da memória. O app respeita políticas existentes e bloqueios do firmware.
 - **Mitigações de CPU** usa a configuração documentada pela Microsoft para [Spectre v2 e Meltdown](https://support.microsoft.com/help/4073119). A desativação reduz a proteção contra exposição de dados e pode afetar outras mitigações. O cartão indica a configuração gravada. O estado efetivo depende do Windows, do processador e do microcódigo.
@@ -155,9 +157,9 @@ A revisão compara a janela automática TCP do perfil Internet com `Normal`, e R
 
 #### DNS
 
-Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv6. O catálogo foi extraído das seis listas do arquivo DnsJumper.ini fornecido para o projeto (DNS Jumper 2.3, 2023). Ele contém 75 perfis e 146 endereços distintos. Os nomes e os grupos refletem o arquivo original. Verifique se o provedor escolhido ainda opera os endereços e oferece a filtragem esperada.
+Em **Otimização do PC → Internet → DNS**, escolha a conexão e IPv4 ou IPv6. Por padrão aparecem os pares IPv4 e IPv6 da [Cloudflare](https://developers.cloudflare.com/1.1.1.1/ip-addresses/) e do [Google](https://developers.google.com/speed/public-dns/docs/using), conferidos na documentação em 27/12/2026. **Testar DoH** consulta example.com por HTTPS pela rota padrão, separadamente do ranking, sem alterar o DNS do Windows. Para os outros perfis, marque **Mostrar catálogo antigo**. O catálogo foi extraído das seis listas do arquivo DnsJumper.ini fornecido para o projeto (DNS Jumper 2.3, 2023). Ele contém 75 perfis e 146 endereços distintos. Os nomes e os grupos refletem o arquivo original. Verifique se o provedor escolhido ainda opera os endereços e oferece a filtragem esperada.
 
-- **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. A prévia mede 5 amostras por IP e serve para comparar provedores. Marque **Completo** e teste o perfil escolhido para habilitar a aplicação após 5.000 tentativas por IP. Até seis endereços são medidos em paralelo, com intervalo mínimo de 200 ms por fila. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
+- Autorize explicitamente os testes sem criptografia. **Testar** mede um perfil. **Testar visíveis** mede os perfis que correspondem ao filtro. A prévia mede 5 amostras por IP e serve para comparar provedores. Marque **Completo** e teste o perfil escolhido para habilitar a aplicação após 5.000 tentativas por IP. Até seis endereços são medidos em paralelo, com intervalo mínimo de 200 ms por fila. Cancelar interrompe a rodada e impede aplicar resultados incompletos. As consultas são feitas para `example.com` via UDP 53, sem enviar o histórico de navegação. O envio usa o adaptador selecionado. VPNs e redes corporativas podem bloquear ou redirecionar consultas.
 - Os resultados mostram a mediana das respostas válidas e o número de respostas por endereço. A lista prioriza a taxa de resposta e depois a mediana do primário. A medição não comprova a segurança do provedor.
 - **Aplicar** exige a rodada completa com pelo menos 4.500 respostas válidas por endereço, revisão e confirmação. A troca requer permissões do Windows e pode interromper o acesso à rede. Para voltar, selecione o mesmo adaptador e protocolo e use **Restaurar**. O backup fica em `%LOCALAPPDATA%\TR Tweaks`. O TR Tweaks não sobrescreve um valor divergente alterado fora do aplicativo.
 
@@ -212,6 +214,6 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O pipeline produz `TRTweaks.exe`, o ZIP e `SHA512.txt`.
+Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O CI executa ./package-release.ps1 -Preview. Consulte SECURITY.md para assinatura e publicação.
 
 Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

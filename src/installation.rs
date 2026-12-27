@@ -1,7 +1,7 @@
 use std::{env, io, path::Path, process::Command};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-fn dialog(text: &str, style: u32) -> i32 {
+pub(crate) fn dialog(text: &str, style: u32) -> i32 {
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     unsafe {
         MessageBoxW(

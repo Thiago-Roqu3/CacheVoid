@@ -1,4 +1,5 @@
 #![windows_subsystem = "windows"]
+mod admin;
 mod cache;
 mod diagnostics;
 mod dns;
@@ -51,6 +52,8 @@ struct App {
     navigation: ui::Navigation,
     protected_error: bool,
     acknowledge: bool,
+    hidden_ack: bool,
+    include_manual: bool,
     quick: bool,
     health: health::Panel,
     overview: overview::Overview,
@@ -74,7 +77,16 @@ struct App {
 impl App {
     fn start(&mut self, entries: Vec<cache::Entry>) {
         if !entries.is_empty()
-            && (!self.confirm || !self.acknowledge || self.protected_error || self.job.is_some())
+            && (!self.confirm
+                || !self.acknowledge
+                || !entries.iter().eq(self
+                    .rows
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(entry, _)| entry))
+                || (!self.hidden_ack && self.hidden_count() > 0)
+                || self.protected_error
+                || self.job.is_some())
         {
             return;
         }
@@ -82,6 +94,8 @@ impl App {
         self.search_keys.clear();
         self.confirm = false;
         self.acknowledge = false;
+        self.hidden_ack = false;
+        self.include_manual = false;
         self.center.page = tools::Page::None;
         self.cleaning = !entries.is_empty();
         self.errors.clear();
@@ -255,6 +269,17 @@ fn amount(n: u64) -> String {
 }
 
 fn main() -> eframe::Result {
+    admin::handle();
+    if admin::elevated() && !std::env::args_os().any(|a| a == "--uninstall") {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        if installation::dialog(
+            "A interface inteira está elevada. Abra normalmente para autorizar apenas cada operação. Continuar com privilégios administrativos mesmo assim?",
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        ) != IDYES
+        {
+            return Ok(());
+        }
+    }
     if installation::handled() {
         return Ok(());
     }

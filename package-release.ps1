@@ -1,0 +1,92 @@
+[CmdletBinding(DefaultParameterSetName='Signed')]
+param(
+ [Parameter(Mandatory,ParameterSetName='Preview')][switch]$Preview,
+ [Parameter(Mandatory,ParameterSetName='Signed')][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$Thumbprint,
+ [Parameter(ParameterSetName='Signed')][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$NextSigner
+)
+$ErrorActionPreference='Stop'
+Push-Location $PSScriptRoot
+$oldPin=$env:TRTWEAKS_SIGNER_SHA256
+$oldRepo=$env:TRTWEAKS_RELEASE_REPO
+try {
+ $env:TRTWEAKS_RELEASE_REPO='Thiago-Roqu3/TR-Tweaks'
+ $env:TRTWEAKS_SIGNER_SHA256=$null
+ $commit=git rev-parse HEAD
+ if ($LASTEXITCODE) { throw 'git rev-parse' }
+ $dirty=git status --porcelain
+ if ($LASTEXITCODE -or (!$Preview -and $dirty)) { throw 'Commit changes before signing' }
+ $kind='preview'
+ if ($Preview) { $env:TRTWEAKS_RELEASE_REPO=$null }
+ if (!$Preview) {
+    $kind='Windows'
+    $cert=Get-Item -LiteralPath "Cert:\CurrentUser\My\$Thumbprint"
+    if (!$cert.HasPrivateKey -or !$cert.Verify()) { throw 'Trusted code signing certificate required' }
+    $pin=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($cert.RawData)).Replace('-','')
+    $env:TRTWEAKS_SIGNER_SHA256=$pin
+    if ($NextSigner) { $env:TRTWEAKS_SIGNER_SHA256+=",$NextSigner" }
+    $kits=Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Windows Kits\10\bin'
+    $tool=Get-ChildItem "$kits\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+    if (!$tool) { throw 'Windows SDK required' }
+ }
+ & .\build-release.ps1
+ $meta=cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
+ if ($LASTEXITCODE) { throw 'metadata' }
+ $version=$meta.packages[0].version
+ $name="TRTweaks-$version-$kind"
+ $out=Join-Path $PSScriptRoot "dist\$name"
+ $work=New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "target\package-$([guid]::NewGuid())") -Force
+ $stage=New-Item -ItemType Directory -Path "$work\stage"
+ $result=New-Item -ItemType Directory -Path "$work\result"
+ $exe="$result\TRTweaks.exe"
+ Copy-Item "$($meta.target_directory)\release\trtweaks.exe" $exe
+ if ((Get-Item $exe).VersionInfo.ProductVersion -ne $version) { throw 'Wrong version' }
+ if (!$Preview) {
+    & $tool.FullName sign /sha1 $Thumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
+    if ($LASTEXITCODE) { throw 'Signature failed' }
+    & $tool.FullName verify /pa /all /v $exe
+    if ($LASTEXITCODE) { throw 'Invalid signature' }
+    $sig=Get-AuthenticodeSignature $exe
+    if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint) { throw 'Wrong signer or timestamp' }
+ }
+ $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','BUILD.txt')
+ Copy-Item $exe "$stage\TRTweaks.exe"
+ foreach ($file in $files[1..7]) {
+    New-Item -ItemType Directory -Force -Path (Split-Path "$stage\$file") | Out-Null
+    Copy-Item -LiteralPath $file -Destination "$stage\$file"
+ }
+ "commit=$commit","dirty=$([bool]$dirty)","version=$version","channel=$kind","signers=$env:TRTWEAKS_SIGNER_SHA256" | Set-Content "$stage\BUILD.txt" -Encoding ascii
+ $zip="$result\$name-x64.zip"
+ Add-Type -AssemblyName System.IO.Compression.FileSystem
+ [IO.Compression.ZipFile]::CreateFromDirectory($stage.FullName,$zip)
+ $archive=[IO.Compression.ZipFile]::OpenRead($zip)
+ try {
+    $names=@($archive.Entries | ForEach-Object { $_.FullName.Replace('\','/') })
+    if ((Compare-Object $files $names -CaseSensitive) -or $names.Count -ne $files.Count) { throw 'Unexpected ZIP contents' }
+    foreach ($entry in $archive.Entries) {
+        $stream=$entry.Open()
+        try { $hash=(Get-FileHash -InputStream $stream -Algorithm SHA512).Hash } finally { $stream.Dispose() }
+        if ($hash -ne (Get-FileHash "$stage\$($entry.FullName)" -Algorithm SHA512).Hash) { throw 'ZIP hash mismatch' }
+    }
+ } finally { $archive.Dispose() }
+ $manifest="$result\SHA512.txt"
+ Get-FileHash -Algorithm SHA512 -LiteralPath $exe,$zip | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content $manifest -Encoding ascii
+ if (!$Preview) {
+    Add-Type -AssemblyName System.Security
+    $payload=[byte[]]([Text.Encoding]::ASCII.GetBytes("TRTweaks Windows x64 $version"+[char]10)+[IO.File]::ReadAllBytes($manifest))
+    $cms=[Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new($payload),$true)
+    $signer=[Security.Cryptography.Pkcs.CmsSigner]::new($cert)
+    $signer.IncludeOption='EndCertOnly'
+    $signer.DigestAlgorithm=[Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
+    $cms.ComputeSignature($signer)
+    $cms.CheckSignature($true)
+    [IO.File]::WriteAllBytes("$result\SHA512.p7s",$cms.Encode())
+ }
+ if (Test-Path -LiteralPath $out) { $out+="-$([guid]::NewGuid())" }
+ New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null
+ Move-Item -LiteralPath $result.FullName -Destination $out
+ Write-Host $out
+} finally {
+ $env:TRTWEAKS_SIGNER_SHA256=$oldPin
+ $env:TRTWEAKS_RELEASE_REPO=$oldRepo
+ Pop-Location
+}

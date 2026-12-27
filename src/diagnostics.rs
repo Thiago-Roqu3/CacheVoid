@@ -135,7 +135,12 @@ impl Diagnostics {
 fn query_power() {
     assert!(!report(&REPORTS[0]).unwrap().is_empty());
 }
-mod energy;
+pub(crate) mod energy;
+pub(crate) fn maintenance_task(i: usize) -> io::Result<String> {
+    let r = MAINTENANCE.get(i).ok_or(io::ErrorKind::InvalidInput)?;
+    crate::admin::confirm(tr(r.0))?;
+    report(r)
+}
 pub use energy::Energy;
 const MAINTENANCE: &[Report] = &[
     Report(
@@ -292,7 +297,13 @@ impl Diagnostics {
                 self.pending = None;
                 self.text.clear();
                 self.filter.clear();
-                self.job = Some(std::thread::spawn(move || report(r)));
+                self.job = Some(std::thread::spawn(move || {
+                    if crate::admin::elevated() {
+                        report(r)
+                    } else {
+                        crate::admin::request(crate::admin::Task::Maintenance(index))
+                    }
+                }));
             }
             if ui.button(crate::l10n::t("Cancelar")).clicked() {
                 self.pending = None;

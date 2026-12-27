@@ -14,13 +14,31 @@ As correções são destinadas à [versão estável mais recente](https://github
 2. Compare o resultado de `Get-FileHash .\TRTweaks.exe -Algorithm SHA512` com a linha correspondente em `SHA512.txt`. Se baixou o ZIP, confira também o hash do ZIP antes de extrair.
 3. Se houver divergência, interrompa a instalação. Preserve a versão e os hashes para o relato privado.
 
-O binário não tem assinatura Authenticode. O hash e o arquivo vêm da mesma publicação. A comparação detecta divergências, mas não comprova a identidade do publicador de forma independente.
+A prévia é portátil e não assinada. O canal oficial da versão 2.5.1 exige Authenticode com carimbo de tempo e manifesto assinado. Antes de migrar de uma versão anterior, valide manualmente o certificado do novo EXE e compare a impressão SHA-256 desse certificado com a identidade do publicador obtida por um canal independente. Versões antigas não conhecem essa identidade.
+
+As versões oficiais novas exigem SHA512.p7s, assinatura CMS destacada sobre o cabeçalho ASCII “TRTweaks Windows x64 X.Y.Z” seguido de LF e dos bytes exatos de SHA512.txt. O cliente exige um único signatário, certificado dentro da validade, SHA-256 e impressão autorizada no build. A verificação de CMS é local por impressão fixa, sem consulta de revogação online.
+
+## Publicação assinada
+
+Use uma árvore Git limpa, conta de publicação protegida e certificado de assinatura de código confiável em CurrentUser\My, com chave privada protegida. Execute no PowerShell do Windows com o SDK instalado.
+
+~~~powershell
+.\package-release.ps1 -Thumbprint $cert.Thumbprint
+~~~
+
+O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinatura e o carimbo, verifica os nove arquivos do ZIP e assina o manifesto. Publique juntos o EXE, ZIP, SHA512.txt e SHA512.p7s da mesma pasta de dist. BUILD.txt registra a revisão e o canal. Não publique a prévia do CI como versão oficial.
+
+Para rotacionar, inclua -NextSigner com os 64 dígitos hexadecimais do SHA-256 do certificado seguinte em uma versão de transição assinada pelo certificado atual. Distribua essa versão antes da troca. Clientes que pularem a transição precisarão instalar manualmente. Em caso de comprometimento, revogue o certificado, suspenda a publicação e redistribua o build com a nova identidade por um canal confiável.
+
+## Atualizações oficiais
 
 O TR Tweaks verifica e instala atualizações ao abrir. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64, o SHA-256 do GitHub para o manifesto e o executável e o SHA-512 do executável listado em `SHA512.txt`. Manifestos ausentes, entradas duplicadas ou tamanhos divergentes interrompem a atualização. A troca automática exige o repositório oficial configurado na compilação e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
 
 Se a troca falhar, confira o aviso em Ajustes. Para recuperar a versão anterior, encerre todas as instâncias, preserve o arquivo atual e restaure a cópia `.bak` com o nome do executável. Confira o hash da versão correspondente antes de abrir.
 
 ## Privilégios e recuperação
+
+Use a interface sem elevação. O processo administrativo executa um único pedido tipado, exige confirmação e termina. A conta confirmada no UAC deve coincidir com a conta de origem para manter os backups no perfil correto. O modo elevado manual exige consentimento adicional. As alterações de conta registram progresso em preferences-pending.json. Uma etapa pendente pode ter sido interrompida entre a escrita e a verificação. Releia os valores antes de repetir a operação. Preserve os backups.
 
 | Operação | Cuidados |
 |---|---|

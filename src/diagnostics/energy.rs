@@ -24,7 +24,7 @@ struct Change {
     #[serde(default)]
     fixed_limit: bool,
 }
-#[derive(PartialEq, Clone)]
+#[derive(PartialEq, Clone, serde::Serialize)]
 struct Plans {
     current: String,
     choices: Vec<(String, String)>,
@@ -142,7 +142,7 @@ impl Plans {
     fn valid_backup(&self, b: &Change) -> bool {
         guid(&b.old)
             && guid(&b.new)
-            && b.old != b.new
+            && (b.old != b.new || b.fixed_limit)
             && (self.current == b.new || self.current == b.old)
             && self.choices.iter().any(|(id, _)| id == &b.old)
     }
@@ -200,6 +200,18 @@ fn activate(id: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub(crate) fn run_plan(hash: &str, restore: bool) -> io::Result<()> {
+    let view = plans()?;
+    if crate::admin::fingerprint(&view)? != hash {
+        return Err(io::Error::other("Plano alterado"));
+    }
+    crate::admin::confirm(if matches!(view.selected(restore), Action::Restore(_)) {
+        "Restaurar plano de energia anterior"
+    } else {
+        "Aplicar Dynamic Boost Performance e ajustar o limite de núcleos se necessário"
+    })?;
+    apply_plan(view, restore).map(|_| ())
+}
 fn apply_plan(view: Plans, restore: bool) -> io::Result<Plans> {
     let _lock = std::fs::OpenOptions::new()
         .write(true)
@@ -236,12 +248,35 @@ fn apply_plan(view: Plans, restore: bool) -> io::Result<Plans> {
         return Err(io::Error::other(format!("CPMinCores • {}%", view.limit)));
     }
     let fix = view.limit == 0;
-    if fix {
-        profile::change_limit(0, 100)?;
+    if !fix {
+        return install(&view, action, false);
     }
-    let result = install(&view, action, fix);
-    if result.is_err() && fix && plans().is_ok_and(|p| p.current == view.current) {
-        profile::change_limit(100, 0)?;
+    // Persist recovery intent before the global limit changes, even before
+    // a new plan has an ID. Do not lose an earlier plan's restore target.
+    let mut prepared = view.clone();
+    let previous = prepared.undo.get_or_insert_with(|| Change {
+        old: view.current.clone(),
+        new: view.current.clone(),
+        fixed_limit: true,
+    });
+    previous.fixed_limit = true;
+    library::save(BACKUP, previous)?;
+    let result = profile::change_limit(0, 100).and_then(|_| install(&prepared, action, true));
+    if result.is_err()
+        && let Ok(now) = plans()
+        && now.current == view.current
+        && now.undo == prepared.undo
+    {
+        if now.limit == 100 {
+            profile::change_limit(100, 0)?;
+        }
+        if profile::parking_limit()? == 0 {
+            if let Some(old) = &view.undo {
+                library::save(BACKUP, old)?;
+            } else {
+                std::fs::remove_file(library::data(BACKUP)?)?;
+            }
+        }
     }
     result
 }
@@ -365,7 +400,19 @@ impl Energy {
         let restore = self.restoring;
         self.restoring = false;
         self.sampled = None;
-        self.job = Some(std::thread::spawn(move || apply_plan(view, restore)));
+        self.job = Some(std::thread::spawn(move || {
+            if !crate::admin::elevated()
+                && (view.limit == 0 || view.undo.as_ref().is_some_and(|b| b.fixed_limit))
+            {
+                crate::admin::request(crate::admin::Task::Energy(
+                    crate::admin::fingerprint(&view)?,
+                    restore,
+                ))?;
+                plans()
+            } else {
+                apply_plan(view, restore)
+            }
+        }));
         ui.ctx().request_repaint();
     }
 
@@ -672,6 +719,18 @@ mod tests {
         assert_eq!(state.action(), Action::Install);
     }
 
+    #[test]
+    fn interrupted_global_limit_is_restorable() {
+        let mut view = parse_plans(&format!("GUID: {PREVIOUS} (Balanced)"), PREVIOUS).unwrap();
+        view.undo = Some(Change {
+            old: PREVIOUS.into(),
+            new: PREVIOUS.into(),
+            fixed_limit: true,
+        });
+        assert_eq!(view.action(), Action::Restore(PREVIOUS));
+        view.undo.as_mut().unwrap().fixed_limit = false;
+        assert_eq!(view.action(), Action::Conflict);
+    }
     #[test]
     fn validate_power_ids() {
         assert!(!guid("/setactive"));

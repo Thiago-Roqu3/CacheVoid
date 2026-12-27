@@ -87,6 +87,8 @@ impl App {
             }
         }
         self.acknowledge = false;
+        self.hidden_ack = false;
+        self.include_manual = false;
         self.confirm = self.rows.iter().any(|(_, on)| *on);
         if !self.confirm {
             self.status = crate::l10n::t("Nenhum item disponível neste perfil.").into()
@@ -95,11 +97,13 @@ impl App {
     pub fn select_visible(&mut self, visible: &[usize]) {
         for &i in visible {
             let (entry, on) = &mut self.rows[i];
-            if entry.kind != cache::Kind::Shaders {
+            if entry.kind.bulk() || (self.include_manual && entry.kind != cache::Kind::Shaders) {
                 *on = !self.prefs.protected(&entry.path);
             }
         }
         self.acknowledge = false;
+        self.hidden_ack = false;
+        self.include_manual = false;
     }
     pub fn open_page(&mut self, page: Page) {
         self.center.page = page;
@@ -269,7 +273,12 @@ fn select_all_preserves_hidden_and_skips_protected() {
         ));
     }
     app.prefs.folders.push(app.rows[2].0.path.clone());
+    app.rows[1].0.kind = cache::Kind::Review;
     app.select_visible(&[1, 2]);
+    assert!(!app.rows[1].1);
+    app.include_manual = true;
+    app.select_visible(&[1, 2]);
+    assert!(!app.include_manual);
     assert_eq!(
         app.rows.iter().map(|r| r.1).collect::<Vec<_>>(),
         [true, true, false]

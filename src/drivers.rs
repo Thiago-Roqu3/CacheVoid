@@ -240,7 +240,48 @@ fn load_rollbacks() -> io::Result<Vec<Change>> {
     Ok(rollback_options(records.into_iter().flat_map(|r| r.items)))
 }
 
+pub(crate) fn run_device(task: crate::admin::Task) -> io::Result<String> {
+    use crate::admin::Task;
+    let action = match task {
+        Task::Driver(id, rev) => Action::Install(
+            offers()?
+                .into_iter()
+                .find(|o| o.id == id && o.rev == rev && o.eula)
+                .ok_or(io::ErrorKind::NotFound)?,
+        ),
+        Task::Rollback(instance) => Action::Rollback(
+            load_rollbacks()?
+                .into_iter()
+                .find(|c| c.instance == instance)
+                .ok_or(io::ErrorKind::NotFound)?,
+        ),
+        Task::Compression(old) => {
+            let info = inventory()?;
+            if info.compression != Some(old) || !info.can_toggle() {
+                return Err(io::ErrorKind::InvalidData.into());
+            }
+            Action::Memory(old)
+        }
+        _ => return Err(io::ErrorKind::InvalidInput.into()),
+    };
+    let warning = if action.extra() {
+        "\nRisco de falha do dispositivo ou da inicialização."
+    } else {
+        ""
+    };
+    crate::admin::confirm(&format!("{}{warning}", action.title()))?;
+    perform(action)
+}
 fn perform(action: Action) -> io::Result<String> {
+    if !admin() && action.admin() {
+        use crate::admin::Task;
+        return crate::admin::request(match action {
+            Action::Install(o) => Task::Driver(o.id, o.rev),
+            Action::Rollback(c) => Task::Rollback(c.instance),
+            Action::Memory(old) => Task::Compression(old),
+            Action::Save(_) => unreachable!(),
+        });
+    }
     if !matches!(action, Action::Install(_) | Action::Rollback(_)) {
         return action.execute().map(|(message, _)| message);
     }

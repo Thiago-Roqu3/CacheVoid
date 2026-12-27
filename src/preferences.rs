@@ -16,7 +16,7 @@ fn check(code: u32) -> io::Result<()> {
     }
 }
 mod catalog;
-mod system;
+pub(crate) mod system;
 use catalog::{Group, SETTINGS};
 
 #[derive(Clone, Copy)]
@@ -310,6 +310,37 @@ fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
     Ok(())
 }
 
+const JOURNAL: &str = "preferences-pending.json";
+#[derive(Serialize, Deserialize)]
+struct Progress {
+    pending: Vec<String>,
+    verified: Vec<String>,
+}
+impl Progress {
+    fn description(&self) -> String {
+        let names = |list: &[String]| {
+            SETTINGS
+                .iter()
+                .filter(|s| list.contains(&s.file()))
+                .map(|s| s.label())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        format!(
+            "Lote interrompido • Verificados: {} • Confira antes de repetir ou restaurar: {}",
+            names(&self.verified),
+            names(&self.pending)
+        )
+    }
+}
+fn batch_lock() -> io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(library::data("preferences-batch.lock")?)
+}
 #[derive(Default)]
 pub struct Preferences {
     computer: bool,
@@ -319,6 +350,7 @@ pub struct Preferences {
     selected: Vec<bool>,
     review: bool,
     report: Vec<String>,
+    interrupted: Option<String>,
 }
 fn display(v: &State) -> String {
     v.as_ref().map_or_else(
@@ -397,6 +429,10 @@ impl Preferences {
         }
     }
     fn load(&mut self) {
+        self.interrupted = match library::load::<Option<Progress>>(JOURNAL) {
+            Ok(progress) => progress.map(|p| p.description()),
+            Err(e) => Some(e.to_string()),
+        };
         self.rows = SETTINGS.iter().map(read_row).collect();
         self.selected = vec![false; SETTINGS.len()];
         self.review = false;
@@ -444,6 +480,23 @@ impl Preferences {
             self.load()
         }
 
+        if let Some(warning) = &self.interrupted {
+            ui.colored_label(crate::RED, warning);
+            if ui
+                .button(localized!(
+                    "Revisei o lote • Manter os backups",
+                    "Reviewed batch • Keep backups",
+                    "Lote revisado • Conservar copias"
+                ))
+                .clicked()
+            {
+                match batch_lock().and_then(|_lock| std::fs::remove_file(library::data(JOURNAL)?)) {
+                    Ok(()) => self.load(),
+                    Err(err) if err.kind() == io::ErrorKind::NotFound => self.load(),
+                    Err(err) => self.report.push(err.to_string()),
+                }
+            }
+        }
         let was_review = self.review;
         let mut execute = false;
         ui.horizontal_wrapped(|ui| {
@@ -548,15 +601,41 @@ impl Preferences {
             });
         if execute {
             let mut done = 0;
-            for (i, row) in self.rows.iter().enumerate() {
-                if self.selected[i]
-                    && let Ok(r) = row
-                {
-                    match commit(&SETTINGS[i], r) {
-                        Ok(()) => done += 1,
-                        Err(e) => self.report.push(format!("{} • {e}", SETTINGS[i].label())),
-                    }
+            let result = (|| -> io::Result<()> {
+                let _lock = batch_lock()?;
+                if library::data(JOURNAL)?.try_exists()? {
+                    return Err(io::Error::other("Revise o lote anterior."));
                 }
+                let mut steps = vec![];
+                for (i, row) in self.rows.iter().enumerate() {
+                    if !self.selected[i] {
+                        continue;
+                    }
+                    let s = &SETTINGS[i];
+                    let r = row.as_ref().map_err(|e| io::Error::other(e.to_string()))?;
+                    if read_row(s)? != *r {
+                        return Err(io::Error::other(format!(
+                            "{} • Revisão desatualizada",
+                            s.label()
+                        )));
+                    }
+                    steps.push((s, r));
+                }
+                let mut progress = Progress {
+                    pending: steps.iter().map(|(s, _)| s.file()).collect(),
+                    verified: vec![],
+                };
+                library::save(JOURNAL, &progress)?;
+                for (s, r) in steps {
+                    commit(s, r).map_err(|e| io::Error::other(format!("{} • {e}", s.label())))?;
+                    done += 1;
+                    progress.verified.push(progress.pending.remove(0));
+                    library::save(JOURNAL, &progress)?;
+                }
+                std::fs::remove_file(library::data(JOURNAL)?)
+            })();
+            if let Err(e) = result {
+                self.report.push(e.to_string());
             }
             self.report.insert(
                 0,
@@ -708,6 +787,19 @@ mod tests {
             &label,
             SETTINGS.last().unwrap().label(),
         );
+    }
+    #[test]
+    fn recovery_journal_only_displays_known_settings() {
+        let progress = Progress {
+            verified: vec![SETTINGS[0].file()],
+            pending: vec![SETTINGS[1].file(), "unknown-entry".into()],
+        };
+        let bytes = serde_json::to_vec(&progress).unwrap();
+        let message = serde_json::from_slice::<Progress>(&bytes)
+            .unwrap()
+            .description();
+        assert!(message.contains(SETTINGS[0].label()) && message.contains(SETTINGS[1].label()));
+        assert!(!message.contains("unknown-entry"));
     }
     #[test]
     fn shared_preferences_preserve_unrelated_options() {

@@ -474,15 +474,21 @@ impl App {
             .iter()
             .enumerate()
             .filter_map(|(i, (e, _))| {
-                (self.kind.is_none_or(|k| e.kind == k) && self.search_keys[i].contains(&query))
-                    .then_some(i)
+                (self.kind.is_none_or(|k| e.kind == k)
+                    && (query.is_empty()
+                        || self.search_keys.get(i).is_some_and(|s| s.contains(&query))))
+                .then_some(i)
             })
             .collect()
+    }
+    pub(crate) fn hidden_count(&self) -> usize {
+        let selected = self.rows.iter().filter(|r| r.1).count();
+        selected - self.filtered().iter().filter(|&&i| self.rows[i].1).count()
     }
     fn mark_known(&mut self, visible: &[usize]) {
         for &i in visible {
             if self.rows[i].0.kind.bulk() {
-                self.rows[i].1 = true
+                self.rows[i].1 = !self.prefs.protected(&self.rows[i].0.path)
             }
         }
     }
@@ -695,6 +701,10 @@ impl App {
         });
         ui.add_space(4.);
         ui.horizontal(|ui| {
+            ui.checkbox(
+                &mut self.include_manual,
+                crate::localized!("Manuais", "Manual", "Manuales"),
+            );
             let known = visible
                 .iter()
                 .filter(|&&i| !self.custom && self.rows[i].0.kind.bulk())
@@ -718,11 +728,21 @@ impl App {
             }
             if ui
                 .add_enabled(
-                    visible.iter().any(|&i| self.rows[i].0.kind != Kind::Shaders),
-                    egui::Button::new(crate::l10n::t("Selecionar tudo")).corner_radius(10.),
+                    visible.iter().any(|&i| {
+                        self.rows[i].0.kind.bulk()
+                            || (self.include_manual && self.rows[i].0.kind != Kind::Shaders)
+                    }),
+                    egui::Button::new(crate::localized!(
+                        "Marcar visíveis",
+                        "Select visible",
+                        "Marcar visibles"
+                    ))
+                    .corner_radius(10.),
                 )
-                .on_hover_text(crate::l10n::t(
-                    "Inclui revisão manual. Marque shaders individualmente para evitar recompilações.",
+                .on_hover_text(crate::localized!(
+                    "Manuais exigem autorização. Shaders são individuais.",
+                    "Manual items require opt-in. Select shaders individually.",
+                    "Los manuales requieren permiso. Shaders individuales."
                 ))
                 .clicked()
             {
@@ -774,6 +794,7 @@ impl App {
                     .clicked()
                 {
                     self.acknowledge = false;
+                    self.hidden_ack = false;
                     self.confirm = true;
                 }
             });
@@ -813,7 +834,18 @@ impl App {
             ))
             .color(DIM),
         );
-        let h = ui.available_height() - 139.;
+        let hidden = self.hidden_count();
+        if hidden > 0 {
+            ui.checkbox(
+                &mut self.hidden_ack,
+                crate::localized!(
+                    "Incluir {hidden} itens ocultos pelo filtro anterior",
+                    "Include {hidden} items hidden by previous filters",
+                    "Incluir {hidden} elementos ocultos por filtros anteriores"
+                ),
+            );
+        }
+        let h = (ui.available_height() - 139.).max(40.);
         frame(CARD, 12).corner_radius(22.).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("review")
@@ -839,6 +871,7 @@ impl App {
                                 .changed()
                             {
                                 self.acknowledge = false;
+                                self.hidden_ack = false;
                             }
                             ui.add(egui::Label::new(e.path.display().to_string()).wrap());
                             ui.separator();
@@ -863,11 +896,15 @@ impl App {
             if ui.add(button(crate::l10n::t("Voltar"), false)).clicked() {
                 self.confirm = false;
                 self.acknowledge = false;
+                self.hidden_ack = false;
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
                     .add_enabled(
-                        count > 0 && self.acknowledge && !self.protected_error,
+                        count > 0
+                            && self.acknowledge
+                            && (hidden == 0 || self.hidden_ack)
+                            && !self.protected_error,
                         egui::Button::new(
                             T::new(crate::l10n::t("Excluir permanentemente"))
                                 .color(BASE)
@@ -979,6 +1016,11 @@ fn filtering_and_bulk_selection() {
     app.filter.clear();
     app.kind = Some(Kind::Review);
     assert_eq!(app.filtered().len(), 1);
+    assert_eq!(app.hidden_count(), 1);
+    app.confirm = true;
+    app.acknowledge = true;
+    app.start(vec![app.rows.iter().find(|r| r.1).unwrap().0.clone()]);
+    assert!(app.job.is_none());
     let selected: Vec<_> = app.rows.iter().filter(|(_, on)| *on).collect();
     assert_eq!(selected.len(), 1);
     assert!(selected[0].0.path.ends_with("one/__pycache__"));

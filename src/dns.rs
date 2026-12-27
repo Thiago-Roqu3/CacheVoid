@@ -17,6 +17,27 @@ struct Provider {
     group: usize,
     ips: Vec<IpAddr>,
 }
+// Exact default endpoint pairs checked against provider documentation on 2026-12-27.
+// These are review dates, not a guarantee of service or privacy.
+fn doh_host(ips: &[IpAddr]) -> Option<&'static str> {
+    match addresses(ips).replace(' ', "").as_str() {
+        "8.8.8.8,8.8.4.4" | "2001:4860:4860::8888,2001:4860:4860::8844" => Some("dns.google"),
+        "1.1.1.1,1.0.0.1" | "2606:4700:4700::1111,2606:4700:4700::1001" => {
+            Some("cloudflare-dns.com")
+        }
+        _ => None,
+    }
+}
+fn doh_probe(host: &str) -> io::Result<String> {
+    let mut q = vec![0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0];
+    q.extend_from_slice(QUESTION);
+    let t = Instant::now();
+    let reply = crate::updates::dns_query(host, &q)?;
+    if !valid(&reply, &[0, 0]) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(format!("DoH • {host} • {} ms", t.elapsed().as_millis()))
+}
 fn catalog() -> Vec<Provider> {
     include_str!("resolvers.txt")
         .lines()
@@ -230,6 +251,28 @@ struct Adapter {
     guid: GUID,
     label: String,
 }
+pub(crate) fn run_dns(
+    key: &str,
+    v6: bool,
+    old: &[IpAddr],
+    new: &[IpAddr],
+    restore: bool,
+) -> io::Result<()> {
+    let a = adapters()?
+        .into_iter()
+        .find(|a| a.key(v6) == key)
+        .ok_or(io::ErrorKind::NotFound)?;
+    if !restore && !catalog().iter().any(|p| p.ips == new) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    crate::admin::confirm(&format!(
+        "DNS • {}\n{} → {}",
+        a.label,
+        label(old),
+        label(new)
+    ))?;
+    a.change(v6, old, new, restore)
+}
 fn adapters() -> io::Result<Vec<Adapter>> {
     let mut table = std::ptr::null_mut();
     let mut list = Vec::new();
@@ -387,6 +430,9 @@ fn label(ips: &[IpAddr]) -> String {
 #[derive(Default)]
 pub struct Panel {
     providers: Vec<Provider>,
+    legacy: bool,
+    udp_consent: bool,
+    doh: Option<std::thread::JoinHandle<io::Result<String>>>,
     v6: bool,
     group: usize,
     full: bool,
@@ -468,6 +514,14 @@ impl Panel {
         )
     }
     fn launch(&mut self, ids: &[usize]) {
+        if !self.udp_consent
+            || (!self.legacy
+                && ids
+                    .iter()
+                    .any(|&i| doh_host(&self.providers[i].ips).is_none()))
+        {
+            return;
+        }
         let mut seen = HashSet::new();
         let ips: Vec<_> = ids
             .iter()
@@ -570,7 +624,46 @@ impl Panel {
         if !self.message.is_empty() {
             ui.label(&self.message);
         }
-        let busy = self.run.is_some() || self.adapters.is_empty();
+        if self.doh.as_ref().is_some_and(|j| j.is_finished()) {
+            self.message = self
+                .doh
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_else(|_| Err(io::Error::other("DoH")))
+                .unwrap_or_else(|e| format!("DoH • {e}"));
+        }
+        if self.doh.is_some() {
+            ui.ctx().request_repaint_after(Duration::from_millis(120));
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(self.run.is_none(), |ui| {
+                if ui
+                    .checkbox(
+                        &mut self.legacy,
+                        localized!(
+                            "Mostrar catálogo antigo (2023)",
+                            "Show legacy catalog (2023)",
+                            "Ver catálogo antiguo (2023)"
+                        ),
+                    )
+                    .changed()
+                {
+                    self.udp_consent = false;
+                    self.results.clear();
+                    self.confirm = None;
+                }
+                ui.checkbox(
+                    &mut self.udp_consent,
+                    localized!(
+                        "Autorizar testes UDP sem criptografia",
+                        "Allow unencrypted UDP tests",
+                        "Permitir pruebas UDP sin cifrar"
+                    ),
+                );
+            });
+        });
+        let busy = self.run.is_some() || self.adapters.is_empty() || !self.udp_consent;
         let previous = self.group;
         ui.horizontal_wrapped(|ui| {
             for (i, name) in [
@@ -603,7 +696,8 @@ impl Panel {
             .iter()
             .enumerate()
             .filter(|(_, p)| {
-                p.group == self.group
+                (self.legacy || doh_host(&p.ips).is_some())
+                    && p.group == self.group
                     && p.ips[0].is_ipv6() == self.v6
                     && (query.is_empty()
                         || p.name.to_lowercase().contains(&query)
@@ -715,7 +809,18 @@ impl Panel {
         if cancel || modal.should_close() {
             self.confirm = None;
         } else if accepted {
-            let result = a.change(self.v6, current, dest, *restore);
+            let result = if crate::admin::elevated() {
+                a.change(self.v6, current, dest, *restore)
+            } else {
+                crate::admin::request(crate::admin::Task::Dns(
+                    a.key(self.v6),
+                    self.v6,
+                    current.clone(),
+                    dest.clone(),
+                    *restore,
+                ))
+                .map(|_| ())
+            };
             self.read();
             self.message = match result {
                 Ok(()) => localized!("DNS verificado", "DNS verified", "DNS verificado"),
@@ -728,9 +833,9 @@ impl Panel {
         let mut test = None;
         ui.add_space(4.);
         ui.weak(localized!(
-            "Catálogo de 2023  ·  Ordem por respostas e mediana do primário.",
-            "2023 catalog  ·  Ranked by primary replies and median.",
-            "Catálogo de 2023  ·  Orden por respuestas y mediana del primario."
+            "DoH usa a rota padrão. O ranking UDP mede desempenho, sem avaliar confiança.",
+            "DoH uses the default route. UDP ranking measures performance only.",
+            "DoH usa la ruta predeterminada. UDP mide solo rendimiento."
         ));
         if ids.is_empty() {
             ui.label(localized!(
@@ -791,6 +896,16 @@ impl Panel {
                         }
                     });
                 });
+                if let Some(host)=doh_host(&p.ips){
+                    ui.horizontal_wrapped(|ui|{
+                        ui.weak(format!("{host} • 2026-12-27"));
+                        if ui.add_enabled(self.doh.is_none() && self.run.is_none(),egui::Button::new(localized!("Testar DoH • HTTPS","Test DoH • HTTPS","Probar DoH • HTTPS"))).on_hover_text("example.com • Rota padrão do Windows. Teste separado, sem alterar o DNS.").clicked(){
+                            self.message=format!("DoH • {host}…");
+                            self.doh=Some(std::thread::spawn(move||doh_probe(host)));
+                            ui.ctx().request_repaint();
+                        }
+                    });
+                }else{ui.colored_label(crate::ui::IRIS,localized!("Endereços não revalidados","Addresses not rechecked","Direcciones sin revalidar"));}
                 for (k, ip) in p.ips.iter().enumerate() {
                     ui.horizontal_wrapped(|ui| {
                         ui.colored_label(crate::DIM, if k == 0 { "01" } else { "02" });
@@ -824,6 +939,7 @@ mod tests {
     fn dns_filters_stay_visible() {
         let mut panel = Panel {
             providers: catalog(),
+            legacy: true,
             ..Default::default()
         };
         let last = panel
@@ -834,6 +950,24 @@ mod tests {
             .unwrap()
             .name;
         crate::ui::assert_sticky(|ui| panel.show(ui), "IPv4", last);
+    }
+    #[test]
+    fn encrypted_endpoints_match_exact_pairs() {
+        let providers = catalog();
+        assert_eq!(
+            providers
+                .iter()
+                .filter(|p| doh_host(&p.ips).is_some())
+                .count(),
+            4
+        );
+        assert!(doh_host(&["8.8.8.8".parse().unwrap()]).is_none());
+        let mut panel = Panel {
+            providers,
+            ..Default::default()
+        };
+        panel.launch(&[0]);
+        assert!(panel.run.is_none());
     }
     #[test]
     fn six_groups_and_all_addresses() {
@@ -951,6 +1085,7 @@ mod tests {
     fn reliable_first() {
         let mut panel = Panel {
             providers: catalog(),
+            legacy: true,
             ..Default::default()
         };
         for (i, ms) in [vec![3., 6., 7.], vec![1., 2.], vec![]]

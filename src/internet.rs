@@ -74,6 +74,21 @@ fn changes(s: &State) -> io::Result<Vec<String>> {
     }
     Ok(scripts)
 }
+fn snapshot(view: &State) -> io::Result<String> {
+    crate::admin::fingerprint(&(&view.values, view.policy, &view.backup))
+}
+pub(crate) fn run_tcp(hash: &str) -> io::Result<()> {
+    let view = read()?;
+    if snapshot(&view)? != hash {
+        return Err(io::Error::other("TCP/IP alterado"));
+    }
+    let operations = changes(&view)?;
+    crate::admin::confirm(&format!(
+        "TCP/IP • A conexão pode cair.\n{}",
+        operations.join("\n")
+    ))?;
+    apply(view).map(|_| ())
+}
 fn apply(view: State) -> io::Result<State> {
     let _lock = std::fs::OpenOptions::new()
         .write(true)
@@ -85,19 +100,44 @@ fn apply(view: State) -> io::Result<State> {
     if now.values != view.values || now.policy != view.policy || now.backup != view.backup {
         return Err(io::Error::other("TCP/IP • atualize a leitura"));
     }
-    let scripts = changes(&now)?;
+    changes(&now)?;
+    let backup = now.backup.clone().unwrap_or_else(|| now.values.clone());
     if now.backup.is_none() {
-        library::save(BACKUP, &now.values)?;
+        library::save(BACKUP, &backup)?;
     }
-    for script in scripts {
-        shell(&script)?;
+    let target = now
+        .backup
+        .clone()
+        .unwrap_or_else(|| TARGET.map(String::from));
+    let mut expected = now.values.clone();
+    for (i, dest) in target.iter().enumerate() {
+        if expected[i] == *dest {
+            continue;
+        }
+        let before = read()?;
+        if before.values != expected
+            || before.backup.as_ref() != Some(&backup)
+            || before.policy != now.policy
+        {
+            return Err(io::Error::other(
+                "TCP/IP alterado. Backup preservado. Analise novamente.",
+            ));
+        }
+        shell(&command(i, dest)?).map_err(|err| {
+            io::Error::other(format!(
+                "TCP/IP • etapa {} • {err}. Backup preservado. Analise novamente para restaurar.",
+                i + 1
+            ))
+        })?;
+        expected[i] = dest.clone();
     }
     let mut updated = read()?;
-    if updated.values
-        != now
-            .backup
-            .clone()
-            .unwrap_or_else(|| TARGET.map(String::from))
+    if updated.backup.as_ref() != Some(&backup)
+        || updated.values
+            != now
+                .backup
+                .clone()
+                .unwrap_or_else(|| TARGET.map(String::from))
     {
         return Err(io::Error::other("TCP/IP • verificação falhou"));
     }
@@ -317,7 +357,14 @@ impl Panel {
         } else if accepted {
             self.confirm = false;
             let view = self.state.take().unwrap();
-            self.job = Some(std::thread::spawn(move || apply(view)));
+            self.job = Some(std::thread::spawn(move || {
+                if crate::admin::elevated() {
+                    apply(view)
+                } else {
+                    crate::admin::request(crate::admin::Task::Tcp(snapshot(&view)?))?;
+                    read()
+                }
+            }));
             ui.ctx().request_repaint();
         }
     }
