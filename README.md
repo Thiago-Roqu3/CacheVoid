@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.5.2](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -86,6 +86,23 @@ Em **Otimização do PC → Visão geral → Comparar**, use **Salvar A** antes 
 Em **Quadros**, uma piora superior a 5% no FPS médio, no 1% low ou no p99 gera um alerta. Repita a mesma cena antes de decidir pela reversão. Para consultar SSD, firmware, desgaste, interface, temperatura, espaço livre e política de TRIM, selecione a unidade no menu lateral. O botão de manutenção abre o utilitário do Windows.
 
 ## Otimização do PC
+
+### GPU e ajuste automático
+
+Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa e fonte enquanto está visível. **Pausar** congela a leitura. **Zerar picos** limpa o histórico. Selecione **Salvar referência** com 15 amostras e repita a mesma carga para comparar as próximas médias. Os números com sinal indicam a média recente menos a referência. Trocar de placa ou de fonte limpa a comparação. Tudo fica em memória.
+
+O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
+
+- **AMD Radeon dedicada** · Use **Consultar GPUs compatíveis**. O driver determina a disponibilidade de overclock da GPU, overclock de VRAM ou undervolt. Escolha um único modo, revise o modelo e confirme. O TR Tweaks confere novamente a identidade, as capacidades e o estado da placa antes de solicitar o ajuste ao ADLX. Aguarde a resposta. Um pedido enviado não confirma estabilidade. Mantenha o app aberto. **Restaurar padrão AMD** volta aos padrões do driver quando um modo automático é reconhecido. A restauração não recupera perfis personalizados.
+- **NVIDIA GeForce** · O TR Tweaks exibe os sensores e compara medições. Inicie e confirme o ajuste no [NVIDIA App](https://www.nvidia.com/en-ph/geforce/news/nvidia-app-beta-update-av1-performance-tuning/) em Sistema → Desempenho → Ajuste automático ou no [OC Scanner do MSI Afterburner](https://www.msi.com/support/technical_details/VGA_MSI_Utility_AfterBurner), quando disponível. O TR Tweaks não aplica offsets de clock na NVIDIA.
+- **Antes de ajustar** · Salve o trabalho e exporte o perfil atual na ferramenta do fabricante. Evite ferramentas simultâneas de ajuste, inclusive perfis automáticos na inicialização. Ajustes fora da especificação podem causar instabilidade, perda de dados e afetar a garantia. Em caso de falha, confira os valores no software do fabricante antes de repetir. Veja as [orientações da AMD](https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html).
+
+### Políticas do computador e PowerShell
+
+Em **Ajustes → Computador**, há opções individuais para bloquear gravação de jogos, ocultar Widgets no Windows 11 e restringir resultados em nuvem no Windows Search. Elas afetam todas as contas e podem depender da edição do Windows. Reative pelo botão **Restaurar** da mesma política. As políticas externas são preservadas. Fontes da Microsoft para [Game DVR](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-applicationmanagement#allowgamedvr), [Widgets](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-newsandinterests#allownewsandinterests) e [Cloud Search](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-search#allowcloudsearch).
+
+Em **Manutenção → PowerShell**, escolha uma operação e confirme na tela. [Optimize-Volume](https://learn.microsoft.com/en-us/powershell/module/storage/optimize-volume) permite analisar o volume do Windows e, separadamente, reenviar TRIM em SSD local, saudável e identificado sem ambiguidade. Não use ReTrim como rotina de desempenho em jogos. A [limpeza do cache de Otimização de Entrega](https://learn.microsoft.com/en-us/powershell/module/deliveryoptimization/delete-deliveryoptimizationcache) preserva arquivos fixados e pode exigir novos downloads. É permanente. Nenhuma ação é executada ao abrir a tela.
+
 
 Acesse **Otimização do PC** logo abaixo de Início no menu lateral. O painel atualiza o uso de CPU, RAM física e espaço ocupado nos discos a cada segundo enquanto está aberto. A primeira leitura de CPU precisa de duas amostras. O uso de disco indica capacidade ocupada, não velocidade de leitura ou escrita.
 

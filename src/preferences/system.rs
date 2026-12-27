@@ -115,6 +115,51 @@ const POLICIES: &[Policy] = &[
             "Limita la sincronización de actividades en versiones de Windows que aún la admiten.",
         ],
     },
+    Policy {
+        path: r"SOFTWARE\Policies\Microsoft\Windows\GameDVR",
+        name: "AllowGameDVR",
+        value: 0,
+        title: [
+            "Desativar gravação de jogos do Windows",
+            "Disable Windows game recording",
+            "Desactivar grabación de juegos de Windows",
+        ],
+        note: [
+            "Bloqueia gravação e transmissão da Game Bar para todas as contas nas edições compatíveis.",
+            "Blocks Game Bar recording and broadcasting for all accounts on supported editions.",
+            "Bloquea grabaciones y transmisiones de Game Bar en ediciones compatibles.",
+        ],
+    },
+    Policy {
+        path: r"SOFTWARE\Policies\Microsoft\Dsh",
+        name: "AllowNewsAndInterests",
+        value: 0,
+        title: [
+            "Desativar Widgets do Windows 11",
+            "Disable Windows 11 Widgets",
+            "Desactivar Widgets de Windows 11",
+        ],
+        note: [
+            "Oculta o painel e os atalhos de Widgets. Pode exigir novo login.",
+            "Hides the Widgets board and shortcuts. Sign in again if necessary.",
+            "Oculta el panel de Widgets y sus accesos. Puede requerir iniciar sesión de nuevo.",
+        ],
+    },
+    Policy {
+        path: r"SOFTWARE\Policies\Microsoft\Windows\Windows Search",
+        name: "AllowCloudSearch",
+        value: 0,
+        title: [
+            "Restringir pesquisa na nuvem",
+            "Restrict cloud search",
+            "Limitar búsqueda en la nube",
+        ],
+        note: [
+            "Exclui conteúdo de contas na nuvem dos resultados do Windows Search. Mantém o índice local.",
+            "Excludes cloud account results from Windows Search. Keeps local indexing.",
+            "Excluye resultados de cuentas en la nube y conserva el índice local.",
+        ],
+    },
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -282,7 +327,7 @@ impl Panel {
             self.protections.warning(ui);
 egui::CollapsingHeader::new(localized!("Segurança avançada • Proteções do Windows","Advanced security • Windows protections","Seguridad avanzada • Protecciones de Windows"))
 .default_open(false).show(ui,|ui| self.protections.show(ui));
-            crate::performance::section(ui,&localized!("Atividade em segundo plano","Background activity","Actividad en segundo plano"));
+            crate::performance::section(ui,&localized!("Políticas do computador","Computer policies","Políticas del equipo"));
             for (i,(policy,status)) in POLICIES.iter().zip(&self.rows).enumerate(){
                 frame(CARD,14).corner_radius(16.).show(ui, |ui| {
                     ui.set_width(ui.available_width());

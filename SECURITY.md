@@ -26,7 +26,7 @@ Use uma árvore Git limpa, conta de publicação protegida e certificado de assi
 .\package-release.ps1 -Thumbprint $cert.Thumbprint
 ~~~
 
-O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinatura e o carimbo, verifica os nove arquivos do ZIP e assina o manifesto. Publique juntos o EXE, ZIP, SHA512.txt e SHA512.p7s da mesma pasta de dist. BUILD.txt registra a revisão e o canal. Não publique a prévia do CI como versão oficial.
+O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinatura e o carimbo, verifica os dez arquivos do ZIP e assina o manifesto. Publique juntos o EXE, ZIP, SHA512.txt e SHA512.p7s da mesma pasta de dist. BUILD.txt registra a revisão e o canal. Não publique a prévia do CI como versão oficial.
 
 Para rotacionar, inclua -NextSigner com os 64 dígitos hexadecimais do SHA-256 do certificado seguinte em uma versão de transição assinada pelo certificado atual. Distribua essa versão antes da troca. Clientes que pularem a transição precisarão instalar manualmente. Em caso de comprometimento, revogue o certificado, suspenda a publicação e redistribua o build com a nova identidade por um canal confiável.
 
@@ -66,3 +66,9 @@ O script `build-release.ps1` aplica a configuração do compilador e verifica os
 ## Verificações do projeto
 
 A integração contínua executa formatação, Clippy, testes de depuração e release e auditoria do `Cargo.lock` pelo RustSec. A auditoria cobre avisos conhecidos nas dependências. Os testes usam dados temporários e simulações para alterações sensíveis. Consulte [CONTRIBUTING.md](CONTRIBUTING.md) para reproduzir as verificações.
+
+## GPU e bibliotecas
+
+O leitor MAHM abre a memória compartilhada somente para leitura. As métricas são informativas e não autorizam alterações de hardware. A biblioteca ADLX é carregada a partir do System32. O código de integração usa os [bindings Rust oficiais AMD ADLX v2.0](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/tree/1ca2dd42f1df8cbd045489b7a20013a07692a446/Samples/rust/amd-adlx), incluídos em vendor/amd-adlx com a licença MIT. A cópia local fixa Rust 2021 e limita a busca da DLL ao diretório de sistema. Os drivers e aplicativos dos fabricantes não são redistribuídos.
+
+A prévia foi verificada em uma GeForce. O caminho de ajuste AMD ainda precisa de validação em hardware dedicado compatível. Use apenas com consentimento do proprietário e com os perfis preservados. O TR Tweaks não define tensões, frequências ou curvas de ventilação manuais. Os sensores não constituem um mecanismo de desligamento ou garantia de estabilidade.

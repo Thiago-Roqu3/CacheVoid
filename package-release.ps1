@@ -48,9 +48,9 @@ try {
     $sig=Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint) { throw 'Wrong signer or timestamp' }
  }
- $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','BUILD.txt')
+ $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','vendor/amd-adlx/LICENSE','BUILD.txt')
  Copy-Item $exe "$stage\TRTweaks.exe"
- foreach ($file in $files[1..7]) {
+ foreach ($file in $files[1..($files.Count-2)]) {
     New-Item -ItemType Directory -Force -Path (Split-Path "$stage\$file") | Out-Null
     Copy-Item -LiteralPath $file -Destination "$stage\$file"
  }

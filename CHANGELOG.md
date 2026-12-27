@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.0 · Preview 1
+
+- Nova aba GPU com sensores ao vivo, histórico, picos e comparação de médias.
+- Ajuste automático via ADLX para Radeon compatível, sujeito à confirmação. Na GeForce, acesso à documentação do NVIDIA App e do MSI Afterburner para o ajuste externo.
+- Três políticas individuais do Windows e três ações de manutenção PowerShell. Consulte os efeitos no README.
+
 ## 2.5.2 · Preview 1
 
 - DNS compara três amostras por IP em até 16 medições simultâneas. A validação usa dez tentativas por endereço e exige pelo menos nove respostas válidas. O ranking considera também a disponibilidade do DNS secundário.

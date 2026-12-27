@@ -52,6 +52,35 @@ if (!$point -or !$point.SequenceNumber) { throw 'Windows System Restore / TR Twe
 [Console]::Write($name+' #'+$point.SequenceNumber)
 "#;
 
+// Only fixed, compiled-in maintenance operations may cross the UAC boundary.
+const ANALYZE: &str = r#"
+$letter=[IO.Path]::GetPathRoot([Environment]::SystemDirectory)[0]
+Optimize-Volume -DriveLetter $letter -Analyze -Verbose -ErrorAction Stop 4>&1 | Out-String
+"#;
+const RETRIM: &str = r#"
+$letter=[IO.Path]::GetPathRoot([Environment]::SystemDirectory)[0]
+$volume=Get-Volume -DriveLetter $letter -ErrorAction Stop
+if ($volume.DriveType -ne 'Fixed' -or $volume.FileSystem -notin @('NTFS','ReFS') -or $volume.HealthStatus -ne 'Healthy') { throw 'Volume incompatível' }
+$disk=@(Get-Partition -DriveLetter $letter -ErrorAction Stop | Get-Disk -ErrorAction Stop)
+if ($disk.Count -ne 1 -or $disk[0].IsReadOnly -or !$disk[0].UniqueId) { throw 'Disco incompatível' }
+$media=@(Get-PhysicalDisk -ErrorAction Stop | Where-Object { $_.UniqueId -eq $disk[0].UniqueId })
+if ($media.Count -ne 1 -or $media[0].MediaType -ne 'SSD' -or $media[0].HealthStatus -ne 'Healthy') { throw 'SSD não confirmado' }
+Optimize-Volume -DriveLetter $letter -ReTrim -Verbose -ErrorAction Stop 4>&1 | Out-String
+"#;
+const DELIVERY: &str = r#"
+if (@(Get-DeliveryOptimizationStatus -ErrorAction Stop | Where-Object { $_.Status -in @('Downloading','Caching') }).Count) { throw 'Download ativo. Tente depois.' }
+Delete-DeliveryOptimizationCache -Force -ErrorAction Stop
+[Console]::Write('OK')
+"#;
+fn maintenance_script(args: &[&str]) -> io::Result<&'static str> {
+    match args {
+        [] => Ok(RESTORE_POINT),
+        ["Optimize-Volume • Analyze"] => Ok(ANALYZE),
+        ["Optimize-Volume • ReTrim"] => Ok(RETRIM),
+        ["Delete-DeliveryOptimizationCache"] => Ok(DELIVERY),
+        _ => Err(io::ErrorKind::InvalidInput.into()),
+    }
+}
 fn report(r: &Report) -> io::Result<String> {
     if r.1 == POWERSHELL {
         if unsafe { windows_sys::Win32::UI::Shell::IsUserAnAdmin() } == 0 {
@@ -61,7 +90,7 @@ fn report(r: &Report) -> io::Result<String> {
                 "Abre TR Tweaks como administrador."
             )));
         }
-        return crate::shell::run(RESTORE_POINT);
+        return crate::shell::run(maintenance_script(r.2)?);
     }
     let path = system_file(r.1).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let out = Command::new(path)
@@ -211,6 +240,33 @@ const MAINTENANCE: &[Report] = &[
         "sfc.exe",
         &["/scannow"],
     ),
+    Report(
+        [
+            "Analisar volume do Windows",
+            "Analyze Windows volume",
+            "Analizar volumen de Windows",
+        ],
+        POWERSHELL,
+        &["Optimize-Volume • Analyze"],
+    ),
+    Report(
+        [
+            "ReTrim no SSD do Windows",
+            "ReTrim the Windows SSD",
+            "ReTrim en el SSD de Windows",
+        ],
+        POWERSHELL,
+        &["Optimize-Volume • ReTrim"],
+    ),
+    Report(
+        [
+            "Limpar cache de Otimização de Entrega (irreversível)",
+            "Clear Delivery Optimization cache (permanent)",
+            "Borrar caché de Optimización de distribución (permanente)",
+        ],
+        POWERSHELL,
+        &["Delete-DeliveryOptimizationCache"],
+    ),
 ];
 impl Diagnostics {
     pub fn maintenance(&mut self, ui: &mut egui::Ui) {
@@ -253,6 +309,7 @@ impl Diagnostics {
                         "Verificación sin reparaciones"
                     ),
                 ),
+                8 => crate::performance::section(ui, "PowerShell"),
                 6 => crate::performance::section(
                     ui,
                     &localized!("Reparos", "Repairs", "Reparaciones"),
@@ -273,7 +330,26 @@ impl Diagnostics {
         if let Some(index) = self.pending {
             let r = &MAINTENANCE[index];
             ui.label(tr(r.0));
-            if r.1 == POWERSHELL {
+            if r.1 == POWERSHELL && !r.2.is_empty() {
+                ui.monospace(r.2[0]);
+                ui.weak(match index {
+                    8 => localized!(
+                        "Somente análise, sem otimizar.",
+                        "Analysis only.",
+                        "Solo análisis."
+                    ),
+                    9 => localized!(
+                        "Reenvia informações de espaço livre ao SSD. Não desfragmenta.",
+                        "Resends free-space information to the SSD. No defragmentation.",
+                        "Reenvía información de espacio libre al SSD. Sin desfragmentar."
+                    ),
+                    _ => localized!(
+                        "Preserva arquivos fixados. Pode exigir novos downloads.",
+                        "Keeps pinned files. May require downloading again.",
+                        "Conserva archivos fijados. Puede requerir nuevas descargas."
+                    ),
+                });
+            } else if r.1 == POWERSHELL {
                 ui.monospace("Checkpoint-Computer · MODIFY_SETTINGS");
                 ui.weak(localized!("Requer administrador e Proteção do Sistema ativa. O Windows pode limitar a criação a um ponto por dia.","Requires administrator and System Protection. Windows may allow only one checkpoint per day.","Requiere administrador y Protección del sistema. Windows puede limitar la creación a un punto por día."));
             } else {
@@ -330,4 +406,43 @@ fn fixed_commands_use_system_files() {
     for r in REPORTS.iter().chain(MAINTENANCE) {
         assert!(system_file(r.1).unwrap().is_file(), "{}", r.1);
     }
+}
+
+#[test]
+fn maintenance_allowlist_and_ssd_guard() {
+    assert!(maintenance_script(&["unknown"]).is_err());
+    for r in MAINTENANCE.iter().filter(|r| r.1 == POWERSHELL) {
+        let script = maintenance_script(r.2).unwrap();
+        crate::shell::with_input("[void][scriptblock]::Create($env:TRTWEAKS_INPUT)", script)
+            .unwrap();
+    }
+    let mock = r#"
+function Get-Volume { [pscustomobject]@{DriveType='Fixed';FileSystem='NTFS';HealthStatus='Healthy'} }
+function Get-Partition { 'part' }
+function Get-Disk { process { [pscustomobject]@{UniqueId='x';IsReadOnly=$false} } }
+function Get-PhysicalDisk { [pscustomobject]@{UniqueId='x';MediaType=$env:TRTWEAKS_INPUT;HealthStatus='Healthy'} }
+function Optimize-Volume { param([switch]$ReTrim) if (!$ReTrim) { throw 'unexpected' }; 'mock retrim' }
+"#;
+    let script = format!("{mock}\n{RETRIM}");
+    assert!(crate::shell::with_input(&script, "HDD").is_err());
+    assert!(
+        crate::shell::with_input(&script, "SSD")
+            .unwrap()
+            .contains("mock retrim")
+    );
+}
+
+#[test]
+fn delivery_cache_skips_busy_or_pinned() {
+    let mock = r#"
+function Get-DeliveryOptimizationStatus { [pscustomobject]@{Status=$env:TRTWEAKS_INPUT} }
+function Delete-DeliveryOptimizationCache { param([switch]$IncludePinnedFiles,[switch]$Force) if ($IncludePinnedFiles -or !$Force) {throw 'pinned'}; 'mock cleared' }
+"#;
+    let script = format!("{mock}\n{DELIVERY}");
+    assert!(crate::shell::with_input(&script, "Downloading").is_err());
+    assert!(
+        crate::shell::with_input(&script, "Complete")
+            .unwrap()
+            .contains("mock cleared")
+    );
 }

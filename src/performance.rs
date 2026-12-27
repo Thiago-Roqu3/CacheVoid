@@ -20,6 +20,7 @@ use windows_sys::Win32::{
 #[derive(Default)]
 pub struct Monitor {
     lab: lab::Lab,
+    gpu: gpu::Panel,
     mini: mini::Mini,
     games: session::Panel,
     checks: Vec<crate::preferences::GameCheck>,
@@ -136,6 +137,7 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
 }
 mod compare;
 mod frames;
+mod gpu;
 mod hardware;
 mod lab;
 mod mini;
@@ -156,10 +158,11 @@ fn memory_info() -> Option<PERFORMANCE_INFORMATION> {
     (unsafe { GetPerformanceInfo(&mut m, size) } != 0 && m.PageSize > 0 && m.PhysicalTotal > 0)
         .then_some(m)
 }
-pub(crate) fn tabs() -> [(usize, &'static str, String); 6] {
+pub(crate) fn tabs() -> [(usize, &'static str, String); 7] {
     use crate::localized as tr;
     [
         (0, "\u{e9d9}", tr!("Visão geral", "Overview", "Resumen")),
+        (6, "\u{e7f4}", "GPU".into()),
         (4, "\u{e701}", "Internet".into()),
         (5, "\u{e768}", tr!("Inicialização", "Startup", "Inicio")),
         (1, "\u{e713}", tr!("Ajustes", "Settings", "Ajustes")),
@@ -271,7 +274,7 @@ impl Monitor {
     pub fn show(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         let actions = tabs();
         let origin = ui.cursor().min;
-        let mut targets = [egui::Rect::NOTHING; 6];
+        let mut targets = [egui::Rect::NOTHING; 7];
         ui.columns(actions.len(), |cols| {
             for (col, (i, glyph, label)) in cols.iter_mut().zip(actions) {
                 let hit = crate::ui::panel::tile(col, glyph, &label, self.tab == i);
@@ -309,6 +312,7 @@ impl Monitor {
         match self.tab {
             2 => return self.energy.show(ui),
             3 => return self.diag.maintenance(ui),
+            6 => return self.gpu.show(ui),
             _ => {}
         }
         let progress = motion::reveal(ui, "overview-mode", self.lab.page);
