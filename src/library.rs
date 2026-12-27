@@ -37,6 +37,16 @@ pub struct Prefs {
     pub language: u8,
     pub reduced_motion: bool,
 }
+// A test must never create a profile that masks data waiting to be migrated.
+#[cfg(test)]
+fn local_app_data() -> io::Result<PathBuf> {
+    thread_local! {
+        static PROFILE: tempfile::TempDir = tempfile::tempdir().expect("temporary test profile");
+    }
+    Ok(PROFILE.with(|profile| profile.path().to_owned()))
+}
+
+#[cfg(not(test))]
 fn local_app_data() -> io::Result<PathBuf> {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
