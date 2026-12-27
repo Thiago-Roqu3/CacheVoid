@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## 2.5.0 · TR Tweaks
+
+- Novo painel com indicadores de CPU e RAM, atalhos, menu lateral expansível e busca por Ctrl+K.
+- A tela de otimização segue o estilo do painel e se adapta à largura da janela.
+- Cada disco tem uma entrada própria. A análise do painel considera a unidade selecionada.
+- O resultado aparece ao final da limpeza. O aplicativo deixou de registrar novos relatórios de limpeza.
+- A reversão fica em **Atualizações → Drivers**. O app mantém os dados necessários para reverter drivers e preserva os arquivos antigos.
+
 ## 2.4.1 · TR Tweaks · 27 de dezembro de 2026
 
 - O repositório oficial agora é [Thiago-Roqu3/TR-Tweaks](https://github.com/Thiago-Roqu3/TR-Tweaks). O pacote contém apenas o executável atual, a nova logo e a documentação.
