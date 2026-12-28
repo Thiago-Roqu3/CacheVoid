@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.12](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.13](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,6 +93,17 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Otimizações avançadas de GPU
+
+Abra **Otimização do PC → GPU → Otimizações avançadas de GPU**. **Diagnosticar memória e GPUs** faz uma leitura pontual. Atualize a leitura se trocar de carga. O painel usa [DXGI](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_6/ns-dxgi1_6-dxgi_adapter_desc3) e consulta [UMA no Direct3D 12](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/ns-d3d12-d3d12_feature_data_architecture) quando disponível.
+
+- Em GPUs UMA, a CPU e a GPU compartilham a memória física. O limite de memória compartilhada não indica quanto o jogo usa. Confira os canais de RAM no utilitário do fabricante. O app não deduz canais pelo número de módulos nem altera a reserva da BIOS. Consulte as notas da Intel sobre [memória compartilhada](https://www.intel.com/content/www/us/en/support/articles/000020962/graphics.html) e [Tiger Lake](https://www.intel.com/content/www/us/en/support/articles/000059744/graphics.html).
+- Em **AMD • Perfil 3D nativo**, leia a Radeon e confira o adaptador. **Selecionar filtros ativos** propõe desativar MLAA e a filtragem anisotrópica forçada quando ativas. O controle anisotrópico da ADLX é específico de DX9. A imagem pode perder detalhes. Anti-Lag é opcional para latência. Radeon Boost reduz a resolução em movimento em jogos compatíveis e mantém o nível mínimo configurado. O app bloqueia ambos se não confirmar Chill inativo e bloqueia Boost se não descartar conflito com Radeon Super Resolution. Enhanced Sync e os limitadores Chill e FRTC são somente leitura. Veja as [dependências da ADLX](https://github.com/GPUOpen-LibrariesAndSDKs/ADLX/blob/main/SDK/Include/I3DSettings.h).
+- O novo painel AMD requer ADLX e identificação do dispositivo e do driver via IADLXGPU3. O backup em `HKLM\SOFTWARE\TR Tweaks\AMD\ADLX3D` é separado dos ajustes experimentais de Registro da Radeon. Restaure antes de usar outro editor de perfil. Os painéis nativos da Intel e da AMD atuam no perfil global do adaptador. Feche os jogos antes de aplicar ou restaurar.
+- Na Intel, **Reduzir carga de filtros** prioriza desempenho na filtragem, devolve filtros forçados ao jogo e desliga CMAA e nitidez do driver quando aplicável. A tesselação fica a critério do usuário. Os níveis de nitidez e tesselação seguem a escala do driver. Só é possível alternar o estado mantendo o nível atual ou ativar o nível padrão válido.
+- Na NVIDIA, selecione um aplicativo para reduzir os filtros forçados. Essa seleção não altera o perfil base. Na Intel e na NVIDIA, os novos limites de FPS são opcionais. Compare um limitador por vez e verifique [Reflex e sincronização](https://www.nvidia.com/en-us/geforce/guides/system-latency-optimization-guide/). O aviso de espaço abaixo de 10 GiB no volume do perfil é preventivo.
+- Os botões de recomendação substituem apenas a seleção pendente. Revise e escolha **Salvar backup e aplicar**. Confirme os valores. Use **Restaurar perfil original** antes de atualizar o driver. Em caso de conflito, releia o adaptador e confira os ajustes no driver. Para medir o efeito, repita a mesma cena e compare FPS, 1% low e p99.
+
 #### Perfis de otimização
 
 Os botões **Desempenho**, **Equilibrado** e **Qualidade** substituem a seleção pendente no painel da fabricante. **Limpar seleção** descarta as escolhas pendentes. Confira os valores antes de salvar o backup e aplicar. Para trocar de perfil após aplicar, restaure primeiro o backup original.
@@ -122,11 +133,11 @@ O catálogo usa uma lista fixa de valores DWORD do [SDK NVIDIA](https://github.c
 Em **Otimização do PC → GPU → Tweaks Intel • Perfil 3D**, clique em **Ler GPUs Intel**. Escolha a GPU integrada ou dedicada pelo nome e endereço PCI. O perfil é global para o adaptador escolhido e pode afetar vários aplicativos. A leitura não altera configurações.
 
 - O painel usa a [Intel Graphics Control Library](https://intel.github.io/drivers.gpu.control-library/Control/api.html) fornecida pelo [driver gráfico Intel](https://github.com/intel/drivers.gpu.control-library). Requer identificação PCI, versão do driver e opções 3D legíveis. A lista varia por modelo e driver. Se nenhuma GPU for elegível, o app não oferece a aplicação.
-- Há até sete ajustes. Filtragem de texturas, filtro anisotrópico, CMAA e MSAA podem alterar a qualidade e o custo de renderização. Ritmo de quadros, baixa latência e limite de FPS podem afetar a fluidez, a resposta aos comandos e o consumo. O resultado varia por jogo. Teste uma mudança por vez no mesmo cenário.
+- Há até nove ajustes, incluindo nitidez e tesselação adaptativa. Filtragem de texturas, filtro anisotrópico, CMAA e MSAA podem alterar a qualidade e o custo de renderização. Ritmo de quadros, baixa latência e limite de FPS podem afetar a fluidez, a resposta aos comandos e o consumo. O resultado varia por jogo. Teste uma mudança por vez no mesmo cenário.
 - Feche jogos e editores de perfis. Deixe as demais opções em **Manter**. Se houver conflito, desfaça a seleção em conflito e releia a GPU. Clique em **Salvar backup e aplicar** e confira a GPU e os valores antes de confirmar. O app grava os originais em `HKLM\SOFTWARE\TR Tweaks\Intel\3D` antes da primeira alteração e confere o resultado em nova sessão.
 - Use **Restaurar perfil original** antes de atualizar o driver, mover a placa de slot ou aplicar outro conjunto de ajustes. O backup cobre apenas os valores alterados pelo app, inclusive o estado do limitador de FPS. Cada GPU e versão do driver tem seu próprio backup. Se uma gravação falhar, o app tenta desfazer as mudanças. Se outro programa alterar um dos valores para uma terceira opção, o app interrompe a restauração e mantém o backup. Confira os valores no driver e releia a GPU antes de tentar de novo.
 
-Na prévia 2.6.11, as gravações Intel foram testadas com adaptadores simulados. A validação em GPUs Intel físicas continua pendente.
+Na prévia 2.6.13, as gravações Intel foram testadas com adaptadores simulados. A validação em GPUs Intel físicas continua pendente.
 
 #### Tweaks AMD Radeon no Registro
 

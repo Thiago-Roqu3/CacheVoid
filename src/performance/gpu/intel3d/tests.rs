@@ -23,6 +23,7 @@ pub(super) fn view(integrated: bool) -> View {
                         number: 75,
                         enabled: 0,
                     },
+                    6 | 7 => Setting::on(75),
                     5 => Setting::on(1),
                     _ => Setting::on(0),
                 },
@@ -32,6 +33,7 @@ pub(super) fn view(integrated: bool) -> View {
                     low: 30,
                     high: 360,
                     step: 1,
+                    initial: 60,
                 },
             })
         }),
@@ -39,7 +41,7 @@ pub(super) fn view(integrated: bool) -> View {
     }
 }
 fn all() -> Choices {
-    [0, 16, 1, 4, 3, 1, 144].map(|n| Some(Setting::on(n)))
+    [0, 16, 1, 4, 3, 1, 144, 60, 60].map(|n| Some(Setting::on(n)))
 }
 struct Temp(String);
 impl Drop for Temp {
@@ -70,7 +72,7 @@ struct Device {
     ignore_at: Option<usize>,
 }
 struct Fake<'a>(&'a RefCell<Device>);
-impl Driver for Fake<'_> {
+impl Driver<Setting> for Fake<'_> {
     fn read(&self, id: u32) -> Result<Setting> {
         self.0
             .borrow()
@@ -305,4 +307,49 @@ fn presets_skip_conflicts_and_noops_on_both_adapter_types() {
         assert_eq!(v.preset(Quality)[1], None);
         assert_eq!(v.preset(Clear), [None; COUNT]);
     }
+}
+
+#[test]
+fn adaptive_and_sharpening_keep_levels_and_respect_step() {
+    let mut v = view(true);
+    let mut row = v.rows[7].unwrap();
+    assert_eq!(
+        row.cap.choices(6, row.current),
+        vec![
+            Setting {
+                number: 75,
+                enabled: 0
+            },
+            Setting::on(60)
+        ]
+    );
+    row.cap.initial = 61;
+    row.cap.step = 5;
+    assert_eq!(row.cap.choices(6, row.current).len(), 1);
+    v.rows[7] = Some(row);
+    let mut choices = [None; COUNT];
+    choices[7] = Some(Setting::on(61));
+    assert!(v.plan(Some(choices)).is_err());
+    choices[7] = Some(Setting {
+        number: 75,
+        enabled: 0,
+    });
+    assert!(v.plan(Some(choices)).is_ok());
+}
+#[test]
+fn integrated_recommendations_skip_conflicts_and_leave_fps_untouched() {
+    let mut v = view(true);
+    v.rows[3].as_mut().unwrap().current = Setting::on(4);
+    v.rows[0].as_mut().unwrap().cap.conflicts = 1 << 17;
+    let c = v.reduced_load();
+    assert!(c[0].is_none() && c[6].is_none() && c[7].is_none());
+    assert_eq!(c[3], Some(Setting::on(0)));
+    assert_eq!(
+        c[8],
+        Some(Setting {
+            number: 75,
+            enabled: 0
+        })
+    );
+    assert!(v.plan(Some(c)).is_ok());
 }

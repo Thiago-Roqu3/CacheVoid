@@ -1,6 +1,6 @@
 use super::*;
 pub(super) const FPS: u32 = 2;
-pub(super) const IDS: [u32; 7] = [5, 3, 4, 8, 0, 16, FPS];
+pub(super) const IDS: [u32; 9] = [5, 3, 4, 8, 0, 16, FPS, 6, 7];
 pub(super) const COUNT: usize = IDS.len();
 fn values(id: u32) -> &'static [i32] {
     match id {
@@ -27,6 +27,16 @@ pub(super) fn title(id: u32) -> String {
         8 => "MSAA".into(),
         0 => tr!("Ritmo de quadros", "Frame pacing", "Ritmo de fotogramas"),
         16 => tr!("Baixa latência", "Low latency", "Baja latencia"),
+        6 => tr!(
+            "Tesselação adaptativa",
+            "Adaptive tessellation",
+            "Teselación adaptativa"
+        ),
+        7 => tr!(
+            "Nitidez do driver",
+            "Driver sharpening",
+            "Nitidez del controlador"
+        ),
         FPS => tr!("Limite de FPS", "Frame limit", "Límite de FPS"),
         _ => unreachable!(),
     }
@@ -46,6 +56,13 @@ impl Setting {
     pub fn display(self, id: u32) -> String {
         let off = || tr!("Desligado", "Off", "Desactivado");
         match (id, self.number) {
+            (6 | 7, n) if self.enabled == 1 => tr!(
+                "Ativo • nível {}",
+                "Enabled • level {}",
+                "Activo • nivel {}",
+                n
+            ),
+            (6 | 7, _) => off(),
             (FPS, _) if self.enabled == 0 => off(),
             (FPS, n) => format!("{n} FPS"),
             (5, 0) => tr!("Desempenho", "Performance", "Rendimiento"),
@@ -66,7 +83,7 @@ impl Setting {
     }
     pub fn active(self, id: u32) -> bool {
         match id {
-            FPS => self.enabled != 0,
+            FPS | 6 | 7 => self.enabled != 0,
             5 => true,
             8 => self.number > 1,
             _ => self.number != 0,
@@ -81,9 +98,18 @@ pub(super) struct Cap {
     pub low: i32,
     pub high: i32,
     pub step: i32,
+    pub initial: i32,
 }
 impl Cap {
     pub fn accepts(self, id: u32, v: Setting) -> bool {
+        if matches!(id, 6 | 7) {
+            return v.enabled <= 1
+                && self.low >= 0
+                && self.high <= 1000
+                && self.step > 0
+                && (self.low..=self.high).contains(&v.number)
+                && (v.number - self.low) % self.step == 0;
+        }
         if id != FPS {
             return v.enabled == 1
                 && values(id).contains(&v.number)
@@ -99,9 +125,21 @@ impl Cap {
                     && v.number > 0))
     }
     pub fn choices(self, id: u32, current: Setting) -> Vec<Setting> {
+        if matches!(id, 6 | 7) {
+            // Never guess the meaning of a vendor-specific numeric scale.
+            let mut choices = vec![Setting {
+                enabled: 1 - current.enabled,
+                ..current
+            }];
+            if current.number != self.initial && self.accepts(id, Setting::on(self.initial)) {
+                choices.push(Setting::on(self.initial));
+            }
+            return choices;
+        }
         let mut options: Vec<_> = if id == FPS {
             [
-                30, 45, 60, 75, 90, 120, 144, 165, 180, 200, 240, 300, 360, 480,
+                30, 40, 45, 48, 60, 72, 75, 90, 117, 120, 141, 144, 162, 165, 180, 200, 237, 240,
+                300, 360, 480,
             ]
             .into_iter()
             .map(Setting::on)

@@ -117,6 +117,19 @@ impl Panel {
             if let Some(p) = super::super::presets::buttons(ui) {
                 self.choices = view.preset(p);
             }
+            if view.index != 0 {
+                if ui
+                    .button(tr!(
+                        "Reduzir filtros deste aplicativo",
+                        "Reduce filters for this app",
+                        "Reducir filtros de esta aplicación"
+                    ))
+                    .clicked()
+                {
+                    self.choices = view.reduce_filters();
+                }
+                ui.weak(tr!("Substitui a seleção. Delega o anisotrópico ao jogo e remove FXAA e supersampling forçados. Confira Reflex e outros limitadores antes de limitar FPS.","Replaces selection. Leaves anisotropic filtering to the game and removes forced FXAA and supersampling. Check Reflex and other limiters before capping FPS.","Reemplaza la selección. Delega el filtro anisotrópico al juego y quita FXAA y supermuestreo forzados. Revisa Reflex y otros limitadores antes de limitar FPS."));
+            }
             if self.choices.iter().all(Option::is_none) {
                 ui.weak(tr!("Sem alterações selecionadas. O perfil ignora ajustes já aplicados ou incompatíveis.","No changes selected. Presets skip matching or unsupported settings.","Sin cambios seleccionados. Se omiten ajustes iguales o incompatibles."));
             }

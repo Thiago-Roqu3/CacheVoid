@@ -325,11 +325,19 @@ fn hardware_drs_persistent_roundtrip() -> Result<()> {
     if before.backup.is_some() || std::env::var("TR_TEST_DRS_GPU").as_ref() != Ok(&before.gpu) {
         return Err(conflict());
     }
-    let choices = items().map(|item| match item.id {
-        0x00738e8f => Some(0),
-        0x1074c972 => Some(1),
-        _ => None,
-    });
+    let advanced = std::env::var("TR_TEST_DRS_ADVANCED").as_deref() == Ok("filters-141");
+    let choices = if advanced {
+        let mut selection = before.reduce_filters();
+        let index = items().iter().position(|x| x.id == 0x10835002).unwrap();
+        selection[index] = Some(141);
+        selection
+    } else {
+        items().map(|item| match item.id {
+            0x00738e8f => Some(0),
+            0x1074c972 => Some(1),
+            _ => None,
+        })
+    };
     let request = |v: &View, choices| -> Result<Request> {
         Ok(Request {
             index: INDEX,
@@ -338,9 +346,11 @@ fn hardware_drs_persistent_roundtrip() -> Result<()> {
         })
     };
     let plan = before.plan(Some(choices))?;
-    if plan.entries.len() != 2 {
+    if (advanced && (!plan.entries.iter().any(|e| e.id == 0x10835002) || plan.entries.len() < 2))
+        || (!advanced && plan.entries.len() != 2)
+    {
         return Err(Error::other(
-            "Both LOD and FXAA must differ from test targets",
+            "Expected changes unavailable for this profile",
         ));
     }
     let original = admin::fingerprint(&before)?;
@@ -427,4 +437,21 @@ fn local_nv_presets() -> Result<()> {
     println!("NVIDIA preset roundtrips: {tested}");
     assert!(tested > 0);
     Ok(())
+}
+
+#[test]
+fn advanced_filters_are_app_only_and_never_touch_power_or_frame_cap() {
+    let mut v = sample();
+    for (item, row) in items().iter().zip(&mut v.rows) {
+        row.as_mut().unwrap().current = State::User(if item.id == 0x10d48a85 { 8 } else { 1 });
+    }
+    let plan = v.plan(Some(v.reduce_filters())).unwrap();
+    assert_eq!(plan.entries.len(), 3);
+    assert!(
+        plan.entries
+            .iter()
+            .all(|c| matches!(c.id, 0x10d2bb16 | 0x10d48a85 | 0x1074c972) && c.after == 0)
+    );
+    v.index = 0;
+    assert_eq!(v.reduce_filters(), [None; COUNT]);
 }

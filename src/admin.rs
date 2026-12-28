@@ -6,6 +6,7 @@ use std::io;
 #[serde(deny_unknown_fields)]
 pub(crate) enum Task {
     GeForce(String, u32, u64, Option<crate::performance::Replay>),
+    AmdGraphics(crate::performance::AmdGraphicsRequest),
     Intel3d(crate::performance::IntelRequest),
     Nvidia(crate::performance::NvidiaRequest),
     Radeon(String, Option<crate::performance::RadeonSelection>),
@@ -118,6 +119,7 @@ fn dispatch() -> io::Result<String> {
         Task::GeForce(uuid, pid, key, replay) => {
             crate::performance::run_geforce(uuid, pid, key, replay)?
         }
+        Task::AmdGraphics(req) => crate::performance::run_graphics(req)?,
         Task::Intel3d(req) => crate::performance::run_intel3d(req)?,
         Task::Nvidia(req) => crate::performance::run_nvidia(req)?,
         Task::Radeon(id, selection) => crate::performance::run_radeon(id, selection)?,

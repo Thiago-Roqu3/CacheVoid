@@ -80,7 +80,7 @@ impl Session {
         })
     }
 }
-impl Driver for Session {
+impl Driver<Setting> for Session {
     fn read(&self, id: u32) -> Result<Setting> {
         let mut value = Setting::default();
         if unsafe { tr3d_access(self.h, id, 0, &mut value) } != 1 {

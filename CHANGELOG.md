@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 2.6.13 · Preview 1
+
+Em **Otimização do PC → GPU**, use **Diagnosticar memória e GPUs** para consultar a arquitetura UMA, a memória dedicada, o limite de memória compartilhada, a RAM disponível e o espaço livre no disco do perfil.
+
+- **Radeon integrada e dedicada** ganha um painel ADLX com redução de filtros forçados, Radeon Anti-Lag e Radeon Boost opcionais. O app consulta Chill, FRTC, Enhanced Sync e RSR. Boost pode reduzir a resolução em movimento em jogos compatíveis.
+- **Intel integrada e dedicada** ganha controles de nitidez e tesselação adaptativa quando o driver oferece valores reversíveis, além da seleção para reduzir a carga dos filtros.
+- **NVIDIA** ganha redução de filtros por aplicativo. NVIDIA e Intel recebem mais opções de limite de FPS, incluindo 40, 48, 72 e 141 FPS quando disponíveis.
+
+Revise a seleção e confirme antes de aplicar. Os backups são separados por adaptador ou perfil e versão do driver. Restaure antes de atualizar o driver. A integração não altera o overclock, o firmware ou a reserva de memória.
+
+As alterações AMD e Intel foram verificadas em simulação. A gravação e a restauração NVIDIA foram testadas em uma RTX 4060.
+
 ## 2.6.12 · Preview 1
 
 Os botões **Desempenho**, **Equilibrado** e **Qualidade** substituem a seleção pendente no painel da fabricante. **Limpar seleção** descarta as escolhas pendentes. Confira os valores antes de salvar o backup e aplicar. Para trocar de perfil após aplicar, restaure primeiro o backup original.

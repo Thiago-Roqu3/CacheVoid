@@ -102,6 +102,8 @@ macro_rules! acquire {
         Owned(raw, (*(*raw).pVtbl).Release)
     }};
 }
+#[path = "amd_graphics.rs"]
+pub(super) mod graphics;
 #[path = "amd_combined.rs"]
 mod mix;
 #[path = "amd_power.rs"]
@@ -144,6 +146,7 @@ use std::sync::{
     mpsc::{self, Sender},
 };
 enum Request {
+    Graphics(Sender<Result<Vec<graphics::View>>>),
     Tune(Option<(Board, Mode)>, Sender<Result<Vec<Board>>>),
     Read(Sender<Vec<Reading>>),
 }
@@ -163,6 +166,13 @@ fn service() -> &'static Sender<Request> {
                             .as_ref()
                             .map_err(Clone::clone)
                             .and_then(|h| tune(h, action, None));
+                        let _ = reply.send(result);
+                    }
+                    Request::Graphics(reply) => {
+                        let result = helper
+                            .as_ref()
+                            .map_err(Clone::clone)
+                            .and_then(graphics::scan);
                         let _ = reply.send(result);
                     }
                     Request::Read(reply) => {

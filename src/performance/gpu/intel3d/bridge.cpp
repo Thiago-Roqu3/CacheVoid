@@ -56,6 +56,8 @@ struct Session {
         switch (id) {
         case CTL_3D_FEATURE_FRAME_PACING:
         case CTL_3D_FEATURE_FRAME_LIMIT:
+        case CTL_3D_FEATURE_ADAPTIVE_TESSELLATION:
+        case CTL_3D_FEATURE_SHARPENING_FILTER:
         case CTL_3D_FEATURE_ANISOTROPIC:
         case CTL_3D_FEATURE_CMAA:
         case CTL_3D_FEATURE_TEXTURE_FILTERING_QUALITY:
@@ -63,7 +65,9 @@ struct Session {
         case CTL_3D_FEATURE_LOW_LATENCY: break;
         default: return nullptr;
         }
-        auto type = id == CTL_3D_FEATURE_FRAME_LIMIT ? CTL_PROPERTY_VALUE_TYPE_INT32 : CTL_PROPERTY_VALUE_TYPE_ENUM;
+        const bool numeric = id == CTL_3D_FEATURE_FRAME_LIMIT ||
+            id == CTL_3D_FEATURE_ADAPTIVE_TESSELLATION || id == CTL_3D_FEATURE_SHARPENING_FILTER;
+        auto type = numeric ? CTL_PROPERTY_VALUE_TYPE_INT32 : CTL_PROPERTY_VALUE_TYPE_ENUM;
         const ctl_3d_feature_details_t* match = nullptr;
         for (uint32_t i = 0; i < count; ++i) {
             if (uint32_t(features[i].FeatureType) != id) continue;
@@ -80,7 +84,7 @@ struct Identity {
 };
 struct Cap {
     uint64_t options, conflicts;
-    int32_t low, high, step;
+    int32_t low, high, step, initial;
 };
 struct Value { int32_t number; uint32_t enabled; };
 static_assert(sizeof(Identity)==128 && sizeof(Cap)==32 && sizeof(Value)==8, "FFI layout");
@@ -121,6 +125,7 @@ extern "C" int tr3d_cap(Session* s, uint32_t id, Cap* cap) {
         cap->low = r.min_possible_value;
         cap->high = r.max_possible_value;
         cap->step = r.step_size;
+        cap->initial = r.default_value;
     }
     return 1;
 }

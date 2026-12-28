@@ -3,11 +3,14 @@ pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
 mod intel3d;
 pub(crate) use intel3d::{Request as IntelRequest, run_intel3d};
+mod advanced;
 mod nvidia;
 mod nvml;
 mod presets;
 mod radeon;
 mod registry;
+mod transaction;
+pub(crate) use amd::graphics::{Request as AmdGraphicsRequest, run_graphics};
 pub(crate) use nvidia::{Request as NvidiaRequest, run_nvidia};
 mod sensors;
 use super::{CARD, CYAN, Duration, IRIS, Instant, bold, chart, egui, frame, section};
@@ -25,6 +28,8 @@ pub(super) struct Panel {
     radeon: radeon::Panel,
     nvidia: nvidia::Panel,
     intel3d: intel3d::Panel,
+    graphics: amd::graphics::Panel,
+    advanced: advanced::Panel,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,
@@ -311,8 +316,10 @@ impl Panel {
         self.radeon.poll(ui);
         self.nvidia.poll(ui);
         self.intel3d.poll(ui);
+        self.graphics.poll(ui);
         ui.add_enabled_ui(
             !self.nvidia.busy()
+                && !self.graphics.busy()
                 && !self.intel3d.busy()
                 && !self.radeon.busy()
                 && self.tuning.is_none()
@@ -322,7 +329,22 @@ impl Panel {
         if self.geforce.busy() {
             return;
         }
+        section(
+            ui,
+            &tr!(
+                "Otimizações avançadas de GPU",
+                "Advanced GPU optimizations",
+                "Optimizaciones avanzadas de GPU"
+            ),
+        );
+        self.advanced.show(ui);
         if self.tuning.is_none() && self.pending.is_none() && !self.radeon.busy() {
+            if !self.nvidia.busy() && !self.intel3d.busy() {
+                self.graphics.show(ui);
+                if self.graphics.busy() {
+                    return;
+                }
+            }
             if !self.intel3d.busy() {
                 self.nvidia.show(ui);
             }

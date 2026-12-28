@@ -5,9 +5,11 @@ fn main() {
     println!("cargo:rerun-if-changed=src/performance/gpu/load.cpp");
     println!("cargo:rerun-if-changed=vendor/igcl/igcl_api.h");
     println!("cargo:rerun-if-changed=src/performance/gpu/intel3d/bridge.cpp");
+    println!("cargo:rerun-if-changed=src/performance/gpu/memory.cpp");
     cc::Build::new()
         .cpp(true)
         .file("src/performance/gpu/load.cpp")
+        .file("src/performance/gpu/memory.cpp")
         .file("src/performance/gpu/intel3d/bridge.cpp")
         .flag("/guard:cf")
         .compile("gpu_load");

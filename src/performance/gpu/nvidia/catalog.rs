@@ -134,7 +134,9 @@ pub(super) fn items() -> [Item; COUNT] {
         ),
         item!(
             FPS,
-            &[0, 60, 75, 90, 120, 144, 165, 180, 240, 360],
+            &[
+                0, 30, 40, 45, 48, 60, 72, 75, 90, 117, 120, 141, 144, 162, 165, 180, 237, 240, 360
+            ],
             "Limite de quadros",
             "Frame rate limit",
             "Límite de fotogramas"

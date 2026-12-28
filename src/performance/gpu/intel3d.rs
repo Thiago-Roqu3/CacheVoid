@@ -4,7 +4,7 @@ mod native;
 mod panel;
 #[cfg(test)]
 mod tests;
-use super::registry::{Key, Value, check, conflict};
+use super::registry::{Key, Value, conflict};
 use crate::{admin, localized as tr};
 use catalog::*;
 use native::Session;
@@ -60,18 +60,14 @@ pub(crate) struct Request {
     stamp: String,
     choices: Option<Choices>,
 }
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Change {
-    id: u32,
-    before: Setting,
-    after: Setting,
-}
+#[cfg(test)]
+use super::transaction::verify;
+use super::transaction::{Change, Driver};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Backup {
     adapter: Adapter,
-    changes: Vec<Change>,
+    changes: Vec<Change<Setting>>,
 }
 impl Backup {
     fn encode(&self) -> Result<Value> {
@@ -103,6 +99,26 @@ struct View {
     backup: Option<Backup>,
 }
 impl View {
+    fn reduced_load(&self) -> Choices {
+        let mut out = [None; COUNT];
+        for (i, id) in IDS.into_iter().enumerate() {
+            let Some(row) = self.rows[i] else { continue };
+            let target = match id {
+                3..=5 => Setting::on(0),
+                8 if row.current.number > 1 => Setting::on(0),
+                7 if row.current.enabled == 1 => Setting {
+                    enabled: 0,
+                    ..row.current
+                },
+                _ => continue,
+            };
+            out[i] = Some(target);
+            if self.plan(Some(out)).is_err() {
+                out[i] = None;
+            }
+        }
+        out
+    }
     fn preset(&self, p: super::presets::Preset) -> Choices {
         let mut choices = [None; COUNT];
         for (i, id) in IDS.into_iter().enumerate() {
@@ -194,108 +210,20 @@ impl View {
     }
 }
 
-trait Driver {
-    fn read(&self, id: u32) -> Result<Setting>;
-    fn write(&mut self, id: u32, value: Setting) -> Result<()>;
-}
-fn verify(driver: &impl Driver, changes: &[Change], restore: bool) -> Result<()> {
-    for c in changes {
-        let expected = if restore { c.before } else { c.after };
-        if driver.read(c.id)? != expected {
-            return Err(conflict());
-        }
-    }
-    Ok(())
-}
-fn undo(driver: &mut impl Driver, changes: &[Change]) -> Result<()> {
-    // Check the whole selection before touching any externally edited value.
-    for c in changes {
-        let value = driver.read(c.id)?;
-        if value != c.before && value != c.after {
-            return Err(conflict());
-        }
-    }
-    for c in changes.iter().rev() {
-        let current = driver.read(c.id)?;
-        if current == c.before {
-            continue;
-        }
-        if current != c.after {
-            return Err(conflict());
-        }
-        driver.write(c.id, c.before)?;
-        if driver.read(c.id)? != c.before {
-            return Err(conflict());
-        }
-    }
-    Ok(())
-}
-fn transact<D: Driver>(
+fn transact<D: Driver<Setting>>(
     store: &Key,
     b: &Backup,
     restore: bool,
-    mut open: impl FnMut() -> Result<D>,
+    open: impl FnMut() -> Result<D>,
 ) -> Result<()> {
-    let key = &b.adapter.key();
-    let raw = b.encode()?;
-    let check_backup = || -> Result<()> {
-        if store.get(key)?.as_ref() != Some(&raw) {
-            return Err(conflict());
-        }
-        Ok(())
-    };
-    if restore {
-        check_backup()?;
-        undo(&mut open()?, &b.changes)?;
-        verify(&open()?, &b.changes, true)?;
-        return store.replace(key, Some(&raw), None);
-    }
-    let mut driver = open()?;
-    verify(&driver, &b.changes, true)?;
-    store.replace(key, None, Some(&raw))?;
-    if let Err(e) = check(unsafe { RegFlushKey(store.0) }) {
-        store.replace(key, Some(&raw), None)?;
-        return Err(e);
-    }
-    let mut attempted = 0;
-    let applied = (|| -> Result<()> {
-        for c in &b.changes {
-            check_backup()?;
-            if driver.read(c.id)? != c.before {
-                return Err(conflict());
-            }
-            attempted += 1;
-            driver.write(c.id, c.after)?;
-            if driver.read(c.id)? != c.after {
-                return Err(conflict());
-            }
-        }
-        drop(driver);
-        verify(&open()?, &b.changes, false)?;
-        check_backup()
-    })();
-    if let Err(err) = applied {
-        let rollback = (|| -> Result<()> {
-            if store.get(key)?.is_none() {
-                store.replace(key, None, Some(&raw))?;
-                check(unsafe { RegFlushKey(store.0) })?;
-            }
-            check_backup()?;
-            let touched = &b.changes[..attempted];
-            undo(&mut open()?, touched)?;
-            verify(&open()?, touched, true)?;
-            store.replace(key, Some(&raw), None)
-        })();
-        if rollback.is_err() {
-            return Err(Error::other(tr!(
-                "Intel • Reversão não confirmada. Confira os ajustes e o backup.",
-                "Intel • Rollback not verified. Check settings and backup.",
-                "Intel • Reversión sin verificar. Comprueba los ajustes y el respaldo."
-            )));
-        }
-        return Err(err);
-    }
-    Ok(())
+    super::transaction::transact(
+        store,
+        &b.adapter.key(),
+        b.encode()?,
+        &b.changes,
+        restore,
+        open,
+    )
 }
 
 pub(crate) fn run_intel3d(req: Request) -> Result<()> {

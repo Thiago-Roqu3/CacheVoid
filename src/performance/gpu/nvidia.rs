@@ -124,6 +124,24 @@ fn stored(name: &str) -> Result<Option<Value>> {
     }
 }
 impl View {
+    fn reduce_filters(&self) -> Choices {
+        let catalog = items();
+        std::array::from_fn(|i| {
+            let row = self.rows[i].as_ref()?;
+            let current = row.current.effective()?;
+            // Only remove known user or inherited overrides in named profiles.
+            if self.index == 0
+                || matches!(row.current, State::Factory(_))
+                || !row.options.contains(&0)
+            {
+                return None;
+            }
+            match (catalog[i].id, current) {
+                (0x10d2bb16, 1) | (0x10d48a85, 8) | (0x1074c972, 1) => Some(0),
+                _ => None,
+            }
+        })
+    }
     fn preset(&self, p: super::presets::Preset) -> Choices {
         let catalog = items();
         std::array::from_fn(|i| {

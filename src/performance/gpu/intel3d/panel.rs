@@ -127,6 +127,20 @@ impl Panel {
             if let Some(p) = super::super::presets::buttons(ui) {
                 self.choices = view.preset(p);
             }
+            if view.adapter.integrated {
+                ui.weak(tr!("iGPU • Confira os canais de RAM e o modo Endurance Gaming se houver limite na bateria.","iGPU • Check RAM channels and Endurance Gaming when capped on battery.","iGPU • Revisa los canales de RAM y Endurance Gaming si hay un límite con batería."));
+            }
+            if ui
+                .button(tr!(
+                    "Reduzir carga de filtros",
+                    "Reduce filter load",
+                    "Reducir carga de filtros"
+                ))
+                .clicked()
+            {
+                self.choices = view.reduced_load();
+            }
+            ui.weak(tr!("Substitui a seleção. Prioriza desempenho e remove filtros forçados. A tesselação é opcional. Os níveis usam a escala do driver.","Replaces selection. Favors performance and removes forced filters. Tessellation is optional. Levels use the driver scale.","Reemplaza la selección. Prioriza rendimiento y quita filtros forzados. La teselación es opcional. Los niveles usan la escala del controlador."));
             if self.choices.iter().all(Option::is_none) {
                 ui.weak(tr!("Sem alterações selecionadas. O perfil ignora ajustes já aplicados ou incompatíveis.","No changes selected. Presets skip matching or unsupported settings.","Sin cambios seleccionados. Se omiten ajustes iguales o incompatibles."));
             }

@@ -139,8 +139,8 @@ mod compare;
 mod frames;
 mod gpu;
 pub(crate) use gpu::{
-    IntelRequest, NvidiaRequest, RadeonSelection, Replay, run_geforce, run_intel3d, run_nvidia,
-    run_radeon,
+    AmdGraphicsRequest, IntelRequest, NvidiaRequest, RadeonSelection, Replay, run_geforce,
+    run_graphics, run_intel3d, run_nvidia, run_radeon,
 };
 mod hardware;
 mod lab;
