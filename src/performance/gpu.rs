@@ -1,8 +1,11 @@
 mod geforce;
 pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
+mod nvidia;
 mod nvml;
 mod radeon;
+mod registry;
+pub(crate) use nvidia::{Request as NvidiaRequest, run_nvidia};
 mod sensors;
 use super::{CARD, CYAN, Duration, IRIS, Instant, bold, chart, egui, frame, section};
 use crate::localized as tr;
@@ -17,6 +20,7 @@ pub(super) struct Panel {
     pub(super) geforce: geforce::Panel,
     opened_at_login: bool,
     radeon: radeon::Panel,
+    nvidia: nvidia::Panel,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,
@@ -301,12 +305,22 @@ impl Panel {
         );
         ui.colored_label(IRIS,tr!("Salve o trabalho e o perfil atual. Ajustes podem causar instabilidade, reiniciar o driver e afetar a garantia. Use uma ferramenta de ajuste por vez.","Save work and your current profile. Tuning can cause instability, driver resets and warranty issues. Use only one tuning tool at a time.","Guarda tu trabajo y perfil. Los ajustes pueden causar inestabilidad, reinicios del controlador y afectar la garantía. Usa una sola herramienta."));
         self.radeon.poll(ui);
+        self.nvidia.poll(ui);
         ui.add_enabled_ui(
-            !self.radeon.busy() && self.tuning.is_none() && self.pending.is_none(),
+            !self.nvidia.busy()
+                && !self.radeon.busy()
+                && self.tuning.is_none()
+                && self.pending.is_none(),
             |ui| self.geforce.show(ui),
         );
         if self.geforce.busy() {
             return;
+        }
+        if self.tuning.is_none() && self.pending.is_none() && !self.radeon.busy() {
+            self.nvidia.show(ui);
+            if self.nvidia.busy() {
+                return;
+            }
         }
         ui.horizontal_wrapped(|ui| {
             ui.hyperlink_to(

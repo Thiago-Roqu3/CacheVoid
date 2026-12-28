@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.6.9 · Preview 1
+
+- O painel **Tweaks NVIDIA • Perfis 3D** oferece até 15 ajustes no perfil global e 16 por aplicativo. O driver informa quais opções estão disponíveis.
+- Os backups separam os perfis e as versões do driver. A restauração preserva a origem dos ajustes, inclusive a herança do perfil global. Um conflito com alterações externas mantém o backup.
+- A aplicação exige confirmação, testa a reversão em memória e verifica o resultado em uma nova sessão da NVAPI.
+- Os ajustes AMD continuam disponíveis e o overclock automático permanece desativado.
+
 ## 2.6.8 · Preview 1
 
 - O painel de GPU inclui 12 ajustes opcionais do Registro para Radeon, com detecção da placa, confirmação e restauração por versão do driver.

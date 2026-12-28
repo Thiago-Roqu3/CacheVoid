@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.8](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.9](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,6 +93,18 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Tweaks NVIDIA • Perfis 3D
+
+Em **Otimização do PC → GPU → Tweaks NVIDIA • Perfis 3D**, selecione o perfil e clique em **Ler perfil**. O TR Tweaks usa a [NVAPI DRS](https://docs.nvidia.com/nvapi/group__drsapi.html) do driver, sem depender do NVIDIA Profile Inspector. O escopo é o perfil do driver. Em máquinas com várias GPUs NVIDIA, a escolha não isola uma placa física.
+
+- **Global • Base Profile** afeta os aplicativos que herdam esses valores. Para limitar a mudança, selecione um dos perfis existentes de Counter-Strike 2, Fortnite, Rocket League, Valorant ou Valve Steam WebHelper. O app não cria perfis nem associa executáveis.
+- Consulte o valor atual e escolha apenas o que deseja mudar. **Manter** preserva o ajuste. O catálogo inclui filtragem de texturas, otimizações anisotrópicas, LOD, antisserrilhado, cache de shaders, energia, opções de OpenGL, sincronização vertical, limite de FPS e, por aplicativo, permissão do Ansel. A disponibilidade varia com o driver. O ajuste de LOD exibe o número bruto do driver.
+- Compare o resultado no mesmo jogo e cenário. A filtragem pode reduzir a qualidade de imagem, o desempenho máximo pode elevar o consumo e o cache ilimitado pode ocupar mais espaço em disco. Consulte as [opções 3D da NVIDIA](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/Manage_3D_Settings_%28reference%29.htm).
+- Feche o jogo e outros editores de perfis. Clique em **Salvar backup e aplicar**, confira o perfil e as mudanças no pedido de confirmação e autorize se estiver de acordo. O aplicativo testa a aplicação e a reversão em memória, salva o backup antes da gravação e relê o perfil depois. Reabra o aplicativo ou jogo.
+- Use **Restaurar perfil original** antes de atualizar o driver ou aplicar outra seleção no mesmo perfil. O backup em `HKLM\SOFTWARE\TR Tweaks\NVIDIA\DRS` guarda apenas as entradas modificadas pelo TR Tweaks e é separado por perfil e versão do driver. Valores personalizados voltam ao valor anterior. Ajustes herdados voltam a seguir o perfil pai. Em caso de divergência externa, o processo para e o backup é mantido. Não há restauração de valores alterados antes do primeiro backup.
+
+O catálogo usa uma lista fixa de valores DWORD do [SDK NVIDIA](https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h). Não há importação automática de arquivos de terceiros nem ajuste de clocks.
+
 #### Tweaks AMD Radeon no Registro
 
 Em **Otimização do PC → GPU → Tweaks AMD Radeon • Registro**, clique em **Detectar placas AMD**. Confira o modelo e a versão do driver. Em máquinas com mais de uma Radeon, selecione a placa pelo identificador exibido. O aplicativo usa a [chave de driver da placa presente](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdiopendevregkey) e exige um driver AMD. As opções começam desmarcadas.
@@ -107,7 +119,7 @@ Antes de trocar os ajustes ou atualizar o driver, use **Restaurar valores origin
 
 #### Perfis de eficiência e início do Windows
 
-O overclock automático do núcleo e da VRAM e o modo combinado estão desativados na 2.6.8. O app preserva perfis combinados antigos, mas não os aplica. Você pode excluí-los ou desmarcar uma inicialização antiga. Se a entrada do Windows ainda apontar para uma versão portátil anterior, desmarque a opção antes de trocar de executável. Salvar um novo perfil de eficiência substitui o perfil anterior da mesma placa.
+O overclock automático do núcleo e da VRAM e o modo combinado continuam desativados desde a 2.6.8. O app preserva perfis combinados antigos, mas não os aplica. Você pode excluí-los ou desmarcar uma inicialização antiga. Se a entrada do Windows ainda apontar para uma versão portátil anterior, desmarque a opção antes de trocar de executável. Salvar um novo perfil de eficiência substitui o perfil anterior da mesma placa.
 
 1. Em **Otimização do PC → GPU**, execute **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
 2. Para iniciar o TR Tweaks ao entrar na sua conta, marque **Reaplicar ao entrar no Windows** no perfil desejado. A opção vem desativada. Na versão portátil, deixe o executável em uma pasta local fixa. Se mudar o arquivo de lugar, desmarque e marque a opção novamente no novo local.

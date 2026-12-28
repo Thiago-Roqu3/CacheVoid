@@ -1,6 +1,6 @@
 [package]
 name = "trtweaks"
-version = "2.6.8"
+version = "2.6.9"
 edition = "2024"
 
 [profile.release]

@@ -1,0 +1,251 @@
+use super::*;
+#[test]
+#[ignore = "Read-only profile discovery. Requires NVIDIA NVAPI."]
+fn local_nv_profiles() -> Result<()> {
+    for (i, name) in PROFILES.iter().enumerate() {
+        let d = match Session::open(i as u8) {
+            Ok(d) => d,
+            Err(e) if i != 0 => {
+                println!("{name}: {e}");
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
+        let v = View::inspect(i as u8, &d)?;
+        let supported = v.rows.iter().flatten().count();
+        println!("{} {name} {supported}/{COUNT}", v.gpu);
+        assert!(supported > 0);
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "NVIDIA DRS in-memory staging only, never calls SaveSettings"]
+fn local_nv_staging() -> Result<()> {
+    let mut count = 0;
+    for index in 0..PROFILES.len() as u8 {
+        let Ok(mut d) = Session::open(index) else {
+            continue;
+        };
+        let view = View::inspect(index, &d)?;
+        if view.backup.is_some() {
+            continue;
+        }
+        let mut choices = [None; COUNT];
+        for (i, row) in view.rows.iter().enumerate() {
+            if let Some(r) = row {
+                choices[i] = r
+                    .options
+                    .iter()
+                    .find(|&&v| Some(v) != r.current.effective())
+                    .copied();
+            }
+        }
+        let plan = view.plan(Some(choices))?;
+        println!("{} • {} staged values", profile(index)?, plan.entries.len());
+        assert!(stage(&mut d, &plan, false)?);
+        assert!(stage(&mut d, &plan, true)?);
+        drop(d);
+        verify(&Session::open(index)?, &plan, true)?;
+        count += 1;
+    }
+    assert!(count > 0);
+    Ok(())
+}
+
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
+type Data = BTreeMap<u32, State>;
+#[derive(Default)]
+struct Disk {
+    data: Data,
+    saves: usize,
+    fail_after_first: bool,
+}
+type Shared = Rc<RefCell<Disk>>;
+struct Fake {
+    disk: Shared,
+    session: Data,
+}
+impl Fake {
+    fn open(d: &Shared) -> Self {
+        Self {
+            disk: Rc::clone(d),
+            session: d.borrow().data.clone(),
+        }
+    }
+}
+impl Driver for Fake {
+    fn read(&self, id: u32) -> Result<State> {
+        self.session.get(&id).copied().ok_or_else(conflict)
+    }
+    fn stage(&mut self, id: u32, state: State) -> Result<()> {
+        self.session.insert(id, state);
+        Ok(())
+    }
+    fn save(&mut self) -> Result<()> {
+        let mut disk = self.disk.borrow_mut();
+        disk.saves += 1;
+        if std::mem::take(&mut disk.fail_after_first) {
+            let (&id, &v) = self.session.iter().next().unwrap();
+            disk.data.insert(id, v);
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        disk.data = self.session.clone();
+        Ok(())
+    }
+}
+fn sample() -> View {
+    let rows = items()
+        .iter()
+        .enumerate()
+        .map(|(i, item)| {
+            Some(Row {
+                current: match i % 3 {
+                    0 => State::User(97),
+                    1 => State::Inherited(None),
+                    _ => State::Factory(0),
+                },
+                options: item.options.to_vec(),
+            })
+        })
+        .collect();
+    View {
+        index: 1,
+        gpu: "Test".into(),
+        version: 12345,
+        rows,
+        backup: None,
+    }
+}
+fn fixture() -> (Backup, Shared) {
+    let view = sample();
+    let mut values = [None; COUNT];
+    values[0] = Some(20);
+    values[1] = Some(1);
+    values[2] = Some(1);
+    let b = view.plan(Some(values)).unwrap();
+    let disk = Shared::default();
+    disk.borrow_mut().data = b.entries.iter().map(|e| (e.id, e.before)).collect();
+    (b, disk)
+}
+struct Temp(String);
+impl Drop for Temp {
+    fn drop(&mut self) {
+        assert_eq!(
+            unsafe {
+                RegDeleteTreeW(
+                    HKEY_CURRENT_USER,
+                    super::super::registry::wide(&self.0).as_ptr(),
+                )
+            },
+            0
+        );
+    }
+}
+fn sandbox() -> Result<(Temp, Key)> {
+    let name = format!(r"Software\TRTweaks-Test-{:016x}", getrandom::u64().unwrap());
+    let key = Key::create(HKEY_CURRENT_USER, &name, REG_OPTION_VOLATILE)?;
+    Ok((Temp(name), key))
+}
+fn run(d: &Shared, k: &Key, b: &Backup, restore: bool) -> Result<()> {
+    transact(&mut Fake::open(d), k, b, restore, || Ok(Fake::open(d)))
+}
+
+#[test]
+fn backups_preserve_all_origins_and_are_profile_scoped() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    assert_ne!(backup_key(1, 12345)?, backup_key(1, 12346)?);
+    let original = d.borrow().data.clone();
+    run(&d, &k, &b, false)?;
+    let raw = k.get(&backup_key(1, b.version)?)?.unwrap();
+    assert_eq!(Backup::decode(&raw, 1, 12345)?, b);
+    assert!(Backup::decode(&raw, 0, 12345).is_err());
+    assert!(Backup::decode(&raw, 1, 12346).is_err());
+    assert!(run(&d, &k, &b, false).is_err());
+    assert!(k.get(&backup_key(2, b.version)?)?.is_none());
+    verify(&Fake::open(&d), &b, false)?;
+    run(&d, &k, &b, true)?;
+    assert!(k.get(&backup_key(1, b.version)?)?.is_none());
+    assert_eq!(d.borrow().data, original);
+    assert_eq!(d.borrow().saves, 2);
+    Ok(())
+}
+#[test]
+fn partial_save_recovers_without_leaving_new_overrides() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    d.borrow_mut().fail_after_first = true;
+    assert!(run(&d, &k, &b, false).is_err());
+    verify(&Fake::open(&d), &b, true)?;
+    assert_eq!(d.borrow().saves, 2);
+    assert!(k.get(&backup_key(1, b.version)?)?.is_none());
+    Ok(())
+}
+#[test]
+fn conflicting_external_value_preserves_data_and_backup() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    run(&d, &k, &b, false)?;
+    let e = &b.entries[2];
+    d.borrow_mut().data.insert(e.id, State::User(14));
+    let external = d.borrow().data.clone();
+    assert!(run(&d, &k, &b, true).is_err());
+    assert_eq!(d.borrow().data, external);
+    assert_eq!(d.borrow().saves, 1);
+    assert_eq!(k.get(&backup_key(1, b.version)?)?, Some(b.encode()?));
+    d.borrow_mut().data.insert(e.id, e.before);
+    run(&d, &k, &b, true)?;
+    verify(&Fake::open(&d), &b, true)
+}
+#[test]
+fn corrupted_unknown_and_duplicate_settings_are_rejected() -> Result<()> {
+    let (b, _) = fixture();
+    for i in 0..4 {
+        let mut x = b.clone();
+        match i {
+            0 => x.entries[0].id = 0x12345678,
+            1 => x.entries[0].after = 1234,
+            2 => x.entries.push(x.entries[0].clone()),
+            _ => x.entries.clear(),
+        }
+        assert!(Backup::decode(&x.encode()?, x.profile, x.version).is_err());
+    }
+    let mut raw = b.encode()?;
+    raw.data.truncate(9);
+    assert!(Backup::decode(&raw, b.profile, b.version).is_err());
+    Ok(())
+}
+#[test]
+fn selection_excludes_noops_unsupported_and_unlisted_values() {
+    assert!(profile(255).is_err());
+    let mut v = sample();
+    let mut choices = [None; COUNT];
+    assert!(v.plan(Some(choices)).is_err());
+    choices[2] = Some(0);
+    assert!(v.plan(Some(choices)).is_err());
+    choices[0] = Some(20);
+    assert_eq!(v.plan(Some(choices)).unwrap().entries.len(), 1);
+    choices[0] = Some(1234);
+    assert!(v.plan(Some(choices)).is_err());
+    v.rows[0] = None;
+    choices[0] = Some(20);
+    assert!(v.plan(Some(choices)).is_err());
+    assert!(State::Inherited(None).matches(State::Inherited(Some(1))));
+    assert!(!State::User(1).matches(State::Inherited(Some(1))));
+}
+#[test]
+fn catalog_is_unique_and_does_not_offer_unknown_nip_values() {
+    let all = items();
+    for (i, item) in all.iter().enumerate() {
+        assert!(!all[..i].iter().any(|other| other.id == item.id));
+        assert!(
+            ![
+                0x0005f543, 0x000f00ba, 0x000f00ff, 0x208f3f2e, 0x20403f79, 0x1075d972
+            ]
+            .contains(&item.id)
+        );
+        assert!(!item.supports(1234567, &[1234567]));
+        assert!(!item.options.is_empty());
+    }
+}
