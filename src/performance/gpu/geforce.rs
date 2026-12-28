@@ -1,5 +1,8 @@
 //! Session-only graphics tuning. Only the UAC worker may change clocks.
 //! It owns the rollback guard and watches the UI process even off the GPU tab.
+#[path = "profiles.rs"]
+pub(crate) mod profiles;
+use profiles::{Device, Replay};
 #[path = "fans.rs"]
 mod cooling;
 #[path = "efficiency.rs"]
@@ -240,11 +243,18 @@ impl Drop for Session<'_> {
 }
 
 pub(super) struct Worker {
+    replay: Option<Replay>,
+    scan_lock: std::cell::RefCell<Option<OwnedHandle>>,
     parent: OwnedHandle,
     signals: Signals,
 }
 impl Worker {
     pub(super) fn active(&self) -> Result<()> {
+        // Replays on different adapters may coexist, but their benchmarks
+        // must never overlap. The adapter lock lasts until rollback finishes.
+        if self.replay.is_some() {
+            self.scan_lock.borrow_mut().take();
+        }
         self.signals.send(ACTIVE)
     }
     pub(super) fn stopped(&self, ms: u32) -> bool {
@@ -363,34 +373,44 @@ impl Worker {
     }
 }
 
-fn tuning_lock() -> Result<OwnedHandle> {
-    let lock = owned(unsafe {
-        CreateMutexW(
-            std::ptr::null(),
-            0,
-            windows_sys::w!("Global\\TRTweaks-GeForce-Tuning"),
-        )
-    })?;
+fn named_lock(name: &str) -> Result<OwnedHandle> {
+    let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    let lock = owned(unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) })?;
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
     Ok(lock)
 }
-
-pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
+fn tuning_lock() -> Result<OwnedHandle> {
+    named_lock(r"Global\TRTweaks-GeForce-Tuning")
+}
+pub(super) fn adapter_lock(id: &str) -> Result<OwnedHandle> {
+    named_lock(&format!(
+        r"Global\TRTweaks-GPU-{}",
+        crate::sha256_hex(id.as_bytes())
+    ))
+}
+pub(crate) fn run(uuid: String, pid: u32, key: u64, replay: Option<Replay>) -> Result<()> {
+    let (mode, uuid) = parse_request(&uuid)?;
+    if let Some(p) = &replay
+        && (!p.valid() || p.device.key != uuid || p.mode() != mode)
+    {
+        return Err(changed());
+    }
     let worker = Worker {
         parent: owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) })?,
         signals: Signals::connect(key, false)?,
+        replay,
+        scan_lock: std::cell::RefCell::new(Some(tuning_lock()?)),
     };
-    let _lock = tuning_lock()?;
-    let (mode, uuid) = parse_request(&uuid)?;
     if uuid.starts_with("ADLX-") {
         return super::amd::session(uuid, mode, &worker);
     }
     if uuid.starts_with("IGCL-") {
         let card = intel::Intel::cards()
-            .find(|c| c.board.uuid == uuid)
+            .find(|c| worker.matches(&c.board.uuid, uuid, || Device::read(&c.board).ok()))
             .ok_or(io::ErrorKind::NotFound)?;
+        let _adapter = adapter_lock(&card.board.uuid)?;
         if mode == Mode::Combined {
             return card.combined(&worker);
         }
@@ -403,8 +423,9 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
     let card = driver
         .cards()?
         .into_iter()
-        .find(|c| c.board.uuid == uuid)
+        .find(|c| worker.matches(&c.board.uuid, uuid, || Device::read(&c.board).ok()))
         .ok_or(io::ErrorKind::NotFound)?;
+    let _adapter = adapter_lock(&card.board.uuid)?;
     if mode == Mode::Combined {
         let core = Nvidia(&card, false);
         let memory = Nvidia(&card, true);
@@ -414,8 +435,7 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
             memory: &memory,
             fans: &card,
         };
-        let cap = (setup.plan()?.len() - 1) as i32 * STEP;
-        return setup.run(&worker, &setting(Mode::Memory, cap, false, false));
+        return setup.run(&worker);
     }
     if mode == Mode::Efficiency {
         return efficiency::run(&worker, &card);
@@ -535,6 +555,10 @@ fn discover() -> Result<Vec<Offer>> {
     Ok(list)
 }
 struct Job {
+    saved: Option<Replay>,
+    replay: Option<Replay>,
+    device: Option<Device>,
+    acknowledged: bool,
     levels: Vec<u32>,
     bytes: bool,
     mode: Mode,
@@ -555,15 +579,23 @@ impl Job {
         mode: Mode,
         bytes: bool,
         levels: Vec<u32>,
+        device: Option<Device>,
+        replay: Option<Replay>,
     ) -> Result<Self> {
         let intel = uuid.starts_with("IGCL-");
         let uuid = format!("{}:{uuid}", mode as i32);
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
         let signals = Signals::connect(key, true)?;
 
-        let task = std::thread::Builder::new()
-            .spawn(move || admin::request(admin::Task::GeForce(uuid, std::process::id(), key)))?;
+        let saved = replay.clone();
+        let task = std::thread::Builder::new().spawn(move || {
+            admin::request(admin::Task::GeForce(uuid, std::process::id(), key, saved))
+        })?;
         Ok(Self {
+            device,
+            replay,
+            saved: None,
+            acknowledged: false,
             label,
             levels,
             bytes,
@@ -689,12 +721,13 @@ impl Job {
 }
 
 #[derive(Default)]
-pub(super) struct Panel {
+pub(in crate::performance) struct Panel {
     query: Option<JoinHandle<Result<Vec<Offer>>>>,
     offers: Vec<Offer>,
     pending: Option<(Board, Mode, i32, bool)>,
     consent: bool,
-    job: Option<Job>,
+    jobs: Vec<Job>,
+    profiles: profiles::Manager,
     message: String,
 }
 impl Panel {
@@ -712,43 +745,36 @@ impl Panel {
             mode,
             false,
             b.power.clone(),
+            b.device.clone(),
+            None,
         ) {
-            Ok(j) => self.job = Some(j),
+            Ok(j) => self.jobs.push(j),
             Err(e) => self.message = e.to_string(),
         }
     }
     pub fn busy(&self) -> bool {
-        self.job.is_some() || self.pending.is_some()
+        !self.jobs.is_empty() || self.profiles.waiting() || self.pending.is_some()
     }
-    pub fn show(&mut self, ui: &mut egui::Ui) {
-        super::section(ui, "NVIDIA NVML • Intel IGCL");
-        ui.weak(tr!("Um ajuste por sessão. Undervolt indisponível via NVML. Ventoinhas voltam ao controle automático ao parar.","One setting per session. NVML undervolt unavailable. Fans return to automatic control on stop.","Un ajuste por sesión. NVML sin undervolt. Los ventiladores vuelven al control automático al parar."));
-        if self.query.as_ref().is_some_and(JoinHandle::is_finished) {
-            match self
-                .query
-                .take()
-                .unwrap()
-                .join()
-                .unwrap_or_else(|_| Err(Error::other("NVML")))
-            {
-                Ok(list) if list.is_empty() => {
-                    self.message = tr!(
-                        "Nenhuma GPU compatível.",
-                        "No compatible GPU.",
-                        "No hay GPU compatible."
-                    )
-                }
-                Ok(list) => self.offers = list,
-                Err(e) => self.message = e.to_string(),
+    pub(in crate::performance) fn login(&mut self) {
+        self.profiles.load(true);
+    }
+    pub(in crate::performance) fn tick(&mut self, ctx: &egui::Context) {
+        for job in &mut self.jobs {
+            if !job.acknowledged && job.signals.sent(ACTIVE) {
+                job.acknowledged = true;
+                self.profiles.status(job, false);
             }
         }
-        if self
-            .job
-            .as_ref()
-            .is_some_and(|j| j.task.as_ref().is_some_and(JoinHandle::is_finished))
+        while let Some(i) = self
+            .jobs
+            .iter()
+            .position(|j| j.task.as_ref().is_some_and(JoinHandle::is_finished))
         {
-            let mut job = self.job.take().unwrap();
-            self.message = match job.task.take().unwrap().join() {
+            let mut job = self.jobs.remove(i);
+            let result = job.task.take().unwrap().join();
+            let failed = !matches!(result, Ok(Ok(_))) || !job.signals.sent(ACTIVE);
+            self.profiles.status(&job, failed);
+            self.message = match result {
                 Ok(Ok(_))
                     if matches!(job.mode, Mode::Efficiency | Mode::Combined)
                         && !job.signals.sent(ACTIVE)
@@ -773,12 +799,50 @@ impl Panel {
                 ),
             };
         }
-        if self.query.is_some() || self.job.is_some() {
+        if self.profiles.waiting() && self.jobs.iter().all(|j| j.acknowledged) {
+            match self.profiles.launch_next() {
+                Ok(Some(job)) => self.jobs.push(job),
+                Ok(None) => {}
+                Err(e) => self.message = e.to_string(),
+            }
+        }
+        if !self.jobs.is_empty() || self.profiles.waiting() {
+            ctx.request_repaint_after(Duration::from_millis(300));
+        }
+    }
+    pub fn show(&mut self, ui: &mut egui::Ui) {
+        super::section(ui, "NVIDIA NVML • Intel IGCL");
+        ui.weak(tr!("Um ajuste por sessão. Undervolt indisponível via NVML. Ventoinhas voltam ao controle automático ao parar.","One setting per session. NVML undervolt unavailable. Fans return to automatic control on stop.","Un ajuste por sesión. NVML sin undervolt. Los ventiladores vuelven al control automático al parar."));
+        if self.query.as_ref().is_some_and(JoinHandle::is_finished) {
+            match self
+                .query
+                .take()
+                .unwrap()
+                .join()
+                .unwrap_or_else(|_| Err(Error::other("NVML")))
+            {
+                Ok(list) if list.is_empty() => {
+                    self.message = tr!(
+                        "Nenhuma GPU compatível.",
+                        "No compatible GPU.",
+                        "No hay GPU compatible."
+                    )
+                }
+                Ok(list) => self.offers = list,
+                Err(e) => self.message = e.to_string(),
+            }
+        }
+        self.profiles.show(ui, &mut self.jobs);
+        if self.query.is_some() || !self.jobs.is_empty() || self.profiles.waiting() {
             ui.ctx().request_repaint_after(Duration::from_millis(300));
-            if let Some(job) = &self.job {
-                job.show(ui)
-            } else {
+            if self.query.is_some() {
                 ui.spinner();
+            }
+            for job in &self.jobs {
+                job.show(ui);
+            }
+            if !self.message.is_empty() {
+                ui.label(&self.message);
             }
             return;
         }
@@ -865,8 +929,9 @@ impl Panel {
                 .map(|o| o.levels.clone())
                 .unwrap_or_default();
             self.offers.clear();
-            match Job::launch(board.label(), board.uuid, mode, bytes, levels) {
-                Ok(job) => self.job = Some(job),
+            let device = Device::read(&board).ok();
+            match Job::launch(board.label(), board.uuid, mode, bytes, levels, device, None) {
+                Ok(job) => self.jobs.push(job),
                 Err(e) => self.message = e.to_string(),
             }
             ui.ctx().request_repaint();
@@ -914,6 +979,8 @@ mod tests {
             parent: owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, std::process::id()) })
                 .unwrap(),
             signals: Signals::connect(key, false).unwrap(),
+            replay: None,
+            scan_lock: Default::default(),
         };
         (worker, ui)
     }

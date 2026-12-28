@@ -15,6 +15,10 @@ if ($config.pid) {
         if (Get-Process -Name ([IO.Path]::GetFileNameWithoutExtension($dest)) -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $dest }) {
             throw 'Feche o TR Tweaks pela bandeja e tente novamente.'
         }
+        $run='HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+        if ((Get-ItemProperty -LiteralPath $run -ErrorAction SilentlyContinue).'TR Tweaks GPU' -eq ('"'+$dest+'" --gpu-profiles')) {
+            Remove-ItemProperty -LiteralPath $run -Name 'TR Tweaks GPU'
+        }
         [IO.File]::Delete($dest)
         if ([IO.File]::Exists($link)) {
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)

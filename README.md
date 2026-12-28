@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.6](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.7](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,6 +93,15 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Perfis por GPU e início do Windows
+
+1. Em **Otimização do PC → GPU**, execute **Automático combinado** ou **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
+2. Para iniciar o TR Tweaks ao entrar na sua conta, marque **Reaplicar ao entrar no Windows** no perfil desejado. A opção vem desativada. Na versão portátil, deixe o executável em uma pasta local fixa. Se mudar o arquivo de lugar, desmarque e marque a opção novamente no novo local.
+3. Ao entrar no Windows, autorize a operação pelo UAC e confirme a medição. O app verifica a identidade da GPU, a versão do driver, a faixa de potência e os controles necessários. Mede a referência e testa os passos até a etapa salva. Só mantém essa etapa se o ganho for confirmado novamente. Em computadores com várias GPUs, os testes ocorrem em sequência.
+4. Use **Parar e restaurar** para encerrar a sessão. Desmarque a opção para desativar o início automático ou use **Excluir perfil** para remover o perfil depois da sessão. Se uma tentativa for interrompida ou falhar, a reaplicação fica suspensa. Use **Revalidar e aplicar** para tentar novamente. Após troca de driver, execute uma nova varredura e salve o novo resultado.
+
+Os perfis ficam em `%LOCALAPPDATA%\TR Tweaks\gpu-profiles.json`. O app grava a etapa confirmada e os limites para comparação. O processo elevado calcula os ajustes a partir do driver. A opção registra a entrada **TR Tweaks GPU** na inicialização da conta atual. A autorização do Windows continua obrigatória. O programa precisa permanecer aberto para monitorar a sessão.
+
 #### Automático combinado
 
 Em **Otimização do PC → GPU**, consulte as placas e escolha **Automático combinado**. Salve o trabalho, exporte seu perfil e feche outras ferramentas de ajuste. A opção exige que os quatro controles estejam disponíveis na mesma placa, com leitura de volta pelo driver. GPUs integradas com memória compartilhada ficam fora do modo combinado. Os ajustes individuais continuam disponíveis conforme o suporte do driver.
@@ -140,7 +149,7 @@ Use **Consultar NVIDIA / Intel** ou, na seção AMD, **Consultar GPUs compatíve
 - **Intel** · A leitura nativa usa DXGI e WDDM. Alguns controladores de memória adiam a gravação até reiniciar o dispositivo ou o PC. Se isso ocorrer, a varredura para e o app solicita o valor original. A mudança pendente pode não aparecer na leitura atual. Confira no software Intel antes de reiniciar. O app não reinicia o dispositivo.
 - **Ventoinhas NVIDIA e Intel** · Requerem controle automático inicial. O app solicita pelo menos 75%, sobe para 85% a 60 °C e 100% a 68 °C, sem reduzir o alvo durante a sessão. O pedido ao driver não comprova rotação física. A parada tenta restaurar o modo automático de cada canal. Na AMD, o app preserva a curva do driver e altera apenas o mínimo quando suportado.
 - **Ajustes individuais AMD** · Os modos automáticos exigem perfil de fábrica. O ADLX controla a varredura. A parada aguarda o retorno do driver antes de tentar restaurar. Se a operação ultrapassar cinco minutos, confira o estado no AMD Software. **Restaurar padrão AMD** não recupera perfis personalizados.
-- **Proteções** · Feche outros controladores e restaure os perfis originais antes de iniciar. O processo de ajuste monitora a temperatura da GPU mesmo com o gráfico pausado. A 78 °C, na perda de telemetria, ao parar ou fechar o app, tenta restaurar o estado original. A temperatura da GPU não mede necessariamente a temperatura da memória. Falhas de energia, travamentos e alterações externas podem impedir a restauração. Confira os valores no driver antes de repetir. Não há reaplicação automática ao iniciar o Windows.
+- **Proteções** · Feche outros controladores e restaure os perfis originais antes de iniciar. O processo de ajuste monitora a temperatura da GPU mesmo com o gráfico pausado. A 78 °C, na perda de telemetria, ao parar ou fechar o app, tenta restaurar o estado original. A temperatura da GPU não mede necessariamente a temperatura da memória. Falhas de energia, travamentos e alterações externas podem impedir a restauração. Confira os valores no driver antes de repetir. A reaplicação ao entrar no Windows exige adesão por GPU e nova validação.
 
 - **Antes de ajustar** · Salve o trabalho e exporte o perfil atual na ferramenta do fabricante. Evite ferramentas simultâneas de ajuste, inclusive perfis automáticos na inicialização. Ajustes fora da especificação podem causar instabilidade, perda de dados e afetar a garantia. Em caso de falha, confira os valores no software do fabricante antes de repetir. Veja as [orientações da AMD](https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html).
 

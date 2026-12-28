@@ -476,3 +476,35 @@ extern "C" int tr_intel_energy(Intel* p,double* out){
            get(t.globalActivityCounter,CTL_UNITS_TIME_SECONDS,out[1]) &&
            get(t.gpuEnergyCounter,CTL_UNITS_ENERGY_JOULES,out[2]);
 }
+
+// LUIDs change after reboot. Bind saved settings to the adapter's PnP
+// instance and driver version, using the same DXGI match as the workload.
+extern "C" int tr_profile_device(UINT bus,UINT slot,UINT vendor,WCHAR* key,UINT64* version){
+    Module dxgi{L"dxgi.dll"};
+    auto create=dxgi.get<decltype(&CreateDXGIFactory1)>("CreateDXGIFactory1");
+    ComPtr<IDXGIFactory1> factory;
+    if(!create || FAILED(create(IID_PPV_ARGS(&factory))))return 0;
+    for(UINT i=0;;i++){
+        ComPtr<IDXGIAdapter1> adapter;
+        if(FAILED(factory->EnumAdapters1(i,&adapter)))return 0;
+        if(!matches(adapter.Get(),bus,slot,vendor))continue;
+        DXGI_ADAPTER_DESC1 desc{};
+        if(FAILED(adapter->GetDesc1(&desc)))return 0;
+        D3DKMT_OPENADAPTERFROMLUID open{};
+        open.AdapterLuid=desc.AdapterLuid;
+        if(D3DKMTOpenAdapterFromLuid(&open))return 0;
+        UINT len=1024;
+        D3DKMT_QUERY_PHYSICAL_ADAPTER_PNP_KEY pnp{0,D3DKMT_PNP_KEY_HARDWARE,key,&len};
+        D3DKMT_QUERYADAPTERINFO q{open.hAdapter,KMTQAITYPE_PHYSICALADAPTERPNPKEY,&pnp,sizeof(pnp)};
+        auto status=D3DKMTQueryAdapterInfo(&q);
+        D3DKMT_KMD_DRIVER_VERSION ver{};
+        D3DKMT_QUERYADAPTERINFO v{open.hAdapter,KMTQAITYPE_KMD_DRIVER_VERSION,&ver,sizeof(ver)};
+        auto result=D3DKMTQueryAdapterInfo(&v);
+        D3DKMT_CLOSEADAPTER close{open.hAdapter};
+        D3DKMTCloseAdapter(&close);
+        if(result || !ver.DriverVersion.QuadPart)return 0;
+        *version=UINT64(ver.DriverVersion.QuadPart);
+        // GeForce has a stable NVML device UUID independent of PnP paths.
+        return vendor==0x10de || (!status && len<=1024 && key[0]);
+    }
+}

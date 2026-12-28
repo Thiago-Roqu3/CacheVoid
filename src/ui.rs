@@ -144,6 +144,7 @@ impl App {
 }
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        self.center.performance.gpu_tick(ctx);
         if tray::hidden() {
             // Collect the result even when the window stays minimized.
             if self.cleaning_active() {

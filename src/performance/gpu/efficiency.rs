@@ -47,6 +47,9 @@ pub(in crate::performance::gpu) trait Adapter: Power {
     fn levels(&self) -> Result<Vec<u32>>;
     fn temperature(&self) -> Result<u32>;
     fn profile(&self) -> Result<()>;
+    fn memory_bytes(&self) -> bool {
+        false
+    }
     // During a combined scan the two offsets are verified by their own guards.
     fn combined_profile(&self) -> Result<()> {
         self.profile()
@@ -369,6 +372,17 @@ fn scan(
     if w.stopped(0) {
         return Ok(());
     }
+    let mode = if boost.is_some() {
+        Mode::Combined
+    } else {
+        Mode::Efficiency
+    };
+    let end = w.verify_replay(
+        card.board(),
+        mode,
+        boost.is_some() && card.memory_bytes(),
+        &g.levels,
+    )?;
     let mut load = Load::new(card.board())?;
     w.signals.send(BASE)?;
     let Some(reference) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
@@ -376,7 +390,7 @@ fn scan(
     };
     let mut best = None;
     let mut score = reference.score();
-    for i in 1..g.levels.len() {
+    for i in 1..=end {
         if !apply(w, card, g, boost.as_deref_mut(), i)? {
             return Ok(());
         }
@@ -384,7 +398,10 @@ fn scan(
         let Some(sample) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
             return Ok(());
         };
-        if sample.qualifies(reference) && sample.score() > score {
+        // Replay can only select the saved stage. Lower steps still undergo
+        // full load, memory and thermal checks before increasing the clocks.
+        if (w.replay.is_none() || i == end) && sample.qualifies(reference) && sample.score() > score
+        {
             best = Some(i);
             score = sample.score();
         }
@@ -419,12 +436,13 @@ fn scan(
 
 pub(in crate::performance::gpu) fn run(w: &Worker, card: &dyn Adapter) -> Result<()> {
     let levels = limits(card)?;
+    let end = w.verify_replay(card.board(), Mode::Efficiency, false, &levels)?;
     let range = if card.board().uuid.starts_with("ADLX-") {
-        format!("{}% a 100% do limite de fábrica", levels.last().unwrap())
+        format!("{}% a 100% do limite de fábrica", levels[end])
     } else {
         format!(
             "{:.1} a {:.1} W",
-            *levels.last().unwrap() as f64 / 1000.,
+            levels[end] as f64 / 1000.,
             levels[0] as f64 / 1000.
         )
     };
@@ -434,7 +452,8 @@ pub(in crate::performance::gpu) fn run(w: &Worker, card: &dyn Adapter) -> Result
         ""
     };
     admin::confirm(&format!(
-        "{} • Eficiência automática\nTeste Direct3D entre {range}. Pode reduzir desempenho e causar instabilidade. Salve o trabalho. O ajuste vale até parar ou sair.{waiver}",
+        "{}{} • Eficiência automática\nTeste Direct3D entre {range}. Pode reduzir desempenho e causar instabilidade. Salve o trabalho. O ajuste vale até parar ou sair.{waiver}",
+        w.replay_notice(),
         card.board().label()
     ))?;
     if w.stopped(0) {

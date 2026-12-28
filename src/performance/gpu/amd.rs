@@ -30,6 +30,7 @@ pub struct Board {
     pub supported: [bool; 3],
     fan: bool,
     pub power: Vec<u32>,
+    pub(super) device: Option<super::geforce::profiles::Device>,
     combined: usize,
     pub active: Option<Mode>,
 }
@@ -257,8 +258,9 @@ pub(super) fn session(key: &str, mode: Mode, w: &super::geforce::Worker) -> std:
     let list = tune(&h, None, None).map_err(Error::other)?;
     let b = list
         .into_iter()
-        .find(|x| x.key() == key && x.allows(mode))
+        .find(|x| x.allows(mode) && w.matches(&x.key(), key, || x.device.clone()))
         .ok_or(Error::other("ADLX • GPU"))?;
+    let _adapter = super::geforce::adapter_lock(&b.key())?;
     if matches!(mode, Mode::Efficiency | Mode::Combined) {
         tune(&h, Some((b, mode)), Some(w)).map_err(Error::other)?;
         return Ok(());
@@ -324,6 +326,9 @@ fn tune(
                 .ok()
                 .and_then(|c| efficiency::limits(c).ok())
                 .unwrap_or_default();
+            let device = energy.as_ref().ok().and_then(|c| {
+                super::geforce::profiles::Device::read(efficiency::Adapter::board(c)).ok()
+            });
             if let Some((expected, Mode::Efficiency)) = &action {
                 if expected.id != id {
                     continue;
@@ -423,10 +428,9 @@ fn tune(
                 {
                     return Err("ADLX • GPU ou perfil alterado".into());
                 }
-                let label = format!("VRAM +{} MHz", (combined - 1) * 15);
                 setup
                     .ok_or("ADLX • controles")?
-                    .run(worker.ok_or("ADLX • sessão")?, &label)
+                    .run(worker.ok_or("ADLX • sessão")?)
                     .map_err(|e| e.to_string())?;
                 return Ok(vec![]);
             }
@@ -446,6 +450,7 @@ fn tune(
                     active: None,
                     fan: fan.is_some(),
                     power: power.clone(),
+                    device: device.clone(),
                     combined,
                 };
                 if let Some((expected, Mode::Fan)) = &action
@@ -533,6 +538,7 @@ fn tune(
                     supported: [false; 3],
                     fan: fan.is_some(),
                     power: power.clone(),
+                    device: device.clone(),
                     combined,
                     active: None,
                 };
@@ -654,6 +660,7 @@ fn changes_require_factory_and_matching_board() {
         supported: [true, false, true],
         fan: true,
         power: vec![100, 95],
+        device: None,
         combined: 2,
         active: None,
     };

@@ -322,7 +322,16 @@ fn main() -> eframe::Result {
             ));
             ui::motion::register_logo(&cc.egui_ctx, app.logo.as_ref().unwrap().id());
             app.scope = tray::take_request(true).unwrap_or_default();
-            app.start(vec![]);
+            if !app.protected_error
+                && std::env::args_os()
+                    .nth(1)
+                    .is_some_and(|s| s == "--gpu-profiles")
+            {
+                app.open_page(tools::Page::Performance);
+                app.center.performance.gpu_login();
+            } else {
+                app.start(vec![]);
+            }
             if app.protected_error {
                 app.center.page = tools::Page::Settings;
             }

@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.6.7 · Preview 1
+
+- Agora é possível salvar a melhor etapa confirmada do modo combinado ou da eficiência automática para cada GPU.
+- A opção de reaplicar ao entrar no Windows é individual e vem desativada. A validação ocorre em sequência, com autorização do Windows e monitoramento térmico por GPU.
+- A reaplicação verifica a placa, o driver e os limites disponíveis. Falhas e interrupções durante a validação suspendem novas tentativas até a revalidação manual.
+- Teste físico de reaplicação na RTX 4060. Validação em AMD e Intel e teste de entrada real no Windows pendentes.
+
 ## 2.6.6 · Preview 1
 
 - Automático combinado com overclock de núcleo e VRAM, redução do limite de potência e controle das ventoinhas em placas NVIDIA, AMD e Intel que oferecem os quatro controles.

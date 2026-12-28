@@ -1,5 +1,5 @@
 mod geforce;
-pub(crate) use geforce::run as run_geforce;
+pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
 mod nvml;
 mod sensors;
@@ -12,7 +12,7 @@ use std::{collections::VecDeque, thread::JoinHandle};
 type Tuning = Result<Vec<Board>, String>;
 #[derive(Default)]
 pub(super) struct Panel {
-    geforce: geforce::Panel,
+    pub(super) geforce: geforce::Panel,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,

@@ -17,15 +17,22 @@ impl Setup<'_> {
         Ok(levels)
     }
 
-    pub(in crate::performance::gpu) fn run(&self, w: &Worker, memory_label: &str) -> Result<()> {
+    pub(in crate::performance::gpu) fn run(&self, w: &Worker) -> Result<()> {
         let plan = self.plan()?;
         let board = self.card.board();
+        let end = w.verify_replay(board, Mode::Combined, self.card.memory_bytes(), &plan)?;
         let intel = board.uuid.starts_with("IGCL-");
         let amd = board.uuid.starts_with("ADLX-");
-        let power = if amd {
-            format!("{}%", plan.last().unwrap())
+        let cap = end as i32 * STEP;
+        let memory_label = if amd {
+            format!("VRAM +{cap} MHz")
         } else {
-            format!("{:.1} W", *plan.last().unwrap() as f64 / 1000.)
+            setting(Mode::Memory, cap, intel, self.card.memory_bytes())
+        };
+        let power = if amd {
+            format!("{}%", plan[end])
+        } else {
+            format!("{:.1} W", plan[end] as f64 / 1000.)
         };
         let fan = if amd {
             "mínimo elevado na curva AMD"
@@ -38,9 +45,10 @@ impl Setup<'_> {
             ""
         };
         admin::confirm(&format!(
-            "{} • Automático combinado\nAté +{} MHz no núcleo e {memory_label}. Limite de potência até {power}. Ventoinhas • {fan}.\nTeste Direct3D com risco de travamento, perda de dados, danos e perda de garantia. Salve o trabalho e feche outros controladores. A restauração pode falhar em caso de travamento.{waiver}",
+            "{}{} • Automático combinado\nAté +{} MHz no núcleo e {memory_label}. Limite de potência até {power}. Ventoinhas • {fan}.\nTeste Direct3D com risco de travamento, perda de dados, danos e perda de garantia. Salve o trabalho e feche outros controladores. A restauração pode falhar em caso de travamento.{waiver}",
+            w.replay_notice(),
             board.label(),
-            (plan.len() - 1) * STEP as usize
+            cap
         ))?;
         self.execute(w, plan)
     }
@@ -52,6 +60,12 @@ impl Setup<'_> {
         if self.plan()? != levels {
             return Err(changed());
         }
+        w.verify_replay(
+            self.card.board(),
+            Mode::Combined,
+            self.card.memory_bytes(),
+            &levels,
+        )?;
         self.card.authorize()?;
         let mut power = Guard {
             gpu: self.card,
@@ -166,6 +180,18 @@ impl<'a> Boost<'a> {
 #[test]
 #[ignore = "Writes real GPU settings. Requires explicit GPU UUID and an elevated test process."]
 fn hardware_combined_session() -> Result<()> {
+    hardware_session(false)
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "Verifies a previously confirmed profile. Requires explicit device UUID and stage."]
+fn hardware_saved_session() -> Result<()> {
+    hardware_session(true)
+}
+
+#[cfg(test)]
+fn hardware_session(saved: bool) -> Result<()> {
     use std::thread;
     let uuid = std::env::var("TR_TEST_COMBINED_GPU").map_err(Error::other)?;
     if !admin::elevated() || !uuid.starts_with("GPU-") {
@@ -180,9 +206,12 @@ fn hardware_combined_session() -> Result<()> {
         .ok_or(io::ErrorKind::NotFound)?;
     let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
     let signals = Signals::connect(key, true)?;
-    let worker = Worker {
+    let _adapter = adapter_lock(&card.board.uuid)?;
+    let mut worker = Worker {
         parent: owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, std::process::id()) })?,
         signals: Signals::connect(key, false)?,
+        replay: None,
+        scan_lock: Default::default(),
     };
     let setup = Setup {
         card: &card,
@@ -191,6 +220,20 @@ fn hardware_combined_session() -> Result<()> {
         fans: &card,
     };
     let plan = setup.plan()?;
+    let mut last = plan.len() - 1;
+    if saved {
+        let device = Device::read(&card.board)?;
+        last = std::env::var("TR_TEST_CONFIRMED_STAGE")
+            .map_err(Error::other)?
+            .parse::<usize>()
+            .map_err(Error::other)?;
+        let target = profiles::roundtrip(device, &plan, last)?;
+        worker.replay = Some(target.clone());
+        assert!(worker.matches(&card.board.uuid, &target.device.key, || {
+            Device::read(&card.board).ok()
+        }));
+        println!("{}", worker.replay_notice());
+    }
     println!(
         "{} initial plan {plan:?} core={} memory={} fan={:?} temp={}",
         card.board.label(),
@@ -234,7 +277,10 @@ fn hardware_combined_session() -> Result<()> {
     );
     assert_eq!(setup.plan()?, plan);
     result?;
-    assert!(signals.sent(BASE + plan.len() - 1));
+    assert!(signals.sent(BASE + last));
+    if saved && signals.sent(ACTIVE) {
+        assert!(signals.sent(CHOSEN + last));
+    }
     assert!(!signals.sent(STOP) || signals.sent(ACTIVE));
     Ok(())
 }

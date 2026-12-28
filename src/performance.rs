@@ -138,7 +138,7 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
 mod compare;
 mod frames;
 mod gpu;
-pub(crate) use gpu::run_geforce;
+pub(crate) use gpu::{Replay, run_geforce};
 mod hardware;
 mod lab;
 mod mini;
@@ -182,6 +182,13 @@ impl Monitor {
             return true;
         }
         false
+    }
+    pub(crate) fn gpu_login(&mut self) {
+        self.go_to(6);
+        self.gpu.geforce.login();
+    }
+    pub(crate) fn gpu_tick(&mut self, ctx: &egui::Context) {
+        self.gpu.geforce.tick(ctx);
     }
     pub(crate) fn go_to(&mut self, tab: usize) {
         self.tab = tab;

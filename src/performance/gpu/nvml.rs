@@ -49,6 +49,15 @@ pub(super) struct Board {
     pub slot: u32,
 }
 impl Board {
+    pub fn vendor(&self) -> u32 {
+        if self.uuid.starts_with("IGCL-") {
+            0x8086
+        } else if self.uuid.starts_with("ADLX-") {
+            0x1002
+        } else {
+            0x10de
+        }
+    }
     pub fn label(&self) -> String {
         if self.uuid.starts_with("IGCL-") {
             return format!("{} • IGCL {:08x}", self.name, self.bus);
@@ -255,19 +264,7 @@ unsafe extern "C" {
 pub(super) struct Load(*mut c_void);
 impl Load {
     pub fn new(board: &Board) -> io::Result<Self> {
-        let ptr = unsafe {
-            tr_load_create(
-                board.bus,
-                board.slot,
-                if board.uuid.starts_with("IGCL-") {
-                    0x8086
-                } else if board.uuid.starts_with("ADLX-") {
-                    0x1002
-                } else {
-                    0x10de
-                },
-            )
-        };
+        let ptr = unsafe { tr_load_create(board.bus, board.slot, board.vendor()) };
         if ptr.is_null() {
             return Err(io::Error::other("Direct3D 11 • PCI / Shader Model 5"));
         }

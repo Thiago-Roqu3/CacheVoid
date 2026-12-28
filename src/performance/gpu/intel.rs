@@ -146,7 +146,7 @@ impl Intel {
         Ok((plan.len() - 1) as i32 * STEP)
     }
     pub(super) fn combined(&self, w: &Worker) -> Result<()> {
-        let cap = self.combined_cap()?;
+        self.combined_cap()?;
         // Freeze the native memory units and reference before any writes.
         ok(unsafe { tr_intel_prepare(self.h, Mode::Memory as i32) })?;
         combined::Setup {
@@ -155,7 +155,7 @@ impl Intel {
             memory: &Adjustment(self, Mode::Memory),
             fans: self,
         }
-        .run(w, &setting(Mode::Memory, cap, true, self.bytes()))
+        .run(w)
     }
     pub fn run(&self, w: &Worker, mode: Mode) -> Result<()> {
         let cap = self.cap(mode)?;
@@ -320,6 +320,9 @@ impl efficiency::Adapter for Intel {
     }
     fn profile(&self) -> Result<()> {
         ok(unsafe { tr_intel_stock_offsets(self.h, 0) })
+    }
+    fn memory_bytes(&self) -> bool {
+        self.bytes()
     }
     fn combined_profile(&self) -> Result<()> {
         ok(unsafe { tr_intel_stock_offsets(self.h, 1) })

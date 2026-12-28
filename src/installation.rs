@@ -95,6 +95,8 @@ fn run(uninstall: bool) -> io::Result<bool> {
         let mut app = Command::new(&dest);
         if env::args_os().any(|arg| arg == "--tray") {
             app.arg("--tray");
+        } else if env::args_os().nth(1).is_some_and(|s| s == "--gpu-profiles") {
+            app.arg("--gpu-profiles");
         }
         app.spawn()?;
     }
