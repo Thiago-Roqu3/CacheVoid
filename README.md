@@ -13,7 +13,31 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.13](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.14](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+
+## Painéis avançados
+
+Abra **Otimização do PC → Avançado**. Os quatro painéis permitem revisar dez ajustes individuais. Cada alteração exige confirmação e salva o estado anterior antes da gravação.
+
+- **CPU** mostra núcleos, grupos de cache, estacionamento e os parâmetros de energia. Permite ativar o Modo de Jogo, permitir a detecção automática e comparar com o plano Equilibrado existente.
+- **RAM** acompanha memória disponível, comprometimento, picos e pools do kernel. Consulta módulos e paginação. Permite testar compactação e combinação de páginas separadamente.
+- **Registro** audita dez valores e permite desativar a captura de jogos ou reverter os valores 1 de DisablePagingExecutive e LargeSystemCache para 0. A auditoria sinaliza a combinação 3/3 das mitigações de CPU sem alterar proteções.
+- **PowerShell** consulta serviços, contadores, eventos WHEA e os seis processos com mais memória privada. Permite testar pré-busca e pré-inicialização de aplicativos.
+
+Use **Restaurar** no cartão correspondente. Os painéis não aplicam ajustes ao abrir, não limpam a RAM, não encerram processos e não alteram o overclock.
+
+### Como comparar e desfazer
+
+1. Confira os valores atuais. O traço indica ausência e a interrogação indica que não foi possível consultar. Em CPU, AC e DC correspondem à tomada e à bateria. LLC indica grupos de cache do último nível informados pelo Windows. O número de grupos não basta para identificar qual chiplet tem 3D V-Cache.
+2. Escolha **Revisar** e confira o destino. Use **Salvar e aplicar**. Para ajustes que afetam todos os usuários, confirme como administrador na mesma conta. Quando o Windows restringe até a consulta do MMAgent, **Revisar como administrador** mostra o estado no diálogo elevado antes da gravação.
+3. Reinicie quando indicado e use **Atualizar**. Compare a mesma cena em **Quadros**, observando o p99 em ms e o 1% low. A pré-busca deve ser avaliada pelo tempo de abertura. O efeito depende de compatibilidade, SysMain e carga do computador. Não há ganho de FPS garantido.
+4. Para desfazer, use **Restaurar** e confirme. Se um valor for incompatível ou o plano ativo tiver sido trocado por outro, o aplicativo interrompe a operação. Se já voltou ao estado original, a restauração pode apenas concluir o backup pendente. Após uma falha, consulte novamente antes de repetir.
+
+Modo de Jogo e captura compartilham os backups de **Ajustes**. O plano Equilibrado é ativado por inteiro, incluindo bateria e suspensão, sem editar o perfil. O identificador anterior fica em `advanced-balanced-v1.json` na pasta de dados local. Restaure antes de mudar de plano em **Energia**. Os seis ajustes de administrador guardam o estado anterior em `HKLM\SOFTWARE\TR Tweaks\Advanced\v1`. Para a compactação, use o mesmo painel para aplicar e restaurar. O teste exige mais de 8 GiB instalados e a desativação requer ao menos 20% de RAM disponível.
+
+O monitor de RAM usa [GetPerformanceInfo](https://learn.microsoft.com/en-us/windows/win32/api/psapi/ns-psapi-performance_information) mesmo com contadores indisponíveis. Os extremos locais são medidos enquanto a página está visível. O pico desde a inicialização vem do Windows. Módulos, paginação e o relatório PowerShell são atualizados sob consulta. O relatório limita os eventos de hardware aos últimos sete dias e exibe 100+ ao atingir o limite. Um serviço de eventos parado impede a consulta.
+
+Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel.com/content/www/us/en/developer/articles/guide/12th-gen-intel-core-processor-gamedev-guide.html), [desempenho em Ryzen](https://gpuopen.com/learn/ryzen-performance/), [MMAgent](https://learn.microsoft.com/en-us/powershell/module/mmagent/enable-mmagent), [MMCSS](https://learn.microsoft.com/en-us/windows/win32/procthread/multimedia-class-scheduler-service) e [paginação](https://learn.microsoft.com/en-us/troubleshoot/windows-client/performance/introduction-to-the-page-file).
 
 ## Como atualizar
 

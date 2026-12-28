@@ -1,5 +1,16 @@
 # Histórico de versões
 
+## 2.6.14 · Preview 1
+
+Abra **Otimização do PC → Avançado**. Os quatro painéis permitem revisar dez ajustes individuais. Cada alteração exige confirmação e salva o estado anterior antes da gravação.
+
+- **CPU** mostra núcleos, grupos de cache, estacionamento e os parâmetros de energia. Permite ativar o Modo de Jogo, permitir a detecção automática e comparar com o plano Equilibrado existente.
+- **RAM** acompanha memória disponível, comprometimento, picos e pools do kernel. Consulta módulos e paginação. Permite testar compactação e combinação de páginas separadamente.
+- **Registro** audita dez valores e permite desativar a captura de jogos ou reverter os valores 1 de DisablePagingExecutive e LargeSystemCache para 0. A auditoria sinaliza a combinação 3/3 das mitigações de CPU sem alterar proteções.
+- **PowerShell** consulta serviços, contadores, eventos WHEA e os seis processos com mais memória privada. Permite testar pré-busca e pré-inicialização de aplicativos.
+
+Use **Restaurar** no cartão correspondente. Os painéis não aplicam ajustes ao abrir, não limpam a RAM, não encerram processos e não alteram o overclock.
+
 ## 2.6.13 · Preview 1
 
 Em **Otimização do PC → GPU**, use **Diagnosticar memória e GPUs** para consultar a arquitetura UMA, a memória dedicada, o limite de memória compartilhada, a RAM disponível e o espaço livre no disco do perfil.

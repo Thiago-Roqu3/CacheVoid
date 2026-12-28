@@ -170,7 +170,7 @@ enum Status {
     Missing,
 }
 
-fn read(root: HKEY, path: &str, name: &str) -> io::Result<Option<u32>> {
+pub(crate) fn read(root: HKEY, path: &str, name: &str) -> io::Result<Option<u32>> {
     let mut value = 0u32;
     let mut size = 4;
     let code = unsafe {
@@ -194,7 +194,7 @@ fn read(root: HKEY, path: &str, name: &str) -> io::Result<Option<u32>> {
     Ok(Some(value))
 }
 
-fn write(
+pub(crate) fn write(
     root: HKEY,
     path: &str,
     name: &str,

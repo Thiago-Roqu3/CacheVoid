@@ -132,7 +132,7 @@ pub(super) fn active_id() -> io::Result<String> {
     allocated_guid(|out| unsafe { PowerGetActiveScheme(null_mut(), out) }).map(|id| id_text(&id))
 }
 
-pub(super) fn cpu_values() -> io::Result<[[Option<u32>; 5]; 2]> {
+pub(crate) fn cpu_values() -> io::Result<[[Option<u32>; 5]; 2]> {
     let id = allocated_guid(|out| unsafe { PowerGetActiveScheme(null_mut(), out) })?;
     let mut rows = [[None; 5]; 2];
     for (i, row) in rows.iter_mut().enumerate() {
@@ -179,7 +179,20 @@ pub(super) fn change_limit(expected: u32, new: u32) -> io::Result<()> {
 
 /// A processor can be idle and still unparked. Sample the actual Windows
 /// CPU-set flags rather than inferring parking from usage or the plan name.
-pub(super) fn parking() -> io::Result<(u32, u32, usize, usize)> {
+pub(crate) fn parking() -> io::Result<(u32, u32, usize, usize)> {
+    topology().map(|s| (s.parked, s.total, s.fast, s.efficient))
+}
+
+pub(crate) struct Topology {
+    pub parked: u32,
+    pub total: u32,
+    pub fast: usize,
+    pub efficient: usize,
+    pub caches: usize,
+    pub cores: usize,
+}
+
+pub(crate) fn topology() -> io::Result<Topology> {
     use windows_sys::Win32::System::SystemInformation::{
         CpuSetInformation, GetSystemCpuSetInformation, SYSTEM_CPU_SET_INFORMATION as Record,
     };
@@ -198,6 +211,7 @@ pub(super) fn parking() -> io::Result<(u32, u32, usize, usize)> {
     let mut offset = 0;
     let mut total = 0;
     let mut parked = 0;
+    let mut caches = std::collections::BTreeSet::new();
     let mut classes =
         std::collections::BTreeMap::<u8, std::collections::BTreeSet<(u16, u8)>>::new();
     while offset < len as usize {
@@ -212,6 +226,7 @@ pub(super) fn parking() -> io::Result<(u32, u32, usize, usize)> {
         }
         if record.Type == CpuSetInformation {
             let set = unsafe { record.Anonymous.CpuSet };
+            caches.insert((set.Group, set.LastLevelCacheIndex));
             classes
                 .entry(set.EfficiencyClass)
                 .or_default()
@@ -232,7 +247,14 @@ pub(super) fn parking() -> io::Result<(u32, u32, usize, usize)> {
     } else {
         (0, 0)
     };
-    Ok((parked, total, fast, efficient))
+    Ok(Topology {
+        parked,
+        total,
+        fast,
+        efficient,
+        caches: caches.len(),
+        cores: classes.values().map(|c| c.len()).sum(),
+    })
 }
 
 // Remove only this newly created, inactive scheme if setup or validation fails.

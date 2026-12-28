@@ -11,6 +11,7 @@ pub(crate) enum Task {
     Nvidia(crate::performance::NvidiaRequest),
     Radeon(String, Option<crate::performance::RadeonSelection>),
     Maintenance(usize),
+    Advanced(crate::performance::advanced::Machine, Option<String>),
     Policy(usize, u8),
     Protection(bool, u8),
     Energy(String, bool),
@@ -124,6 +125,9 @@ fn dispatch() -> io::Result<String> {
         Task::Nvidia(req) => crate::performance::run_nvidia(req)?,
         Task::Radeon(id, selection) => crate::performance::run_radeon(id, selection)?,
         Task::Maintenance(i) => return crate::diagnostics::maintenance_task(i),
+        Task::Advanced(item, hash) => {
+            crate::performance::advanced::run_machine(item, hash.as_deref())?
+        }
         Task::Policy(i, s) => crate::preferences::system::run_policy(i, s)?,
         Task::Protection(vbs, s) => {
             crate::preferences::system::protections::run_protection(vbs, s)?

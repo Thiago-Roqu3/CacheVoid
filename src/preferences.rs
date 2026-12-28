@@ -311,6 +311,43 @@ fn commit(s: &Setting, preview: &Row) -> io::Result<()> {
 }
 
 const JOURNAL: &str = "preferences-pending.json";
+
+// Keep a single backup even when the user moves between Settings and Advanced.
+pub(crate) fn advanced_user(
+    name: &str,
+    expected: Option<&crate::performance::advanced::Review>,
+) -> io::Result<crate::performance::advanced::Review> {
+    let s = SETTINGS
+        .iter()
+        .find(|s| {
+            s.name == name
+                && matches!(
+                    name,
+                    "AutoGameModeEnabled" | "AllowAutoGameMode" | "AppCaptureEnabled"
+                )
+        })
+        .ok_or(io::ErrorKind::InvalidInput)?;
+    let row = read_row(s)?;
+    let number = |state: &State| match state {
+        Some(Value::Number(v)) => Ok(v.to_string()),
+        None => Ok("—".to_string()),
+        _ => Err(incompatible()),
+    };
+    let view = crate::performance::advanced::Review::new(
+        number(&row.current)?,
+        number(&row.dest)?,
+        row.restore.is_some(),
+    );
+    if let Some(expected) = expected {
+        view.check(expected)?;
+        let _guard = batch_lock()?;
+        if library::data(JOURNAL)?.try_exists()? {
+            return Err(io::Error::other("Revise o lote anterior em Ajustes."));
+        }
+        commit(s, &row)?;
+    }
+    Ok(view)
+}
 #[derive(Serialize, Deserialize)]
 struct Progress {
     pending: Vec<String>,

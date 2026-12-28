@@ -38,6 +38,7 @@ pub struct Monitor {
     internet: crate::internet::Panel,
     energy: crate::diagnostics::Energy,
     prefs: crate::preferences::Preferences,
+    advanced: advanced::Panel,
     diag: crate::diagnostics::Diagnostics,
 }
 fn ticks(v: FILETIME) -> u64 {
@@ -135,6 +136,7 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
     ui.add_space(8.);
     ui.label(RichText::new(title).font(bold(18.)));
 }
+pub(crate) mod advanced;
 mod compare;
 mod frames;
 mod gpu;
@@ -162,11 +164,12 @@ fn memory_info() -> Option<PERFORMANCE_INFORMATION> {
     (unsafe { GetPerformanceInfo(&mut m, size) } != 0 && m.PageSize > 0 && m.PhysicalTotal > 0)
         .then_some(m)
 }
-pub(crate) fn tabs() -> [(usize, &'static str, String); 7] {
+pub(crate) fn tabs() -> [(usize, &'static str, String); 8] {
     use crate::localized as tr;
     [
         (0, "\u{e9d9}", tr!("Visão geral", "Overview", "Resumen")),
         (6, "\u{e7f4}", "GPU".into()),
+        (7, "\u{e9e9}", tr!("Avançado", "Advanced", "Avanzado")),
         (4, "\u{e701}", "Internet".into()),
         (5, "\u{e768}", tr!("Inicialização", "Startup", "Inicio")),
         (1, "\u{e713}", tr!("Ajustes", "Settings", "Ajustes")),
@@ -285,7 +288,7 @@ impl Monitor {
     pub fn show(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
         let actions = tabs();
         let origin = ui.cursor().min;
-        let mut targets = [egui::Rect::NOTHING; 7];
+        let mut targets = [egui::Rect::NOTHING; 8];
         ui.columns(actions.len(), |cols| {
             for (col, (i, glyph, label)) in cols.iter_mut().zip(actions) {
                 let hit = crate::ui::panel::tile(col, glyph, &label, self.tab == i);
@@ -303,6 +306,7 @@ impl Monitor {
         }
         // These views scroll only their content so the actions stay in reach.
         match self.tab {
+            7 => return self.advanced.show(ui),
             1 => return self.prefs.show(ui),
             4 => return self.internet.show(ui),
             5 => return self.startup.show(ui),

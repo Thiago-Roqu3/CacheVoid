@@ -1,4 +1,6 @@
-# Cobertura do TR Tweaks 2.6.13
+# Cobertura do TR Tweaks 2.6.14
+
+A aba **Avançado** integra dez ajustes de conta, energia e computador, com leitura de CPU, memória e diagnósticos do Windows. Modo de Jogo e captura reutilizam as preferências de conta. Não conte essas opções em duplicidade.
 
 Este documento compara as funções disponíveis com versões específicas do Raul Otimização e do WinUtil. Consulte o [guia de uso](README.md) e a [política de segurança](SECURITY.md) antes de aplicar alterações.
 

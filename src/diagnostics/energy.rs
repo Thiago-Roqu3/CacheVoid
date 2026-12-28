@@ -11,7 +11,7 @@ use std::{
     thread::JoinHandle,
 };
 
-mod profile;
+pub(crate) mod profile;
 const PLAN_NAME: &str = "Dynamic Boost Performance";
 const MAX_PLAN: &str = "Dynamic Boost Performance - Max";
 const BACKUP: &str = "power-backup.json";
@@ -198,6 +198,70 @@ fn activate(id: &str) -> io::Result<()> {
         )));
     }
     Ok(())
+}
+
+const BALANCED: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
+const BALANCED_BACKUP: &str = "advanced-balanced-v1.json";
+
+fn balanced_review(
+    p: &Plans,
+    old: Option<&str>,
+) -> io::Result<crate::performance::advanced::Review> {
+    let target = old.unwrap_or(BALANCED);
+    if !guid(target)
+        || !p.choices.iter().any(|(id, _)| id == target)
+        || (old.is_some() && (target == BALANCED || (p.current != BALANCED && p.current != target)))
+    {
+        return Err(io::Error::other(
+            "Plano ausente ou alterado fora do TR Tweaks",
+        ));
+    }
+    let label = |id: &str| format!("{} · {id}", p.name(id));
+    Ok(crate::performance::advanced::Review::new(
+        label(&p.current),
+        label(target),
+        old.is_some(),
+    ))
+}
+
+pub(crate) fn balanced(
+    expected: Option<&crate::performance::advanced::Review>,
+) -> io::Result<crate::performance::advanced::Review> {
+    let _guard = if expected.is_some() {
+        Some(
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(false)
+                .share_mode(0)
+                .open(library::data("power.lock")?)?,
+        )
+    } else {
+        None
+    };
+    let p = plans()?;
+    let old = library::load_optional::<String>(BALANCED_BACKUP, 128)?;
+    let view = balanced_review(&p, old.as_deref())?;
+    if let Some(expected) = expected {
+        view.check(expected)?;
+        if old.is_none() {
+            library::save(BALANCED_BACKUP, &p.current)?;
+        }
+        let target = old.as_deref().unwrap_or(BALANCED);
+        if profile::active_id()? != p.current {
+            return Err(io::Error::other("Plano alterado"));
+        }
+        if target != p.current {
+            activate(target)?;
+        }
+        if profile::active_id()? != target {
+            return Err(io::Error::other("Plano não confirmado"));
+        }
+        if old.is_some() {
+            std::fs::remove_file(library::data(BALANCED_BACKUP)?)?;
+        }
+    }
+    Ok(view)
 }
 
 pub(crate) fn run_plan(hash: &str, restore: bool) -> io::Result<()> {
@@ -683,6 +747,22 @@ mod tests {
 
     const PREVIOUS: &str = "381b4222-f694-41f0-9685-ff5bb260df2e";
     const PLAN_ID: &str = "10728b17-d7bd-4ca1-990c-b4f7c030f8cd";
+    #[test]
+    fn advanced_balanced_only_restores_a_known_unchanged_choice() {
+        let third = "740e9a20-dffe-4692-85d9-3968f24c6fbe";
+        let list = format!("{PREVIOUS} (Balanced)\n{PLAN_ID} (Plan)\n{third} (Other)");
+        let mut p = parse_plans(&list, PLAN_ID).unwrap();
+        let apply = balanced_review(&p, None).unwrap();
+        p.current = PREVIOUS.into();
+        let restore = balanced_review(&p, Some(PLAN_ID)).unwrap();
+        assert!(restore.check(&apply).is_err());
+        assert!(restore.check(&restore).is_ok());
+        assert!(balanced_review(&p, Some("invalid")).is_err());
+        assert!(balanced_review(&p, Some(PREVIOUS)).is_err());
+        assert!(balanced_review(&p, Some("ffffffff-ffff-ffff-ffff-ffffffffffff")).is_err());
+        p.current = third.into();
+        assert!(balanced_review(&p, Some(PLAN_ID)).is_err());
+    }
     #[test]
     fn first_open_waits_for_consent() {
         let ctx = egui::Context::default();
