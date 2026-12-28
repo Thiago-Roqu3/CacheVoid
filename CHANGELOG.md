@@ -1,5 +1,22 @@
 # Histórico de versões
 
+## 2.7.1 · Windows x64
+
+**[Baixar TR Tweaks 2.7.1 para Windows x64 (.exe)](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe)**
+
+Versão estável portátil, sem assinatura Authenticode e sem atualização automática. Compare o SHA-512 do executável com a linha de mesmo nome no [manifesto](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/SHA512.txt). O ZIP opcional reúne o mesmo executável, os guias e as licenças.
+
+### Perfis de CPU e gráficos integrados
+
+Em **Otimização do PC → Avançado → Perfis CPU + iGPU**, escolha Automático, Desempenho, Equilibrado ou Eficiência. Confira o que muda em cada bloco e use **Salvar backup e aplicar**. Para desfazer, volte ao mesmo bloco e selecione **Restaurar backup**.
+
+- Políticas de CPU Intel e AMD com valores separados para tomada e bateria em notebooks reconhecidos. O Windows alterna os valores ao mudar a alimentação. O modo Desempenho pode liberar o limite máximo na tomada.
+- Perfis 3D para iGPUs Intel via IGCL e AMD via ADLX. O painel verifica recursos, filtros e conflitos antes de propor ajustes. As opções de driver são globais e persistem até a restauração.
+- Leitura dos módulos de RAM e dos processos 3D por adaptador quando os contadores do Windows estão disponíveis. O comparador de quadros também mostra médias de trabalho e espera da CPU e de trabalho da GPU em capturas compatíveis do PresentMon.
+- Backup de CPU protegido por DPAPI, conferência das gravações e recuperação em caso de falha. Os controles 3D usam os backups dos respectivos drivers. Restaure antes de trocar de plano ou atualizar o driver.
+
+Os perfis preservam overclock, tensão, boost do processador, limites térmicos, firmware e reserva de memória gráfica. O resultado depende do equipamento e da carga.
+
 ## 2.7.0 · Windows x64
 
 **Versão estável portátil** · [Download direto do executável](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe) com manifesto SHA-512, sem assinatura digital e sem atualização automática. [Notas originais das 17 prévias](docs/historico-previas.md).

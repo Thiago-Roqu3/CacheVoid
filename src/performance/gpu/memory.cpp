@@ -18,9 +18,10 @@ struct Module {
 struct Memory {
     uint64_t dedicated, shared;
     uint32_t vendor, architecture;
+    uint32_t luidLow, luidHigh;
     WCHAR name[128];
 };
-static_assert(sizeof(Memory)==280,"memory ABI");
+static_assert(sizeof(Memory)==288,"memory ABI");
 }
 extern "C" UINT tr_gpu_memory(Memory* out,UINT capacity,uint64_t* ram,const WCHAR* path){
     MEMORYSTATUSEX mem{};
@@ -43,6 +44,8 @@ extern "C" UINT tr_gpu_memory(Memory* out,UINT capacity,uint64_t* ram,const WCHA
         if(FAILED(gpu->GetDesc1(&desc))||(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))continue;
         auto& m=out[n++];
         m.vendor=desc.VendorId;
+        m.luidLow=desc.AdapterLuid.LowPart;
+        m.luidHigh=static_cast<UINT>(desc.AdapterLuid.HighPart);
         m.dedicated=desc.DedicatedVideoMemory;
         m.shared=desc.SharedSystemMemory;
         memcpy(m.name,desc.Description,sizeof(m.name));

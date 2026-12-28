@@ -7,9 +7,10 @@ struct Memory {
     shared: u64,
     vendor: u32,
     architecture: u32,
+    luid: [u32; 2],
     name: [u16; 128],
 }
-const _: () = assert!(size_of::<Memory>() == 280);
+const _: () = assert!(size_of::<Memory>() == 288);
 unsafe extern "C" {
     fn tr_gpu_memory(out: *mut Memory, capacity: u32, ram: *mut u64, path: *const u16) -> u32;
 }
@@ -32,6 +33,7 @@ fn scan() -> Snapshot {
         shared: 0,
         vendor: 0,
         architecture: 0,
+        luid: [0, 0],
         name: [0; 128],
     }; 16];
     let n = unsafe {
@@ -48,10 +50,29 @@ fn scan() -> Snapshot {
     }
 }
 pub(in crate::performance) fn adapters() -> Vec<(String, u32, bool)> {
+    inventory()
+        .into_iter()
+        .map(|a| (a.label, a.vendor, a.uma))
+        .collect()
+}
+pub(in crate::performance) struct Device {
+    pub label: String,
+    pub vendor: u32,
+    pub uma: bool,
+    pub luid: [u32; 2],
+    pub shared: u64,
+}
+pub(in crate::performance) fn inventory() -> Vec<Device> {
     scan()
         .cards
         .into_iter()
-        .map(|m| (m.label(), m.vendor, m.architecture == 1))
+        .map(|m| Device {
+            label: m.label(),
+            vendor: m.vendor,
+            uma: m.architecture == 1,
+            luid: m.luid,
+            shared: m.shared,
+        })
         .collect()
 }
 impl Memory {

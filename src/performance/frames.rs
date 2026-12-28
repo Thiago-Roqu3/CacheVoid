@@ -9,6 +9,7 @@ struct Stats {
     fps: f32,
     low: f32,
     p99: f32,
+    workload: [Option<f32>; 3],
 }
 fn regression(a: &Stats, b: &Stats) -> bool {
     b.p99 > a.p99 * 1.05 || b.low < a.low * 0.95 || b.fps < a.fps * 0.95
@@ -24,13 +25,17 @@ fn parse(csv: &str) -> Option<Stats> {
     }
     let names: Vec<_> = header.split(',').map(field).collect();
     let col = |name: &str| names.iter().position(|s| s.eq_ignore_ascii_case(name));
+    let metrics = ["MsCPUBusy", "MsCPUWait", "MsGPUBusy"];
     for key in [
         "Application",
         "ProcessID",
         "SwapChainAddress",
         "MsBetweenPresents",
         "FrameTime",
-    ] {
+    ]
+    .into_iter()
+    .chain(metrics)
+    {
         if names.iter().filter(|s| s.eq_ignore_ascii_case(key)).count() > 1 {
             return None;
         }
@@ -39,6 +44,8 @@ fn parse(csv: &str) -> Option<Stats> {
     let app = col("Application")?;
     let pid = col("ProcessID");
     let chain = col("SwapChainAddress");
+    let columns = metrics.map(col);
+    let mut sums = [Some(0.0f64); 3];
     let mut identity = None;
     let mut times = Vec::new();
     let mut fields = Vec::with_capacity(names.len());
@@ -68,6 +75,14 @@ fn parse(csv: &str) -> Option<Stats> {
             return None;
         }
         times.push(ms);
+        // Only show complete samples. Missing or invalid optional data must
+        // not turn into a zero or invalidate an otherwise valid frame capture.
+        for (sum, col) in sums.iter_mut().zip(columns) {
+            *sum = sum.and_then(|n| {
+                let v = fields[col?].parse::<f64>().ok()?;
+                (0.0..=3600000.0).contains(&v).then_some(n + v)
+            });
+        }
     }
     let count = times.len();
     if count < 100 {
@@ -83,6 +98,7 @@ fn parse(csv: &str) -> Option<Stats> {
         fps: fps(&times),
         low: fps(&times[count - slow..]),
         p99: times[(99 * count).div_ceil(100) - 1] as f32,
+        workload: sums.map(|s| s.map(|n| (n / count as f64) as f32)),
     };
     (result.fps.is_finite() && result.low.is_finite()).then_some(result)
 }
@@ -226,6 +242,21 @@ impl Frames {
                             ("p99 (ms)", a.p99, b.map(|s| s.p99)),
                         ],
                     );
+                    for (i, key) in ["MsCPUBusy", "MsCPUWait", "MsGPUBusy"].iter().enumerate() {
+                        let left = a.workload[i];
+                        let right = b.and_then(|s| s.workload[i]);
+                        if left.is_some() || right.is_some() {
+                            let show = |v: Option<f32>| {
+                                v.map_or_else(|| "—".into(), |n| format!("{n:.2} ms"))
+                            };
+                            ui.label(format!("{key}    A {}    B {}", show(left), show(right)));
+                        }
+                    }
+                    if a.workload.iter().any(Option::is_some)
+                        || b.is_some_and(|s| s.workload.iter().any(Option::is_some))
+                    {
+                        ui.weak(tr!("Médias por quadro. CPU e GPU podem trabalhar em paralelo. Evite somar estes tempos.","Per-frame means. CPU and GPU may work concurrently. Do not add these times.","Promedios por cuadro. CPU y GPU pueden trabajar en paralelo. Evita sumar estos tiempos."));
+                    }
                     if let Some(b) = b
                         && regression(a, b)
                     {
@@ -281,6 +312,7 @@ fn import_presentmon_file() {
     assert!(!regression(&stats, &stats));
     let worse = Stats {
         p99: 20.,
+        workload: [None; 3],
         name: String::new(),
         metric: String::new(),
         count: 150,
@@ -294,5 +326,16 @@ fn import_presentmon_file() {
             "game.exe,10,8\n".repeat(100)
         ))
         .is_none()
+    );
+}
+#[test]
+fn workload_uses_complete_samples_only() {
+    let header = "Application,FrameTime,MsCPUBusy,MsCPUWait,MsGPUBusy\n";
+    let data = format!("{header}{}game,10,6,NA,8", "game,10,6,1,8\n".repeat(99));
+    assert_eq!(parse(&data).unwrap().workload, [Some(6.), None, Some(8.)]);
+    assert!(parse(&data.replace("MsGPUBusy", "mscpubusy")).is_none());
+    assert_eq!(
+        parse(&data.replace(",8", ",NaN")).unwrap().workload[2],
+        None
     );
 }

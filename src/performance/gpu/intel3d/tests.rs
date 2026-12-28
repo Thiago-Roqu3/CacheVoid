@@ -1,4 +1,25 @@
 use super::*;
+#[test]
+fn integrated_profile_filters_and_latency_are_capability_checked() -> Result<()> {
+    assert!(view(false).automatic(Mode::Auto, true).is_err());
+    let mut v = view(true);
+    let choices = |v: &View, m, ac| -> Result<Option<Choices>> {
+        let Some(admin::Task::Intel3d(r)) = v.automatic(m, ac)?.request else {
+            panic!()
+        };
+        Ok(r.choices)
+    };
+    let initial = choices(&v, Mode::Performance, true)?.unwrap();
+    assert_eq!(initial[0], Some(Setting::on(0)));
+    assert_eq!(initial[5], Some(Setting::on(1)));
+    assert!(initial[6].is_none() && initial[7].is_none());
+    assert_eq!(choices(&v, Mode::Performance, false)?.unwrap()[5], None);
+    v.rows[5].as_mut().unwrap().cap.conflicts = 1 << 5;
+    assert_eq!(choices(&v, Mode::Performance, true)?.unwrap()[5], None);
+    v.backup = Some(v.plan(choices(&v, Mode::Auto, true)?)?);
+    assert!(choices(&v, Mode::Balanced, false)?.is_none());
+    Ok(())
+}
 use std::{cell::RefCell, collections::BTreeMap};
 
 pub(super) fn view(integrated: bool) -> View {

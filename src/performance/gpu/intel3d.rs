@@ -4,10 +4,81 @@ mod native;
 mod panel;
 #[cfg(test)]
 mod tests;
+use super::integrated::Profile;
 use super::registry::{Key, Value, conflict};
+use crate::diagnostics::energy::profile::adaptive::Mode;
 use crate::{admin, localized as tr};
 use catalog::*;
 use native::Session;
+
+pub(super) fn integrated(mode: Mode, ac: bool) -> Result<Vec<Profile>> {
+    panel::scan()?
+        .iter()
+        .filter(|v| v.adapter.integrated)
+        .map(|v| v.automatic(mode, ac))
+        .collect()
+}
+impl View {
+    fn automatic(&self, mode: Mode, ac: bool) -> Result<Profile> {
+        if !self.adapter.integrated {
+            return Err(conflict());
+        }
+        let undo = self.backup.is_some();
+        let mut out = [None; COUNT];
+        if !undo {
+            for (i, id) in IDS.into_iter().enumerate() {
+                let Some(row) = self.rows[i] else { continue };
+                let target = match id {
+                    5 => Setting::on(i32::from(mode == Mode::Balanced)),
+                    3 | 4 if row.current.number != 0 => Setting::on(0),
+                    8 if row.current.number > 1 => Setting::on(0),
+                    7 if row.current.enabled == 1 && mode != Mode::Balanced => Setting {
+                        enabled: 0,
+                        ..row.current
+                    },
+                    16 if mode == Mode::Performance && ac && row.current.number == 0 => {
+                        Setting::on(1)
+                    }
+                    _ => continue,
+                };
+                out[i] = Some(target);
+                if self.plan(Some(out)).is_err() {
+                    out[i] = None;
+                }
+            }
+        }
+        let choices = (!undo).then_some(out);
+        let mut details = vec![];
+        let request = if undo || out.iter().any(Option::is_some) {
+            let plan = self.plan(choices)?;
+            for c in &plan.changes {
+                let i = IDS.iter().position(|id| *id == c.id).ok_or_else(conflict)?;
+                let current = self.rows[i].ok_or_else(conflict)?.current;
+                let target = if undo { c.before } else { c.after };
+                details.push(format!(
+                    "{}   ·   {} → {}",
+                    title(c.id),
+                    current.display(c.id),
+                    target.display(c.id)
+                ));
+            }
+            Some(admin::Task::Intel3d(Request {
+                adapter: self.adapter.clone(),
+                stamp: admin::fingerprint(self)?,
+                choices,
+            }))
+        } else {
+            None
+        };
+        Ok(Profile {
+            label: self.adapter.label(),
+            details,
+            undo,
+            request,
+        })
+    }
+}
+
 pub(super) use panel::Panel;
 use serde::{Deserialize, Serialize};
 use std::io::{Error, ErrorKind, Result};

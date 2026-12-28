@@ -1,4 +1,6 @@
-# Cobertura do TR Tweaks 2.7.0
+# Cobertura do TR Tweaks 2.7.1
+
+**Perfis CPU + iGPU** agrupa quatro modos de energia e gráficos, com detecção de processadores Intel e AMD, políticas de CPU por fonte, leitura dos módulos de RAM e amostra de uso 3D por PID. Os perfis 3D utilizam os mesmos controles, confirmações e backups dos painéis Intel IGCL e AMD ADLX. O comparador aceita tempos opcionais de trabalho e espera do PresentMon.
 
 A aba **Avançado** integra treze ajustes de conta, energia e computador, com leitura de CPU, memória e diagnósticos do Windows. Modo de Jogo e captura reutilizam as preferências de conta. Não conte essas opções em duplicidade.
 

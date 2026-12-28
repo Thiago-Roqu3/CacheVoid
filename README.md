@@ -8,14 +8,33 @@
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe">Baixar TR Tweaks 2.7.0 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe">Baixar TR Tweaks 2.7.1 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.7.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.7.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Painéis avançados
+
+### Perfis CPU + iGPU · 2.7.1
+
+Abra **Otimização do PC → Avançado → Perfis CPU + iGPU**. A análise é local. Escolher um modo recalcula a prévia. Use **Salvar backup e aplicar** no bloco desejado. O plano de energia, cada driver e as opções de jogos da conta têm restaurações independentes.
+
+| Modo | CPU na tomada | iGPU compatível |
+|---|---|---|
+| Automático | Em notebook ou com iGPU, EPP 25. Nos demais PCs, reduz EPP para até 15. | Revê filtros forçados e considera Anti-Lag na tomada em Radeon compatível. |
+| Desempenho | EPP 10 com iGPU ou 0 nos demais PCs. Pode liberar o teto de 100% e aumentar consumo e calor. | Pode selecionar baixa latência na Intel ou Anti-Lag e Radeon Boost na AMD, na tomada. Boost pode reduzir a resolução em movimento. |
+| Equilibrado | EPP 35. Mantém o teto atual. | Filtragem equilibrada na Intel e redução de filtros forçados. |
+| Eficiência | EPP de pelo menos 60. Mantém o teto atual. | Reduz filtros forçados e evita ativar baixa latência e resolução dinâmica. |
+
+Os valores são pontos de partida do TR Tweaks. O [EPP](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfenergypreference) indica a preferência por economia em plataformas compatíveis. A prévia inclui EPP apenas se o plano oferecer o parâmetro com gerenciamento autônomo habilitado. Firmware e políticas do fabricante podem limitar o efeito.
+
+- **CPU** · Reduz o mínimo solicitado a no máximo 5%. Em CPUs com duas classes, considera também a classe 1 e permite ao Windows voltar a escolher núcleos quando a política restringe a execução a uma classe na tomada. Consulte as políticas de [tarefas longas](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/configuration-for-hetero-power-scheduling-schedulingpolicy) e [curtas](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/configuration-for-hetero-power-scheduling-shortschedulingpolicy). Preserva o estacionamento, o boost e a afinidade dos aplicativos.
+- **Notebook** · O Windows alterna automaticamente entre tomada (AC) e bateria (DC) no plano ativo. Em bateria, o teto é preservado e o EPP fica em pelo menos 65 ou 80 no modo Eficiência. Em desktop, os novos perfis preservam todos os valores de bateria.
+- **Gráficos** · Requer iGPU confirmada no Direct3D e no driver. Os ajustes de driver têm alcance global e persistem ao desconectar a fonte. Feche jogos e outros editores antes de aplicar. O perfil não altera FPS máximo, BIOS, tensão, overclock, reserva UMA, XeSS ou FSR. Configure o escalonamento dentro do jogo.
+- **Verificação** · Abra **Memória e uso 3D por processo** e atualize com o jogo aberto. A amostra apresenta até cinco processos por atividade 3D. Confira o PID no Gerenciador de Tarefas. Um traço indica leitura indisponível. A quantidade de módulos não comprova quantos canais estão ativos. Em **Quadros**, compare a mesma cena. Os tempos opcionais de CPU e GPU aparecem quando todas as linhas válidas da captura contêm a métrica.
+- **Restauração** · No mesmo bloco, escolha **Restaurar backup**. A CPU usa DPAPI da conta e confere o identificador do plano. Em caso de conflito, reative o plano indicado e confira mudanças externas. Os perfis 3D compartilham os backups dos painéis Intel e AMD. Restaure antes de atualizar o driver ou de iniciar outro perfil. Uma falha de verificação pode manter o backup para recuperação.
 
 ### Seleção por hardware · 2.7.0
 
@@ -56,11 +75,11 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 ## Como atualizar
 
-**TR Tweaks 2.7.0 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
+**TR Tweaks 2.7.1 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
 
-1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
-2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.0-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/SHA512.txt). Em caso de divergência, interrompa o uso.
-3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.0-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
+1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
+2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.1-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks-2.7.1-x64.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/SHA512.txt). Em caso de divergência, interrompa o uso.
+3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.1-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
 
 Consulte as [notas das 17 prévias](docs/historico-previas.md) para conhecer o histórico anterior à versão estável.
 
@@ -88,7 +107,7 @@ O executável funciona sozinho. Para removê-lo, feche o aplicativo pela bandeja
 
 ## Primeira limpeza
 
-1. Abra **TRTweaks-2.7.0-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
+1. Abra **TRTweaks-2.7.1-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
 2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Marcar visíveis** preserva os shaders. A opção **Manuais** vale para uma seleção em lote. A revisão exige confirmação separada para itens ocultos pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
@@ -359,7 +378,7 @@ Preferências e dados de reversão ficam em `%LOCALAPPDATA%\TR Tweaks` e podem i
 
 ### Atualização manual
 
-O pacote portátil 2.7.0 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
+O pacote portátil 2.7.1 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
 
 ## Compilação no Windows
 

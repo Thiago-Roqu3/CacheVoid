@@ -32,7 +32,9 @@ try {
     try {
         Invoke-PlanCommand /changename $copy 'TR Tweaks - temporary AC test' | Out-Null
         # A custom scheme may have minimum=100. Only the disposable copy gets this baseline.
-        Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PROCTHROTTLEMIN 5 | Out-Null
+        Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PROCTHROTTLEMIN 20 | Out-Null
+        Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PERFAUTONOMOUS 1 | Out-Null
+        Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PERFEPP 45 | Out-Null
         Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PROCTHROTTLEMAX 90 | Out-Null
         Invoke-PlanCommand /setacvalueindex $copy SUB_PROCESSOR PERFBOOSTMODE 0 | Out-Null
         if ((Get-ActivePlanId) -ne $original) {throw 'Active plan changed during preparation'}

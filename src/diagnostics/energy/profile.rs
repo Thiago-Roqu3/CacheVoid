@@ -10,6 +10,7 @@ use windows_sys::{
 };
 
 mod ac;
+pub(crate) mod adaptive;
 pub(crate) use ac::AcSetting;
 
 const PROCESSOR: GUID = GUID::from_u128(0x54533251_82be_4824_96c1_47b60b740d00);

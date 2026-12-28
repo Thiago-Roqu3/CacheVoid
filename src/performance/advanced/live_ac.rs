@@ -33,7 +33,7 @@ fn temporary_ac_roundtrip() {
     let initial = energy::profile::cpu_values().unwrap();
     assert_eq!(
         [initial[0][0], initial[0][1], initial[0][3]],
-        [Some(5), Some(90), Some(0)]
+        [Some(20), Some(90), Some(0)]
     );
     for (setting, column, from, to) in [
         (AcSetting::Maximum, 1, 90, 100),
@@ -75,5 +75,54 @@ fn temporary_ac_roundtrip() {
             "{} AC {from} -> {to} -> {from}, DC {dc} unchanged, DPAPI backup verified and closed",
             item.key()
         );
+    }
+    use energy::profile::adaptive::{Hardware, Mode, Preview};
+    let hw = Hardware {
+        supported: true,
+        ..Hardware::default()
+    };
+    let path = library::data("cpu-adaptive-v1.json").unwrap();
+    let min = independent_read(&plan, "PROCTHROTTLEMIN");
+    let max = independent_read(&plan, "PROCTHROTTLEMAX");
+    let epp = independent_read(&plan, "PERFEPP");
+    for mode in [
+        Mode::Auto,
+        Mode::Balanced,
+        Mode::Efficiency,
+        Mode::Performance,
+    ] {
+        let preview = Preview::read(hw, mode).unwrap();
+        assert!(!preview.undo && !path.try_exists().unwrap());
+        preview.commit().unwrap();
+        assert!(
+            std::fs::read(&path)
+                .unwrap()
+                .starts_with(b"TRT\x00DPAPI\x01")
+        );
+        let after = energy::profile::cpu_values().unwrap();
+        assert_eq!(after[1], initial[1]);
+        assert_eq!(after[0][2..4], initial[0][2..4]);
+        let target = match mode {
+            Mode::Auto => 15,
+            Mode::Balanced => 35,
+            Mode::Efficiency => 60,
+            Mode::Performance => 0,
+        };
+        assert_eq!(independent_read(&plan, "PROCTHROTTLEMIN"), [5, min[1]]);
+        assert_eq!(
+            independent_read(&plan, "PROCTHROTTLEMAX"),
+            [if mode == Mode::Performance { 100 } else { 90 }, max[1]]
+        );
+        assert_eq!(independent_read(&plan, "PERFEPP"), [target, epp[1]]);
+        assert!(preview.commit().is_err());
+        let undo = Preview::read(hw, Mode::Auto).unwrap();
+        assert!(undo.undo && undo.mode() == mode);
+        undo.commit().unwrap();
+        assert!(!path.try_exists().unwrap());
+        assert_eq!(energy::profile::cpu_values().unwrap(), initial);
+        assert_eq!(independent_read(&plan, "PROCTHROTTLEMIN"), min);
+        assert_eq!(independent_read(&plan, "PROCTHROTTLEMAX"), max);
+        assert_eq!(independent_read(&plan, "PERFEPP"), epp);
+        println!("Adaptive {mode:?} {after:?}, restored and verified");
     }
 }

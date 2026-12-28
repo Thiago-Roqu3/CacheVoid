@@ -1,6 +1,7 @@
 mod geforce;
 pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
+pub(super) mod integrated;
 mod intel3d;
 pub(crate) use intel3d::{Request as IntelRequest, run_intel3d};
 pub(super) mod advanced;

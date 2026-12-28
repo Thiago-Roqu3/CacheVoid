@@ -418,6 +418,83 @@ pub(crate) fn run_graphics(req: Request) -> io::Result<()> {
     transaction::transact(&store, &b.id, b.raw()?, &b.changes, restore, open)
 }
 
+use super::super::integrated::Profile;
+use crate::diagnostics::energy::profile::adaptive::Mode as Policy;
+
+pub(in crate::performance::gpu) fn integrated(mode: Policy, ac: bool) -> io::Result<Vec<Profile>> {
+    read_views()
+        .map_err(Error::other)?
+        .iter()
+        .filter(|v| v.integrated)
+        .map(|v| v.automatic(mode, ac))
+        .collect()
+}
+impl View {
+    fn automatic(&self, mode: Policy, ac: bool) -> io::Result<Profile> {
+        if !self.integrated {
+            return Err(conflict());
+        }
+        let undo = self.backup.is_some();
+        let mut selected = self.filters();
+        let latency =
+            ac && matches!(mode, Policy::Performance | Policy::Auto) && self.frtc == Some(false);
+        selected[LATENCY] = latency && self.available(LATENCY);
+        selected[BOOST] = latency && mode == Policy::Performance && self.available(BOOST);
+        let choices = (!undo).then_some(selected);
+        let state = |on| {
+            if on {
+                tr!("Ligado", "On", "Activado")
+            } else {
+                tr!("Desligado", "Off", "Desactivado")
+            }
+        };
+        let mut details = Vec::new();
+        if !undo
+            && (self.chill != Some(false) || self.frtc != Some(false) || self.rsr != Some(false))
+        {
+            details.push(tr!(
+                "Chill, FRTC ou RSR ativo ou desconhecido. Ajustes conflitantes foram ignorados.",
+                "Chill, FRTC or RSR active or unknown. Conflicting changes skipped.",
+                "Chill, FRTC o RSR activo o desconocido. Se omitieron los cambios incompatibles."
+            ));
+        }
+        let request = if undo || selected.contains(&true) {
+            let plan = self.plan(choices)?;
+            for c in &plan.changes {
+                let i = c.id as usize;
+                let now = self.current[i].ok_or_else(conflict)?;
+                let target = if undo { c.before } else { c.after };
+                details.push(format!(
+                    "{}   ·   {} → {}",
+                    NAMES[i],
+                    state(now.enabled),
+                    state(target.enabled)
+                ));
+                if i == BOOST && !undo {
+                    details.push(tr!(
+                        "Boost pode reduzir a resolução em movimento.",
+                        "Boost may lower resolution in motion.",
+                        "Boost puede reducir la resolución en movimiento."
+                    ));
+                }
+            }
+            Some(admin::Task::AmdGraphics(Request {
+                id: self.id.clone(),
+                stamp: admin::fingerprint(self)?,
+                choices,
+            }))
+        } else {
+            None
+        };
+        Ok(Profile {
+            label: self.label.clone(),
+            details,
+            undo,
+            request,
+        })
+    }
+}
+
 type Response = Result<(Vec<View>, String)>;
 #[derive(Default)]
 pub(in crate::performance::gpu) struct Panel {
@@ -693,6 +770,48 @@ mod tests {
                 0
             );
         }
+    }
+    #[test]
+    fn integrated_policy_respects_ac_chill_frtc_rsr_and_existing_backups() -> io::Result<()> {
+        assert!(sample(false).automatic(Policy::Auto, true).is_err());
+        let mut v = sample(true);
+        let choices = |v: &View, m, ac| -> io::Result<Option<Selection>> {
+            let Some(admin::Task::AmdGraphics(req)) = v.automatic(m, ac)?.request else {
+                panic!()
+            };
+            Ok(req.choices)
+        };
+        assert_eq!(choices(&v, Policy::Performance, true)?, Some([true; 4]));
+        assert_eq!(
+            choices(&v, Policy::Auto, true)?,
+            Some([true, true, true, false])
+        );
+        assert_eq!(
+            choices(&v, Policy::Performance, false)?,
+            Some([true, true, false, false])
+        );
+        v.rsr = None;
+        assert_eq!(
+            choices(&v, Policy::Performance, true)?,
+            Some([true, true, true, false])
+        );
+        for value in [None, Some(true)] {
+            v.chill = value;
+            assert_eq!(
+                choices(&v, Policy::Performance, true)?,
+                Some([true, true, false, false])
+            );
+            v.chill = Some(false);
+            v.frtc = value;
+            assert_eq!(
+                choices(&v, Policy::Performance, true)?,
+                Some([true, true, false, false])
+            );
+            v.frtc = Some(false);
+        }
+        v.backup = Some(v.plan(Some(v.filters()))?);
+        assert_eq!(choices(&v, Policy::Auto, true)?, None);
+        Ok(())
     }
     #[test]
     fn adlx_roundtrip_preserves_filter_levels_on_apu_and_discrete() -> io::Result<()> {

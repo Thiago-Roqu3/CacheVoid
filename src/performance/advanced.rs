@@ -14,6 +14,7 @@ use std::{
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+mod automatic;
 #[cfg(test)]
 mod live_ac;
 mod machine;
@@ -534,6 +535,7 @@ impl Live {
 
 #[derive(Default)]
 pub(super) struct Panel {
+    automatic: automatic::Panel,
     recommended: recommended::Wizard,
     page: Page,
     snapshot: Option<Snapshot>,
@@ -558,6 +560,13 @@ impl Panel {
     }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         let colors = crate::ui::palette(ui);
+        if self.automatic.active() {
+            if self.automatic.show(ui) {
+                self.automatic = Default::default();
+                self.refresh(None);
+            }
+            return;
+        }
         if self.recommended.active() {
             if self.recommended.show(ui) {
                 self.recommended = Default::default();
@@ -576,6 +585,22 @@ impl Panel {
             self.message = msg;
         }
         ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    self.job.is_none() && self.pending.is_none(),
+                    button(
+                        &tr!(
+                            "Perfis CPU + iGPU",
+                            "CPU + iGPU profiles",
+                            "Perfiles CPU + iGPU"
+                        ),
+                        false,
+                    ),
+                )
+                .clicked()
+            {
+                self.automatic.scan();
+            }
             if ui
                 .add_enabled(
                     self.job.is_none() && self.pending.is_none(),
