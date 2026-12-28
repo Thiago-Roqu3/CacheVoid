@@ -413,7 +413,7 @@ fn named_lock(name: &str) -> Result<OwnedHandle> {
     }
     Ok(lock)
 }
-fn tuning_lock() -> Result<OwnedHandle> {
+pub(super) fn tuning_lock() -> Result<OwnedHandle> {
     named_lock(r"Global\TRTweaks-GeForce-Tuning")
 }
 pub(super) fn adapter_lock(id: &str) -> Result<OwnedHandle> {

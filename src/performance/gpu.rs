@@ -2,10 +2,12 @@ mod geforce;
 pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
 mod nvml;
+mod radeon;
 mod sensors;
 use super::{CARD, CYAN, Duration, IRIS, Instant, bold, chart, egui, frame, section};
 use crate::localized as tr;
 use amd::{Board, Mode};
+pub(crate) use radeon::{Selection as RadeonSelection, run_radeon};
 use sensors::{METRICS, Reading, UNITS, Values};
 use std::{collections::VecDeque, thread::JoinHandle};
 
@@ -14,6 +16,7 @@ type Tuning = Result<Vec<Board>, String>;
 pub(super) struct Panel {
     pub(super) geforce: geforce::Panel,
     opened_at_login: bool,
+    radeon: radeon::Panel,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,
@@ -297,9 +300,11 @@ impl Panel {
             &tr!("Ajuste automático", "Automatic tuning", "Ajuste automático"),
         );
         ui.colored_label(IRIS,tr!("Salve o trabalho e o perfil atual. Ajustes podem causar instabilidade, reiniciar o driver e afetar a garantia. Use uma ferramenta de ajuste por vez.","Save work and your current profile. Tuning can cause instability, driver resets and warranty issues. Use only one tuning tool at a time.","Guarda tu trabajo y perfil. Los ajustes pueden causar inestabilidad, reinicios del controlador y afectar la garantía. Usa una sola herramienta."));
-        ui.add_enabled_ui(self.tuning.is_none() && self.pending.is_none(), |ui| {
-            self.geforce.show(ui)
-        });
+        self.radeon.poll(ui);
+        ui.add_enabled_ui(
+            !self.radeon.busy() && self.tuning.is_none() && self.pending.is_none(),
+            |ui| self.geforce.show(ui),
+        );
         if self.geforce.busy() {
             return;
         }
@@ -309,6 +314,12 @@ impl Panel {
                 "https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html",
             );
         });
+        if self.tuning.is_none() && self.pending.is_none() {
+            self.radeon.show(ui);
+            if self.radeon.busy() {
+                return;
+            }
+        }
         section(ui, "AMD Radeon • ADLX");
         if self.tuning.is_some() {
             ui.spinner();

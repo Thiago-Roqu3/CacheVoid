@@ -138,7 +138,7 @@ pub(crate) fn section(ui: &mut egui::Ui, title: &str) {
 mod compare;
 mod frames;
 mod gpu;
-pub(crate) use gpu::{Replay, run_geforce};
+pub(crate) use gpu::{RadeonSelection, Replay, run_geforce, run_radeon};
 mod hardware;
 mod lab;
 mod mini;

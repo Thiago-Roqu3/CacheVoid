@@ -93,6 +93,18 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Tweaks AMD Radeon no Registro
+
+Em **Otimização do PC → GPU → Tweaks AMD Radeon • Registro**, clique em **Detectar placas AMD**. Confira o modelo e a versão do driver. Em máquinas com mais de uma Radeon, selecione a placa pelo identificador exibido. O aplicativo usa a [chave de driver da placa presente](https://learn.microsoft.com/en-us/windows/win32/api/setupapi/nf-setupapi-setupdiopendevregkey) e exige um driver AMD. As opções começam desmarcadas.
+
+- Em **Gráficos**, escolha filtragem, tesselação, otimização de texturas, cache de shaders ou Main3D (1, 2 ou 3). Esses ajustes exigem a subchave UMD existente.
+- Em **Memória e energia**, escolha o limiar MCLK (1000 a 7000 em passos de 1000 ou 30000), cópia DMA, gravação em blocos, StutterMode, ULPS, suspensão do núcleo ou economia de energia do DRM DMA.
+- **Manter** preserva o valor atual. Os números de MCLK e Main3D são parâmetros experimentais. A latência do monitor e a quantidade de núcleos da CPU não determinam a escolha. Confira também as [opções gráficas do AMD Software](https://www.amd.com/en/resources/support-articles/faqs/DH3-012.html).
+
+Feche os jogos e outros controladores. Teste uma mudança por vez. **Salvar backup e aplicar** requer autorização do Windows e confirmação. As mudanças persistem para todas as contas. Reinicie após aplicar ou restaurar. A verificação confirma a gravação no Registro. O efeito depende do driver e pode envolver perda de qualidade, aumento de consumo ou instabilidade.
+
+Antes de trocar os ajustes ou atualizar o driver, use **Restaurar valores originais**. O backup em `HKLM\SOFTWARE\TR Tweaks\Radeon` é específico da placa e versão do driver. A restauração recupera os dados originais, remove os valores criados pelo app e preserva alterações externas divergentes. Se houver conflito, o backup fica disponível. A proteção térmica permanece intacta.
+
 #### Perfis por GPU e início do Windows
 
 1. Em **Otimização do PC → GPU**, execute **Automático combinado** ou **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
