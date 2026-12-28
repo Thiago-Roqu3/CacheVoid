@@ -1,4 +1,4 @@
-# Cobertura do TR Tweaks 2.6.5
+# Cobertura do TR Tweaks 2.6.6
 
 Este documento compara as funções disponíveis com versões específicas do Raul Otimização e do WinUtil. Consulte o [guia de uso](README.md) e a [política de segurança](SECURITY.md) antes de aplicar alterações.
 

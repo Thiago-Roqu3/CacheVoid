@@ -448,7 +448,7 @@ extern "C" int tr_intel_power_set(Intel* p,UINT mw){
     if(!std::isfinite(steps)||fabs(steps-round(steps))>1e-5)return 0;
     return !p->OverclockPowerLimitSetV2(p->device,value);
 }
-extern "C" int tr_intel_stock_offsets(Intel* p){
+extern "C" int tr_intel_stock_offsets(Intel* p,int combined){
     ctl_oc_properties_t props{};
     double scale=0;
     if(!intelPower(p,props,scale))return 0;
@@ -458,6 +458,7 @@ extern "C" int tr_intel_stock_offsets(Intel* p){
         return read && !read(p->device,&value) && std::isfinite(value) &&
                fabs(value-info.Default)<1e-6;
     };
+    if(combined)return stock(props.gpuVoltageOffset,p->OverclockGpuMaxVoltageOffsetGetV2);
     return stock(props.gpuFrequencyOffset,p->OverclockGpuFrequencyOffsetGetV2) &&
            stock(props.gpuVoltageOffset,p->OverclockGpuMaxVoltageOffsetGetV2) &&
            stock(props.vramMemSpeedLimit,p->OverclockVramMemSpeedLimitGetV2);

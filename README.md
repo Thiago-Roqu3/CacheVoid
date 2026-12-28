@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.5](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.6](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -93,6 +93,22 @@ Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa 
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
 
+#### Automático combinado
+
+Em **Otimização do PC → GPU**, consulte as placas e escolha **Automático combinado**. Salve o trabalho, exporte seu perfil e feche outras ferramentas de ajuste. A opção exige que os quatro controles estejam disponíveis na mesma placa, com leitura de volta pelo driver. GPUs integradas com memória compartilhada ficam fora do modo combinado. Os ajustes individuais continuam disponíveis conforme o suporte do driver.
+
+O app mede o perfil original e testa até quatro combinações. A cada etapa, aumenta o núcleo em 15 MHz, sobe um passo de VRAM e reduz o limite de potência da GPU em até 20% no total. Mantém a ventilação sob controle durante os ajustes. A tensão fica inalterada.
+
+| Driver | Núcleo e VRAM | Ventilação |
+|---|---|---|
+| NVIDIA NVML | Núcleo até +60 MHz e offsets de memória de +14, +30, +44 e +60 MHz | Alvos de 75%, 85% e 100% conforme a temperatura |
+| AMD ADLX | Limites máximos de núcleo e VRAM até +60 MHz nas dedicadas com as duas interfaces manuais compatíveis | Aumenta o mínimo e preserva a curva do driver |
+| Intel IGCL | Núcleo até +60 MHz e até quatro passos de VRAM de 50 MT/s ou 0,05 GB/s em dedicadas compatíveis | Alvos de 75%, 85% e 100% conforme a temperatura |
+
+Cada rodada mede cálculos Direct3D e confere blocos de 32 MiB de memória. Após dois segundos de aquecimento, exige 13 leituras seguidas com uso de pelo menos 50% e calcula as medianas de desempenho e consumo. O app repete a combinação com melhor desempenho por watt entre as aprovadas. Nas duas medições, exige pelo menos 95% do desempenho original, 2% de economia e 2% de ganho por watt. O teste sintético não garante FPS nem estabilidade em todos os jogos.
+
+A medição para aos 72 °C. Sem ganho confirmado, ao cancelar, ao sair ou aos 78 °C em sessão ativa, o app tenta restaurar os quatro controles, inclusive quando uma restauração falha. Um ajuste externo divergente é preservado. Se houver falha ou travamento, confira o perfil no driver. Na Intel, a VRAM pode ficar pendente até reiniciar. Nesse caso, o app solicita o valor original, interrompe a varredura e recomenda conferir a configuração antes da reinicialização. Validação física em AMD e Intel pendente.
+
 #### Eficiência automática em GPUs NVIDIA, AMD e Intel
 
 Em **Otimização do PC → GPU**, use **Consultar NVIDIA / Intel** ou, na seção **AMD Radeon • ADLX**, **Consultar GPUs compatíveis**. Escolha **Eficiência automática** na placa desejada. Salve o trabalho, feche o MSI Afterburner e restaure o perfil original antes de iniciar.
@@ -120,10 +136,10 @@ Use **Consultar NVIDIA / Intel** ou, na seção AMD, **Consultar GPUs compatíve
 | Intel IGCL | Núcleo até +60 MHz. VRAM dedicada em passos de 50 MT/s ou 0,05 GB/s conforme a unidade do driver, até quatro passos | Limite de tensão em passos negativos de 5 mV até −20 mV, somente se a faixa permitir | Perfil crescente por temperatura |
 
 - **VRAM GeForce** · Os valores exibidos são os offsets solicitados ao driver. Na RTX 4060 testada, +60 MHz de offset NVML equivalem a cerca de +30 MHz no clock de memória informado pelo driver. O app usa valores pares para evitar arredondamento de offsets ímpares.
-- **NVIDIA e Intel** · A varredura verifica os cálculos Direct3D em relação à CPU, primeiro no estado original e depois em cada etapa. Exige 12 amostras consecutivas sob carga de pelo menos 50% em até 24 tentativas por etapa. Na NVIDIA também exige P0. O teste de VRAM compara blocos de 32 MiB, sem cobrir toda a memória. Não há garantia de estabilidade. A subida para aos 72 °C.
+- **Overclock individual NVIDIA e Intel** · A varredura verifica os cálculos Direct3D em relação à CPU, primeiro no estado original e depois em cada etapa. Exige 12 amostras consecutivas sob carga de pelo menos 50% em até 24 tentativas por etapa. Na NVIDIA também exige P0. O teste de VRAM compara blocos de 32 MiB, sem cobrir toda a memória. Não há garantia de estabilidade. A subida para aos 72 °C.
 - **Intel** · A leitura nativa usa DXGI e WDDM. Alguns controladores de memória adiam a gravação até reiniciar o dispositivo ou o PC. Se isso ocorrer, a varredura para e o app solicita o valor original. A mudança pendente pode não aparecer na leitura atual. Confira no software Intel antes de reiniciar. O app não reinicia o dispositivo.
 - **Ventoinhas NVIDIA e Intel** · Requerem controle automático inicial. O app solicita pelo menos 75%, sobe para 85% a 60 °C e 100% a 68 °C, sem reduzir o alvo durante a sessão. O pedido ao driver não comprova rotação física. A parada tenta restaurar o modo automático de cada canal. Na AMD, o app preserva a curva do driver e altera apenas o mínimo quando suportado.
-- **AMD** · Os modos automáticos exigem perfil de fábrica. O ADLX controla a varredura. A parada aguarda o retorno do driver antes de tentar restaurar. Se a operação ultrapassar cinco minutos, confira o estado no AMD Software. **Restaurar padrão AMD** não recupera perfis personalizados.
+- **Ajustes individuais AMD** · Os modos automáticos exigem perfil de fábrica. O ADLX controla a varredura. A parada aguarda o retorno do driver antes de tentar restaurar. Se a operação ultrapassar cinco minutos, confira o estado no AMD Software. **Restaurar padrão AMD** não recupera perfis personalizados.
 - **Proteções** · Feche outros controladores e restaure os perfis originais antes de iniciar. O processo de ajuste monitora a temperatura da GPU mesmo com o gráfico pausado. A 78 °C, na perda de telemetria, ao parar ou fechar o app, tenta restaurar o estado original. A temperatura da GPU não mede necessariamente a temperatura da memória. Falhas de energia, travamentos e alterações externas podem impedir a restauração. Confira os valores no driver antes de repetir. Não há reaplicação automática ao iniciar o Windows.
 
 - **Antes de ajustar** · Salve o trabalho e exporte o perfil atual na ferramenta do fabricante. Evite ferramentas simultâneas de ajuste, inclusive perfis automáticos na inicialização. Ajustes fora da especificação podem causar instabilidade, perda de dados e afetar a garantia. Em caso de falha, confira os valores no software do fabricante antes de repetir. Veja as [orientações da AMD](https://www.amd.com/en/resources/support-articles/faqs/DH3-020.html).

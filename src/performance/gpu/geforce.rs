@@ -4,6 +4,7 @@
 mod cooling;
 #[path = "efficiency.rs"]
 pub(super) mod efficiency;
+pub(super) use efficiency::combined;
 #[path = "intel.rs"]
 mod intel;
 use super::amd::Mode;
@@ -13,6 +14,7 @@ use cooling::{fan_cap, fans};
 fn setting(mode: Mode, stage: i32, intel: bool, bytes: bool) -> String {
     let steps = stage / STEP;
     match mode {
+        Mode::Combined => super::mode_name(mode),
         Mode::Efficiency => format!("{} • {:.1} W", super::mode_name(mode), stage as f64 / 1000.),
         Mode::Memory if intel && bytes => format!("VRAM +{:.2} GB/s", steps as f64 * 0.05),
         Mode::Memory if intel => format!("VRAM +{} MT/s", steps * 50),
@@ -34,6 +36,7 @@ fn parse_request(text: &str) -> Result<(Mode, &str)> {
         "2" => Mode::Undervolt,
         "3" => Mode::Fan,
         "5" => Mode::Efficiency,
+        "6" => Mode::Combined,
         _ => return Err(io::ErrorKind::InvalidInput.into()),
     };
     if !["GPU-", "IGCL-", "ADLX-"]
@@ -131,7 +134,7 @@ impl Signals {
     }
 }
 
-trait Control {
+pub(super) trait Control {
     fn read(&self) -> Result<Clock>;
     fn set(&self, mhz: i32) -> Result<()>;
 }
@@ -187,9 +190,20 @@ impl Session<'_> {
         Ok(c)
     }
     fn advance(&mut self) -> Result<()> {
+        self.move_to(self.current + STEP)
+    }
+    fn move_to(&mut self, next: i32) -> Result<()> {
         let c = self.verify()?;
-        let next = self.current + STEP;
-        if next > MAX || next > c.max || c.min > 0 {
+        if next == self.current {
+            return Ok(());
+        }
+        if next < STEP
+            || next % STEP != 0
+            || next > self.current + STEP
+            || next > MAX
+            || next > c.max
+            || c.min > 0
+        {
             return Err(changed());
         }
         // A failed setter can still have changed hardware. Remember both
@@ -349,12 +363,8 @@ impl Worker {
     }
 }
 
-pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
-    let worker = Worker {
-        parent: owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) })?,
-        signals: Signals::connect(key, false)?,
-    };
-    let _lock = owned(unsafe {
+fn tuning_lock() -> Result<OwnedHandle> {
+    let lock = owned(unsafe {
         CreateMutexW(
             std::ptr::null(),
             0,
@@ -364,6 +374,15 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    Ok(lock)
+}
+
+pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
+    let worker = Worker {
+        parent: owned(unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) })?,
+        signals: Signals::connect(key, false)?,
+    };
+    let _lock = tuning_lock()?;
     let (mode, uuid) = parse_request(&uuid)?;
     if uuid.starts_with("ADLX-") {
         return super::amd::session(uuid, mode, &worker);
@@ -372,6 +391,9 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         let card = intel::Intel::cards()
             .find(|c| c.board.uuid == uuid)
             .ok_or(io::ErrorKind::NotFound)?;
+        if mode == Mode::Combined {
+            return card.combined(&worker);
+        }
         if mode == Mode::Efficiency {
             return efficiency::run(&worker, &card);
         }
@@ -383,6 +405,18 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64) -> Result<()> {
         .into_iter()
         .find(|c| c.board.uuid == uuid)
         .ok_or(io::ErrorKind::NotFound)?;
+    if mode == Mode::Combined {
+        let core = Nvidia(&card, false);
+        let memory = Nvidia(&card, true);
+        let setup = combined::Setup {
+            card: &card,
+            core: &core,
+            memory: &memory,
+            fans: &card,
+        };
+        let cap = (setup.plan()?.len() - 1) as i32 * STEP;
+        return setup.run(&worker, &setting(Mode::Memory, cap, false, false));
+    }
     if mode == Mode::Efficiency {
         return efficiency::run(&worker, &card);
     }
@@ -453,11 +487,13 @@ fn discover() -> Result<Vec<Offer>> {
         .map(|c| {
             let memory = c.cap(Mode::Memory);
             let power = efficiency::limits(&c);
+            let combined = c.combined_cap();
             Offer {
                 levels: power.as_ref().cloned().unwrap_or_default(),
                 bytes: c.bytes(),
                 board: c.board.clone(),
                 modes: vec![
+                    (Mode::Combined, combined),
                     (Mode::Efficiency, power.map(|v| v[0] as i32)),
                     (Mode::Core, c.cap(Mode::Core)),
                     (Mode::Memory, memory),
@@ -471,10 +507,19 @@ fn discover() -> Result<Vec<Offer>> {
         Ok(driver) => {
             for card in driver.cards()? {
                 let power = efficiency::limits(&card);
+                let combined = combined::Setup {
+                    card: &card,
+                    core: &Nvidia(&card, false),
+                    memory: &Nvidia(&card, true),
+                    fans: &card,
+                }
+                .plan()
+                .map(|v| (v.len() - 1) as i32 * STEP);
                 list.push(Offer {
                     levels: power.as_ref().cloned().unwrap_or_default(),
                     bytes: false,
                     modes: vec![
+                        (Mode::Combined, combined),
                         (Mode::Efficiency, power.map(|v| v[0] as i32)),
                         (Mode::Core, nv_cap(&card, false)),
                         (Mode::Memory, nv_cap(&card, true)),
@@ -539,7 +584,7 @@ impl Job {
             ));
             return;
         }
-        if self.mode == Mode::Efficiency {
+        if matches!(self.mode, Mode::Efficiency | Mode::Combined) {
             let best = (1..=STEPS).find(|i| self.signals.sent(efficiency::CHOSEN + i));
             if let Some(index) = best.or_else(|| phase.map(|p| p - BASE))
                 && index < self.levels.len()
@@ -565,6 +610,28 @@ impl Job {
                     )
                 };
                 ui.colored_label(super::CYAN, format!("{text} • {limit}"));
+                if self.mode == Mode::Combined {
+                    if index == 0 {
+                        ui.label(tr!(
+                            "Referência de fábrica",
+                            "Factory baseline",
+                            "Referencia de fábrica"
+                        ));
+                    } else {
+                        let stage = index as i32 * STEP;
+                        let mem = if self.label.starts_with("AMD ADLX") {
+                            format!("VRAM +{stage} MHz")
+                        } else {
+                            setting(Mode::Memory, stage, self.intel, self.bytes)
+                        };
+                        ui.label(format!("GPU +{stage} MHz • {mem}"));
+                        ui.label(tr!(
+                            "Controle de ventoinhas ativo",
+                            "Fan control active",
+                            "Control de ventiladores activo"
+                        ));
+                    }
+                }
             } else {
                 ui.spinner();
             }
@@ -633,7 +700,7 @@ pub(super) struct Panel {
 impl Panel {
     pub fn amd(&mut self, b: &super::amd::Board, mode: Mode) {
         match Job::launch(
-            if mode == Mode::Efficiency {
+            if matches!(mode, Mode::Efficiency | Mode::Combined) {
                 format!("AMD ADLX • {}", b.name)
             } else {
                 format!(
@@ -683,14 +750,14 @@ impl Panel {
             let mut job = self.job.take().unwrap();
             self.message = match job.task.take().unwrap().join() {
                 Ok(Ok(_))
-                    if job.mode == Mode::Efficiency
+                    if matches!(job.mode, Mode::Efficiency | Mode::Combined)
                         && !job.signals.sent(ACTIVE)
                         && !job.signals.sent(STOP) =>
                 {
                     tr!(
-                        "Sem ganho confirmado. Limite original restaurado.",
-                        "No confirmed gain. Original limit restored.",
-                        "Sin mejora confirmada. Límite original restaurado."
+                        "Sem ganho confirmado. Ajustes originais restaurados.",
+                        "No confirmed gain. Original settings restored.",
+                        "Sin mejora confirmada. Ajustes originales restaurados."
                     )
                 }
                 Ok(Ok(_)) => tr!(
@@ -765,14 +832,19 @@ impl Panel {
             ui.set_width(450.);
             ui.heading(board.label());
             ui.strong(setting(*mode,*cap,board.uuid.starts_with("IGCL-"),*bytes));
-            if *mode==Mode::Efficiency{
+            if *mode==Mode::Combined {
+                let mem=setting(Mode::Memory,*cap,board.uuid.starts_with("IGCL-"),*bytes);
+                ui.label(format!("GPU +{cap} MHz • {mem}"));
+                ui.label(tr!("Combina os dois clocks, potência até 20% menor e ventoinhas de 75 a 100%. Testa a VRAM e exige ao menos 95% do desempenho inicial com economia confirmada.","Combines both clocks, up to 20% lower power limits and 75–100% fans. Tests VRAM and requires at least 95% of baseline throughput with verified savings.","Combina ambos relojes, límites hasta un 20% menores y ventiladores al 75–100%. Prueba la VRAM y exige el 95% del rendimiento inicial con ahorro confirmado."));
+                if board.uuid.starts_with("IGCL-"){ui.label(tr!("O driver Intel pode adiar a VRAM até reiniciar. Confira o perfil se o teste parar.","Intel may defer VRAM changes until reboot. Check the profile if testing stops.","Intel puede aplazar el cambio de VRAM hasta reiniciar. Comprueba el perfil si se detiene la prueba."));}
+            } else if *mode==Mode::Efficiency{
                 ui.label(tr!("Compara consumo e desempenho em Direct3D com limites até 20% menores. Mantém o melhor resultado confirmado com pelo menos 95% do desempenho inicial. Não altera tensão nem offsets.","Compares Direct3D performance and power at up to 20% lower limits. Keeps the best verified result with at least 95% of baseline throughput. Voltage and offsets stay unchanged.","Compara consumo y rendimiento Direct3D con límites hasta un 20% menores. Conserva el mejor resultado confirmado con al menos el 95% del rendimiento inicial. No modifica voltaje ni offsets."));
             }else if *mode==Mode::Fan{
                 ui.label(tr!("Perfil crescente de 75 a 100%. Pode causar ruído. Mantenha o app aberto.","Rising fan profile from 75 to 100%. May cause noise. Keep the app open.","Perfil creciente de 75 a 100%. Puede producir ruido. Mantén la app abierta."));
             }else{
                 ui.label(tr!("Teste Direct3D. Para de subir a 72 °C. Na Intel, a VRAM pode exigir reinício e ficar com ajuste pendente.","Direct3D test. Stops increasing at 72 °C. Intel VRAM may require a restart and retain a pending change.","Prueba Direct3D. Deja de subir a 72 °C. La VRAM Intel puede requerir reinicio y dejar un cambio pendiente."));
             }
-            if *mode==Mode::Efficiency{
+            if matches!(mode,Mode::Efficiency|Mode::Combined){
                 ui.label(tr!("A medição para aos 72 °C. Na sessão ativa, o app tenta restaurar o limite aos 78 °C, ao parar ou ao sair.","Measurement stops at 72 °C. In an active session, restoration is attempted at 78 °C, on stop or exit.","La medición se detiene a 72 °C. En sesión activa se intenta restaurar a 78 °C, al detener o salir."));
             }else{ui.label(tr!("Tenta restaurar a 78 °C, ao parar ou ao sair.","Attempts restoration at 78 °C, on stop or exit.","Intenta restaurar a 78 °C, al detener o salir."));}
             ui.label(tr!("O teste não garante estabilidade. Travamentos podem impedir a restauração. Desative outros ajustes antes de iniciar.","The test cannot guarantee stability. Crashes may prevent restoration. Disable other tuning first.","La prueba no garantiza estabilidad. Un bloqueo puede impedir la restauración. Desactiva otros ajustes."));
@@ -968,6 +1040,12 @@ mod tests {
 
 #[test]
 fn only_named_modes_cross_uac() {
+    for id in ["IGCL-1", "ADLX-a", "GPU-123"] {
+        assert_eq!(
+            parse_request(&format!("6:{id}")).unwrap(),
+            (Mode::Combined, id)
+        );
+    }
     assert_eq!(parse_request("5:IGCL-1").unwrap().0, Mode::Efficiency);
     assert_eq!(parse_request("5:ADLX-a").unwrap().0, Mode::Efficiency);
     assert_eq!(parse_request("5:GPU-123").unwrap().0, Mode::Efficiency);

@@ -135,6 +135,28 @@ impl Intel {
         }
         limit(Adjustment(self, mode).read()?)
     }
+    pub(super) fn combined_cap(&self) -> Result<i32> {
+        let plan = combined::Setup {
+            card: self,
+            core: &Adjustment(self, Mode::Core),
+            memory: &Adjustment(self, Mode::Memory),
+            fans: self,
+        }
+        .plan()?;
+        Ok((plan.len() - 1) as i32 * STEP)
+    }
+    pub(super) fn combined(&self, w: &Worker) -> Result<()> {
+        let cap = self.combined_cap()?;
+        // Freeze the native memory units and reference before any writes.
+        ok(unsafe { tr_intel_prepare(self.h, Mode::Memory as i32) })?;
+        combined::Setup {
+            card: self,
+            core: &Adjustment(self, Mode::Core),
+            memory: &Adjustment(self, Mode::Memory),
+            fans: self,
+        }
+        .run(w, &setting(Mode::Memory, cap, true, self.bytes()))
+    }
     pub fn run(&self, w: &Worker, mode: Mode) -> Result<()> {
         let cap = self.cap(mode)?;
         let title = setting(mode, cap, true, self.bytes());
@@ -240,7 +262,7 @@ fn native_stage_validation() {
 unsafe extern "C" {
     fn tr_intel_power_read(h: Handle, out: *mut u32) -> i32;
     fn tr_intel_power_set(h: Handle, mw: u32) -> i32;
-    fn tr_intel_stock_offsets(h: Handle) -> i32;
+    fn tr_intel_stock_offsets(h: Handle, combined: i32) -> i32;
     fn tr_intel_energy(h: Handle, out: *mut f64) -> i32;
 }
 impl Intel {
@@ -297,7 +319,10 @@ impl efficiency::Adapter for Intel {
         Ok(self.sample()?[0].ceil() as u32)
     }
     fn profile(&self) -> Result<()> {
-        ok(unsafe { tr_intel_stock_offsets(self.h) })
+        ok(unsafe { tr_intel_stock_offsets(self.h, 0) })
+    }
+    fn combined_profile(&self) -> Result<()> {
+        ok(unsafe { tr_intel_stock_offsets(self.h, 1) })
     }
     fn begin(&self) -> Result<efficiency::Window> {
         Ok(efficiency::Window {

@@ -1,5 +1,8 @@
-//! Session-only power caps. Never combine a cap with voltage, clock or fan writes.
+//! Session-only power scans. Only the combined profile owns clocks and cooling.
+#[path = "combined.rs"]
+pub(in crate::performance::gpu) mod combined;
 use super::*;
+use combined::Boost;
 const LEVELS: usize = STEPS;
 pub(super) const CHOSEN: usize = ACTIVE + 1;
 
@@ -44,6 +47,10 @@ pub(in crate::performance::gpu) trait Adapter: Power {
     fn levels(&self) -> Result<Vec<u32>>;
     fn temperature(&self) -> Result<u32>;
     fn profile(&self) -> Result<()>;
+    // During a combined scan the two offsets are verified by their own guards.
+    fn combined_profile(&self) -> Result<()> {
+        self.profile()
+    }
     fn begin(&self) -> Result<Window> {
         Ok(Window::default())
     }
@@ -105,6 +112,9 @@ impl Adapter for Card<'_> {
         }
         Ok(())
     }
+    fn combined_profile(&self) -> Result<()> {
+        self.check_memory_ceiling(self.offset(true)?.value)
+    }
     fn sample(&self, window: &mut Window) -> Result<(f64, bool)> {
         Ok((self.draw(&mut window.last)?, self.loaded()?))
     }
@@ -151,8 +161,13 @@ struct Guard<'a> {
 }
 impl Guard<'_> {
     fn verify(&self) -> Result<()> {
-        if self.gpu.requested()? != self.current || self.gpu.enforced()? != self.current {
-            return Err(Error::other("GPU • limite de potência divergente"));
+        let requested = self.gpu.requested()?;
+        let enforced = self.gpu.enforced()?;
+        if requested != self.current || enforced != self.current {
+            return Err(Error::other(format!(
+                "GPU • limite divergente • esperado {}, solicitado {requested}, efetivo {enforced}",
+                self.current
+            )));
         }
         Ok(())
     }
@@ -164,9 +179,24 @@ impl Guard<'_> {
         }
         self.pending = Some(next);
         self.gpu.write(next)?;
-        std::thread::sleep(Duration::from_millis(200));
-        if self.gpu.requested()? != next {
-            return Err(changed());
+        // NVML exposes the request before firmware finishes enforcing it.
+        // Pause the workload. Only the old applied limit may still be present.
+        for _ in 0..10 {
+            std::thread::sleep(Duration::from_millis(100));
+            if self.gpu.requested()? != next {
+                return Err(changed());
+            }
+            let applied = self.gpu.enforced()?;
+            if applied == next {
+                break;
+            }
+            #[cfg(test)]
+            println!("settling power {applied} -> {next}");
+            if applied != self.current {
+                return Err(Error::other(format!(
+                    "GPU • limite efetivo inesperado {applied} • solicitado {next}"
+                )));
+            }
         }
         self.current = next;
         self.pending = None;
@@ -222,19 +252,46 @@ fn check_scan_temperature(card: &dyn Adapter) -> Result<u32> {
     }
     Ok(t)
 }
+fn monitor(card: &dyn Adapter, boost: Option<&mut Boost<'_>>, scanning: bool) -> Result<u32> {
+    let t = if scanning {
+        check_scan_temperature(card)?
+    } else {
+        let t = card.temperature()?;
+        thermal(t)?;
+        t
+    };
+    if let Some(b) = boost {
+        b.check(t)?;
+    }
+    Ok(t)
+}
+fn verify_profile(card: &dyn Adapter, combined: bool) -> Result<()> {
+    if combined {
+        if crate::cache::processes()?.contains("msiafterburner") {
+            return Err(changed());
+        }
+        card.combined_profile()
+    } else {
+        profile(card)
+    }
+}
 fn measure(
     w: &Worker,
     card: &dyn Adapter,
     guard: &Guard<'_>,
     load: &mut Load,
+    mut boost: Option<&mut Boost<'_>>,
 ) -> Result<Option<Sample>> {
     let mut window = card.begin()?;
-    let mut rates = [0.; 5];
-    let mut watts = [0.; 5];
+    // A combined OC needs twelve consecutive loaded observations like the
+    // standalone OC sweep. Use an odd sample count for a single median.
+    let count_needed = if boost.is_some() { 13 } else { 5 };
+    let mut rates = vec![0.; count_needed];
+    let mut watts = vec![0.; count_needed];
     #[cfg(test)]
     let mut peak = 0;
     // Discard two seconds for clocks and power readings to settle.
-    for second in 0..7 {
+    for second in 0..count_needed + 2 {
         let start = Instant::now();
         let mut count = 0;
         for _ in 0..4 {
@@ -242,7 +299,10 @@ fn measure(
                 return Ok(None);
             }
             guard.verify()?;
-            let _temperature = check_scan_temperature(card)?;
+            let _temperature = monitor(card, boost.as_deref_mut(), true)?;
+            if boost.is_some() {
+                load.memory_check()?;
+            }
             #[cfg(test)]
             {
                 peak = peak.max(_temperature);
@@ -258,7 +318,7 @@ fn measure(
         if !draw.is_finite() || !(0.001..=2000.).contains(&draw) {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        profile(card)?;
+        verify_profile(card, boost.is_some())?;
         if second >= 2 {
             if !loaded {
                 return Err(Error::other("GPU • carga insuficiente para comparar"));
@@ -270,37 +330,58 @@ fn measure(
     rates.sort_by(f64::total_cmp);
     watts.sort_by(f64::total_cmp);
     let sample = Sample {
-        rate: rates[2],
-        watts: watts[2],
+        rate: rates[count_needed / 2],
+        watts: watts[count_needed / 2],
     };
     #[cfg(test)]
     println!("limit={} peak={peak}C {sample:?}", guard.current);
 
     Ok(Some(sample))
 }
-fn scan(w: &Worker, card: &dyn Adapter, g: &mut Guard<'_>) -> Result<()> {
+fn apply(
+    w: &Worker,
+    card: &dyn Adapter,
+    g: &mut Guard<'_>,
+    mut boost: Option<&mut Boost<'_>>,
+    i: usize,
+) -> Result<bool> {
+    if w.stopped(0) {
+        return Ok(false);
+    }
+    verify_profile(card, boost.is_some())?;
+    monitor(card, boost.as_deref_mut(), true)?;
+    if w.stopped(0) {
+        return Ok(false);
+    }
+    if let Some(b) = boost {
+        b.apply(w, card, g, i)?;
+    } else {
+        g.apply(i)?;
+    }
+    Ok(!w.stopped(0))
+}
+fn scan(
+    w: &Worker,
+    card: &dyn Adapter,
+    g: &mut Guard<'_>,
+    mut boost: Option<&mut Boost<'_>>,
+) -> Result<()> {
     if w.stopped(0) {
         return Ok(());
     }
     let mut load = Load::new(card.board())?;
     w.signals.send(BASE)?;
-    let Some(reference) = measure(w, card, g, &mut load)? else {
+    let Some(reference) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
         return Ok(());
     };
     let mut best = None;
     let mut score = reference.score();
     for i in 1..g.levels.len() {
-        if w.stopped(0) {
+        if !apply(w, card, g, boost.as_deref_mut(), i)? {
             return Ok(());
         }
-        profile(card)?;
-        check_scan_temperature(card)?;
-        if w.stopped(0) {
-            return Ok(());
-        }
-        g.apply(i)?;
         w.signals.send(BASE + i)?;
-        let Some(sample) = measure(w, card, g, &mut load)? else {
+        let Some(sample) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
             return Ok(());
         };
         if sample.qualifies(reference) && sample.score() > score {
@@ -309,14 +390,11 @@ fn scan(w: &Worker, card: &dyn Adapter, g: &mut Guard<'_>) -> Result<()> {
         }
     }
     let Some(i) = best else { return Ok(()) };
-    profile(card)?;
-    check_scan_temperature(card)?;
-    if w.stopped(0) {
+    if !apply(w, card, g, boost.as_deref_mut(), i)? {
         return Ok(());
     }
-    g.apply(i)?;
     w.signals.send(CHOSEN + i)?;
-    let Some(recheck) = measure(w, card, g, &mut load)? else {
+    let Some(recheck) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
         return Ok(());
     };
     if !recheck.qualifies(reference) {
@@ -324,14 +402,17 @@ fn scan(w: &Worker, card: &dyn Adapter, g: &mut Guard<'_>) -> Result<()> {
     }
     drop(load);
     g.verify()?;
-    check_scan_temperature(card)?;
+    monitor(card, boost.as_deref_mut(), true)?;
     if w.stopped(0) {
         return Ok(());
     }
     w.active()?;
     while !w.stopped(500) {
         g.verify()?;
-        profile(card)?;
+        verify_profile(card, boost.is_some())?;
+        if boost.is_some() {
+            monitor(card, boost.as_deref_mut(), false)?;
+        }
     }
     Ok(())
 }
@@ -373,7 +454,7 @@ fn execute(w: &Worker, card: &dyn Adapter, levels: Vec<u32>) -> Result<()> {
         levels,
         pending: None,
     };
-    let result = scan(w, card, &mut g);
+    let result = scan(w, card, &mut g, None);
     for _ in 0..3 {
         if g.restore().is_ok() {
             return result;

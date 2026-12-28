@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.6.6 · Preview 1
+
+- Automático combinado com overclock de núcleo e VRAM, redução do limite de potência e controle das ventoinhas em placas NVIDIA, AMD e Intel que oferecem os quatro controles.
+- Verificação de cálculos Direct3D e memória sob carga, seleção por desempenho por watt e confirmação da melhor combinação antes de ativá-la.
+- Restauração independente dos quatro controles ao parar, sair, detectar falha ou ultrapassar o limite térmico. A varredura aguarda a confirmação do limite efetivo de potência antes de subir os clocks.
+- Validação em hardware AMD e Intel pendente.
+
 ## 2.6.5 · Preview 1
 
 - Eficiência automática para GPUs AMD e Intel integradas e dedicadas compatíveis. A AMD usa o limite percentual do ADLX. A Intel usa o limite sustentado da GPU pelo IGCL.

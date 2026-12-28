@@ -1,5 +1,5 @@
 //! AMD ADLX automatic modes and driver-managed fan floor. All driver calls run on one
-//! dedicated background thread. Never pass clocks or voltages to the driver.
+//! dedicated background thread. Combined tuning uses bounded manual clocks only.
 use amd_adlx::*;
 use std::{
     ffi::CStr,
@@ -17,6 +17,7 @@ pub enum Mode {
     Fan = 3,
     Reset = 4,
     Efficiency = 5,
+    Combined = 6,
 }
 pub const MODES: [Mode; 3] = [Mode::Core, Mode::Memory, Mode::Undervolt];
 #[derive(Clone, PartialEq, Debug)]
@@ -29,6 +30,7 @@ pub struct Board {
     pub supported: [bool; 3],
     fan: bool,
     pub power: Vec<u32>,
+    combined: usize,
     pub active: Option<Mode>,
 }
 impl Board {
@@ -44,6 +46,9 @@ impl Board {
             return false;
         }
         match mode {
+            Mode::Combined => {
+                !self.integrated && self.combined > 1 && self.allows(Mode::Efficiency)
+            }
             Mode::Efficiency => self.factory && self.active.is_none() && self.power.len() > 1,
             Mode::Fan => self.factory && self.active.is_none() && self.fan,
             Mode::Reset => !self.factory && self.active.is_some(),
@@ -86,6 +91,8 @@ macro_rules! acquire {
         Owned(raw, (*(*raw).pVtbl).Release)
     }};
 }
+#[path = "amd_combined.rs"]
+mod mix;
 #[path = "amd_power.rs"]
 mod power;
 use super::geforce::efficiency;
@@ -252,7 +259,7 @@ pub(super) fn session(key: &str, mode: Mode, w: &super::geforce::Worker) -> std:
         .into_iter()
         .find(|x| x.key() == key && x.allows(mode))
         .ok_or(Error::other("ADLX • GPU"))?;
-    if mode == Mode::Efficiency {
+    if matches!(mode, Mode::Efficiency | Mode::Combined) {
         tune(&h, Some((b, mode)), Some(w)).map_err(Error::other)?;
         return Ok(());
     }
@@ -390,6 +397,39 @@ fn tune(
                 Ok((fan, value, next))
             })()
             .ok();
+            let clocks = if kind == GPUTYPE_DISCRETE && fan.is_some() && !power.is_empty() {
+                mix::Clocks::open(&handle, &services).ok()
+            } else {
+                None
+            };
+            let floor = fan.as_ref().map(mix::Floor);
+            let setup = match (&clocks, &energy, &floor) {
+                (Some(c), Ok(card), Some(f)) => Some(c.setup(card, f)),
+                _ => None,
+            };
+            let combined = setup
+                .as_ref()
+                .and_then(|s| s.plan().ok())
+                .map_or(0, |v| v.len());
+            if let Some((expected, Mode::Combined)) = &action {
+                if expected.id != id {
+                    continue;
+                }
+                if expected.pnp != pnp
+                    || expected.name != name
+                    || expected.power != power
+                    || expected.combined != combined
+                    || !expected.allows(Mode::Combined)
+                {
+                    return Err("ADLX • GPU ou perfil alterado".into());
+                }
+                let label = format!("VRAM +{} MHz", (combined - 1) * 15);
+                setup
+                    .ok_or("ADLX • controles")?
+                    .run(worker.ok_or("ADLX • sessão")?, &label)
+                    .map_err(|e| e.to_string())?;
+                return Ok(vec![]);
+            }
             if !automatic && fan.is_none() && power.is_empty() {
                 continue;
             }
@@ -406,6 +446,7 @@ fn tune(
                     active: None,
                     fan: fan.is_some(),
                     power: power.clone(),
+                    combined,
                 };
                 if let Some((expected, Mode::Fan)) = &action
                     && expected.id == id
@@ -492,6 +533,7 @@ fn tune(
                     supported: [false; 3],
                     fan: fan.is_some(),
                     power: power.clone(),
+                    combined,
                     active: None,
                 };
                 for (index, mode) in MODES.iter().enumerate() {
@@ -532,7 +574,9 @@ fn tune(
                         Mode::Core => t.StartOverclockGPU,
                         Mode::Memory => t.StartOverclockVRAM,
                         Mode::Undervolt => t.StartUndervoltGPU,
-                        Mode::Efficiency | Mode::Reset | Mode::Fan => unreachable!(),
+                        Mode::Combined | Mode::Efficiency | Mode::Reset | Mode::Fan => {
+                            unreachable!()
+                        }
                     };
                     COMPLETE.store(false, Ordering::Release);
                     check(start(
@@ -610,11 +654,14 @@ fn changes_require_factory_and_matching_board() {
         supported: [true, false, true],
         fan: true,
         power: vec![100, 95],
+        combined: 2,
         active: None,
     };
     assert!(!b.allows(Mode::Reset) && !b.allows(Mode::Memory));
     assert!(b.allows(Mode::Efficiency));
+    assert!(b.allows(Mode::Combined));
     b.integrated = true;
+    assert!(!b.allows(Mode::Combined));
     assert!(b.allows(Mode::Efficiency));
     b.supported = [true; 3];
     assert!(b.allows(Mode::Core));

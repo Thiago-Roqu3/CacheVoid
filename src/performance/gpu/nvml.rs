@@ -191,21 +191,25 @@ pub(super) struct Card<'a> {
 }
 impl Card<'_> {
     pub fn check_profile(&self) -> io::Result<()> {
-        let mut now = 0;
-        let mut max = 0;
-        // NVML_CLOCK_MEM. External V/F profiles can report zero P0 offsets.
-        check(unsafe { (self.driver.freq)(self.dev, 2, &mut now) })?;
-        check(unsafe { (self.driver.max_freq)(self.dev, 2, &mut max) })?;
-        if now > max || max == 0 {
-            return Err(io::Error::other(format!(
-                "VRAM • {now} MHz / max {max} MHz"
-            )));
-        }
+        self.check_memory_ceiling(0)?;
         if crate::cache::processes()?.contains("msiafterburner") {
             return Err(io::Error::other(tr!(
                 "Restaure o padrão e feche o MSI Afterburner.",
                 "Restore defaults and close MSI Afterburner.",
                 "Restaura los valores y cierra MSI Afterburner."
+            )));
+        }
+        Ok(())
+    }
+    pub fn check_memory_ceiling(&self, offset: i32) -> io::Result<()> {
+        let mut now = 0;
+        let mut max = 0;
+        // NVML_CLOCK_MEM. External V/F profiles can report zero P0 offsets.
+        check(unsafe { (self.driver.freq)(self.dev, 2, &mut now) })?;
+        check(unsafe { (self.driver.max_freq)(self.dev, 2, &mut max) })?;
+        if !(0..=60).contains(&offset) || now > max.saturating_add(offset as u32) || max == 0 {
+            return Err(io::Error::other(format!(
+                "VRAM • {now} MHz / max {max} MHz"
             )));
         }
         Ok(())

@@ -6,6 +6,17 @@ pub(in crate::performance::gpu) trait Fans {
     fn count(&self) -> Result<u32>;
     fn state(&self, index: u32) -> Result<(bool, u32)>;
     fn set_speed(&self, index: u32, speed: Option<u32>) -> Result<()>;
+    // NVML and IGCL set a target percentage. ADLX raises a native floor.
+    fn target(&self, value: u32, temp: u32) -> Result<u32> {
+        if value > 100 {
+            return Err(changed());
+        }
+        Ok(value.max(match temp {
+            0..=59 => 75,
+            60..=67 => 85,
+            _ => 100,
+        }))
+    }
 }
 pub(super) fn fan_cap(f: &dyn Fans) -> Result<i32> {
     let n = f.count()?;
@@ -13,7 +24,9 @@ pub(super) fn fan_cap(f: &dyn Fans) -> Result<i32> {
         return Err(io::ErrorKind::Unsupported.into());
     }
     for i in 0..n {
-        if !matches!(f.state(i)?, (true, 0..=100)) {
+        let (auto, value) = f.state(i)?;
+        f.target(value, 50)?;
+        if !auto {
             return Err(changed());
         }
     }
@@ -24,25 +37,29 @@ struct Target {
     last: Option<u32>,
     pending: Option<u32>,
 }
-struct Guard<'a> {
+pub(super) struct Guard<'a> {
     driver: &'a dyn Fans,
     targets: Vec<Target>,
 }
-impl Guard<'_> {
-    fn update(&mut self, temp: u32) -> Result<()> {
+impl<'a> Guard<'a> {
+    pub(super) fn new(driver: &'a dyn Fans) -> Result<Self> {
+        Ok(Self {
+            driver,
+            targets: vec![Target::default(); fan_cap(driver)? as usize],
+        })
+    }
+    pub(super) fn update(&mut self, temp: u32) -> Result<()> {
         thermal(temp)?;
-        let floor = match temp {
-            0..=59 => 75,
-            60..=67 => 85,
-            _ => 100,
-        };
         for (i, t) in self.targets.iter_mut().enumerate() {
             let i = i as u32;
             let (auto, value) = self.driver.state(i)?;
-            if auto != t.last.is_none() || value > 100 || t.last.is_some_and(|v| v != value) {
+            if auto != t.last.is_none() || t.last.is_some_and(|v| v != value) {
                 return Err(changed());
             }
-            let target = floor.max(value);
+            let target = self.driver.target(value, temp)?;
+            if target < value {
+                return Err(changed());
+            }
             if t.last != Some(target) {
                 t.pending = Some(target);
                 self.driver.set_speed(i, Some(target))?;
@@ -54,7 +71,7 @@ impl Guard<'_> {
         }
         Ok(())
     }
-    fn restore(&mut self) -> Result<()> {
+    pub(super) fn restore(&mut self) -> Result<()> {
         let mut failure = None;
         for (i, t) in self.targets.iter_mut().enumerate() {
             if t.last.is_none() && t.pending.is_none() {
@@ -88,11 +105,7 @@ impl Drop for Guard<'_> {
     }
 }
 pub(super) fn fans(w: &Worker, f: &dyn Fans, temperature: impl Fn() -> Result<u32>) -> Result<()> {
-    let n = fan_cap(f)?;
-    let mut guard = Guard {
-        driver: f,
-        targets: vec![Target::default(); n as usize],
-    };
+    let mut guard = Guard::new(f)?;
     let result = (|| {
         let initial = temperature()?;
         thermal(initial)?;

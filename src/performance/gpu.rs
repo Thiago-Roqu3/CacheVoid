@@ -29,6 +29,11 @@ pub(super) struct Panel {
 }
 fn mode_name(mode: Mode) -> String {
     match mode {
+        Mode::Combined => tr!(
+            "Automático combinado",
+            "Combined auto tuning",
+            "Automático combinado"
+        ),
         Mode::Fan => tr!(
             "Elevar mínimo da ventoinha",
             "Raise fan minimum",
@@ -343,10 +348,12 @@ impl Panel {
             });
             ui.label(format!("{} • {state}", board.name));
             ui.horizontal_wrapped(|ui| {
-                for mode in amd::MODES
-                    .into_iter()
-                    .chain([Mode::Efficiency, Mode::Fan, Mode::Reset])
-                {
+                for mode in amd::MODES.into_iter().chain([
+                    Mode::Combined,
+                    Mode::Efficiency,
+                    Mode::Fan,
+                    Mode::Reset,
+                ]) {
                     if ui
                         .add_enabled(board.allows(mode), egui::Button::new(mode_name(mode)))
                         .clicked()
@@ -366,6 +373,8 @@ impl Panel {
                 ui.label(&board.name);
                 ui.label(if *mode==Mode::Reset{
                     tr!("O driver voltará aos padrões de fábrica de ajuste desta GPU. Seu perfil anterior não será recuperado.","Resets this GPU's tuning to factory defaults. It cannot recover a previous profile.","Restablece los ajustes de fábrica. No recupera el perfil anterior.")
+                }else if *mode==Mode::Combined{
+                    tr!("Combina núcleo e VRAM até +60 MHz, limite de potência até 20% menor e mínimo de ventoinha elevado na curva AMD. Exige economia e 95% do desempenho inicial. Mede até 72 °C e tenta restaurar aos 78 °C, ao parar ou sair.","Combines up to +60 MHz on both clocks, up to 20% lower power limits and a raised AMD fan floor. Requires savings and 95% throughput. Stops measuring at 72 °C. Tries to restore at 78 °C, on stop or exit.","Combina hasta +60 MHz en ambos relojes, límites hasta un 20% menores y un mínimo de ventilador superior. Exige ahorro y un 95% de rendimiento. Mide hasta 72 °C e intenta restaurar a 78 °C, al detener o salir.")
                 }else if *mode==Mode::Efficiency{
                     tr!("Compara consumo e desempenho da GPU com reduções de até 20% no limite de fábrica. Mede até 72 °C e tenta restaurar aos 78 °C, ao parar ou sair.","Compares GPU power and throughput with up to 20% lower factory limits. Measurement stops at 72 °C. Tries to restore at 78 °C, on stop or exit.","Compara consumo y rendimiento con reducciones de hasta el 20%. Mide hasta 72 °C e intenta restaurar a 78 °C, al detener o salir.")
                 }else if *mode==Mode::Fan{
