@@ -11,7 +11,31 @@ const SETTLE: Duration = Duration::from_secs(15);
 #[serde(deny_unknown_fields)]
 pub(in crate::performance::gpu) struct Device {
     pub key: String,
+    #[serde(with = "driver_version")]
     driver: u64,
+}
+// A packed Windows version can exceed the exact range of a JSON double.
+// Write decimal text. Read legacy integers exactly, never approximate a match.
+mod driver_version {
+    use serde::{Deserialize, Deserializer, Serializer};
+    pub fn serialize<S: Serializer>(value: &u64, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_str(value)
+    }
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Version {
+            Legacy(u64),
+            Text(String),
+        }
+        match Version::deserialize(d)? {
+            Version::Legacy(n) => Ok(n),
+            Version::Text(v) if v.len() <= 20 && v.bytes().all(|c| c.is_ascii_digit()) => {
+                v.parse().map_err(serde::de::Error::custom)
+            }
+            _ => Err(serde::de::Error::custom("versão de driver inválida")),
+        }
+    }
 }
 impl Device {
     pub(in crate::performance::gpu) fn read(board: &Board) -> Result<Self> {
@@ -155,6 +179,21 @@ impl Replay {
     }
 }
 impl Worker {
+    pub(super) fn missing_adapter(&self) -> Error {
+        if self.replay.is_some() {
+            Error::other(tr!(
+                "O perfil não corresponde à GPU ou à versão do driver. Faça uma nova varredura e salve o resultado.",
+                "The GPU or driver does not match the profile. Scan again and save the result.",
+                "La GPU o el controlador no coincide con el perfil. Repite la prueba y guarda el resultado."
+            ))
+        } else {
+            Error::other(tr!(
+                "GPU indisponível. Consulte as placas novamente.",
+                "GPU unavailable. Refresh the device list.",
+                "GPU no disponible. Actualiza la lista."
+            ))
+        }
+    }
     pub(in crate::performance::gpu) fn matches(
         &self,
         uuid: &str,
@@ -254,6 +293,7 @@ struct Event {
 }
 #[derive(Serialize)]
 struct Reading {
+    driver: String,
     core_offset_mhz: i32,
     vram_offset_mhz: i32,
     requested_mw: u32,
@@ -263,16 +303,22 @@ struct Reading {
 }
 fn readback(device: &Device) -> Result<Reading> {
     let driver = Driver::open()?;
-    let card = driver
+    // Diagnostics may read a new driver for the same GPU. Tuning still
+    // requires an exact version match in both the worker and the scan.
+    let (card, actual) = driver
         .cards()?
         .into_iter()
-        .find(|c| Device::read(&c.board).as_ref().ok() == Some(device))
+        .find_map(|card| {
+            let actual = Device::read(&card.board).ok()?;
+            (actual.key == device.key).then_some((card, actual))
+        })
         .ok_or(io::ErrorKind::NotFound)?;
     let n = card.count()?;
     if n > 8 {
         return Err(changed());
     }
     Ok(Reading {
+        driver: actual.driver.to_string(),
         core_offset_mhz: card.clock()?.value,
         vram_offset_mhz: card.offset(true)?.value,
         requested_mw: card.requested()?,
@@ -326,7 +372,16 @@ impl Manager {
         match read() {
             Ok(rows) => {
                 if login {
-                    match named_lock(r"Local\TRTweaks-GPU-Login") {
+                    // Tests simulate two instances in one process. Keep them
+                    // independent from the user's running sign-in session.
+                    #[cfg(test)]
+                    let lock = named_lock(&format!(
+                        r"Local\TRTweaks-GPU-Login-Test-{}",
+                        std::process::id()
+                    ));
+                    #[cfg(not(test))]
+                    let lock = named_lock(r"Local\TRTweaks-GPU-Login");
+                    match lock {
                         Ok(lock) => {
                             self.login_lock = Some(lock);
                             self.queue = login_queue(&rows);
@@ -411,11 +466,30 @@ impl Manager {
         if self.queue.is_empty() {
             self.login_after = None;
         }
-        if login {
-            self.record("requested", Some(&row.target));
-        }
         // Persist the interruption marker BEFORE asking for elevation.
         self.suspend(&row.target, true)?;
+        if let Err(e) = efficiency::check_controller() {
+            if login {
+                self.record("controller_conflict", Some(&row.target));
+            }
+            return Err(e);
+        }
+        if login {
+            self.record("requested", Some(&row.target));
+            if self
+                .events
+                .last()
+                .and_then(|event| event.nvml.as_ref())
+                .is_some_and(|n| n.driver != row.target.device.driver.to_string())
+            {
+                self.record("driver_mismatch", Some(&row.target));
+                return Err(Error::other(tr!(
+                    "Versão do driver diferente da salva. Execute uma nova varredura.",
+                    "Saved driver version differs. Scan again.",
+                    "El controlador no coincide. Repite la prueba."
+                )));
+            }
+        }
         let p = row.target;
         let label = row.name;
         Job::launch(
@@ -641,6 +715,62 @@ mod tests {
             .unwrap(),
             startup: false,
             suspended: false,
+        }
+    }
+    #[test]
+    #[ignore = "Read-only check of a single queued NVIDIA combined profile against live hardware."]
+    fn hardware_login_preflight() -> Result<()> {
+        let path = std::env::var_os("TR_TEST_PROFILE_FILE").ok_or_else(changed)?;
+        let rows: Vec<Saved> = serde_json::from_slice(&std::fs::read(path)?)?;
+        validate(&rows)?;
+        let queue = login_queue(&rows);
+        assert_eq!(queue.len(), 1);
+        let target = &queue[0].target;
+        efficiency::check_controller()?;
+        let driver = Driver::open()?;
+        let card = driver
+            .cards()?
+            .into_iter()
+            .find(|c| Device::read(&c.board).ok().as_ref() == Some(&target.device))
+            .ok_or_else(changed)?;
+        let plan = combined::Setup {
+            card: &card,
+            core: &Nvidia(&card, false),
+            memory: &Nvidia(&card, true),
+            fans: &card,
+        }
+        .plan()?;
+        let stage = target.check(&Device::read(&card.board)?, Mode::Combined, false, &plan)?;
+        println!(
+            "{} stage={stage} limit={} mW",
+            card.board.label(),
+            plan[stage]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn driver_versions_above_double_precision_are_exact() {
+        let mut saved = row("GPU-");
+        let version = (32u64 << 48) + (16 << 16) + 2147;
+        saved.target.device.driver = version;
+        let json = serde_json::to_string(&saved).unwrap();
+        let token = format!("\"{version}\"");
+        assert!(json.contains(&token));
+        assert_eq!(serde_json::from_str::<Saved>(&json).unwrap(), saved);
+        let legacy = json.replace(&token, &version.to_string());
+        assert_eq!(serde_json::from_str::<Saved>(&legacy).unwrap(), saved);
+        let rounded =
+            serde_json::from_str::<Saved>(&json.replace(&token, &(version + 1).to_string()))
+                .unwrap();
+        assert!(
+            rounded
+                .target
+                .check(&saved.target.device, Mode::Combined, false, &[100, 95, 90])
+                .is_err()
+        );
+        for value in ["1.5", "-1", "null", "\"1e4\"", "\"18446744073709551616\""] {
+            assert!(serde_json::from_str::<Saved>(&json.replace(&token, value)).is_err());
         }
     }
     #[test]

@@ -89,10 +89,18 @@ pub(in crate::performance::gpu) fn steps(
     }
     Ok(levels)
 }
-fn profile(card: &dyn Adapter) -> Result<()> {
+pub(super) fn check_controller() -> Result<()> {
     if crate::cache::processes()?.contains("msiafterburner") {
-        return Err(changed());
+        return Err(Error::other(tr!(
+            "O MSI Afterburner está aberto. Restaure o padrão, feche o MSI e use Revalidar e aplicar.",
+            "MSI Afterburner is running. Restore defaults, close it, then validate and apply.",
+            "MSI Afterburner está abierto. Restaura los valores, ciérralo y vuelve a validar."
+        )));
     }
+    Ok(())
+}
+fn profile(card: &dyn Adapter) -> Result<()> {
+    check_controller()?;
     card.profile()?;
     thermal(card.temperature()?)
 }
@@ -270,9 +278,7 @@ fn monitor(card: &dyn Adapter, boost: Option<&mut Boost<'_>>, scanning: bool) ->
 }
 fn verify_profile(card: &dyn Adapter, combined: bool) -> Result<()> {
     if combined {
-        if crate::cache::processes()?.contains("msiafterburner") {
-            return Err(changed());
-        }
+        check_controller()?;
         card.combined_profile()
     } else {
         profile(card)

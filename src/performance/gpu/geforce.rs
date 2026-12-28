@@ -409,7 +409,7 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64, replay: Option<Replay>) -> R
     if uuid.starts_with("IGCL-") {
         let card = intel::Intel::cards()
             .find(|c| worker.matches(&c.board.uuid, uuid, || Device::read(&c.board).ok()))
-            .ok_or(io::ErrorKind::NotFound)?;
+            .ok_or_else(|| worker.missing_adapter())?;
         let _adapter = adapter_lock(&card.board.uuid)?;
         if mode == Mode::Combined {
             return card.combined(&worker);
@@ -424,7 +424,7 @@ pub(crate) fn run(uuid: String, pid: u32, key: u64, replay: Option<Replay>) -> R
         .cards()?
         .into_iter()
         .find(|c| worker.matches(&c.board.uuid, uuid, || Device::read(&c.board).ok()))
-        .ok_or(io::ErrorKind::NotFound)?;
+        .ok_or_else(|| worker.missing_adapter())?;
     let _adapter = adapter_lock(&card.board.uuid)?;
     if mode == Mode::Combined {
         let core = Nvidia(&card, false);

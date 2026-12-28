@@ -1,10 +1,12 @@
 # Histórico de versões
 
-## 2.6.8 · Candidata a prévia
+## 2.6.8 · Preview 1
 
 - A reaplicação aguarda 15 segundos ao entrar no Windows. É possível pular a fila naquela entrada. Uma segunda instância não inicia a mesma fila em paralelo.
 - O app confere a entrada de inicialização após gravar ou remover a configuração.
 - O diagnóstico local registra cada etapa da última fila, com leituras do driver em placas NVIDIA compatíveis.
+- O perfil salva a versão do driver como texto para evitar arredondamentos. Perfis antigos com números inteiros continuam legíveis.
+- A fila avisa sobre conflitos com outros controladores antes de solicitar elevação. Nas GPUs NVIDIA com leitura disponível, também identifica divergências de versão do driver.
 
 ## 2.6.7 · Preview 1
 
