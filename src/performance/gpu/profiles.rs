@@ -294,6 +294,8 @@ struct Event {
     uptime_ms: u64,
     pid: u32,
     version: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    image_sha256: Option<String>,
     state: &'static str,
     profile: Option<String>,
     device: Option<String>,
@@ -348,6 +350,15 @@ impl Event {
             uptime_ms: uptime_ms(),
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION"),
+            // Local diagnostic only. Several release candidates can share a version.
+            image_sha256: if state == "queued" {
+                std::env::current_exe()
+                    .and_then(std::fs::read)
+                    .ok()
+                    .map(|image| crate::sha256_hex(&image))
+            } else {
+                None
+            },
             state,
             profile: p.map(Replay::summary),
             device: p.map(|s| s.device.key.chars().take(16).collect()),
@@ -891,6 +902,10 @@ mod tests {
         let events = crate::library::load::<Vec<serde_json::Value>>(REPORT)?;
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["state"], "queued");
+        assert_eq!(
+            events[0]["image_sha256"],
+            crate::sha256_hex(&std::fs::read(std::env::current_exe()?)?)
+        );
         assert!(events[0]["nvml"].is_null());
         login.suspend(&saved.target, true)?;
         assert!(login_queue(&read()?).is_empty());

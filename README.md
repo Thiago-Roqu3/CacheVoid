@@ -103,7 +103,7 @@ Em **Otimização do PC → GPU → Tweaks AMD Radeon • Registro**, clique em 
 
 Feche os jogos e outros controladores. Teste uma mudança por vez. **Salvar backup e aplicar** requer autorização do Windows e confirmação. As mudanças persistem para todas as contas. Reinicie após aplicar ou restaurar. A verificação confirma a gravação no Registro. O efeito depende do driver e pode envolver perda de qualidade, aumento de consumo ou instabilidade.
 
-Antes de trocar os ajustes ou atualizar o driver, use **Restaurar valores originais**. O backup em `HKLM\SOFTWARE\TR Tweaks\Radeon` é específico da placa e versão do driver. A restauração recupera os dados originais, remove os valores criados pelo app e preserva alterações externas divergentes. Se houver conflito, o backup fica disponível. A proteção térmica permanece intacta.
+Antes de trocar os ajustes ou atualizar o driver, use **Restaurar valores originais**. O backup em `HKLM\SOFTWARE\TR Tweaks\Radeon` é específico da placa e versão do driver. A restauração recupera os dados originais, remove os valores criados pelo app e preserva alterações externas divergentes. Se a subchave UMD ficar inacessível, a restauração ainda recupera os ajustes de energia disponíveis. Em caso de conflito ou recuperação parcial, o app mantém o backup para outra tentativa. A proteção térmica permanece intacta.
 
 #### Perfis por GPU e início do Windows
 
@@ -116,7 +116,7 @@ Antes de entrar no Windows, verifique se outro controlador de GPU, como o MSI Af
 
 Os perfis ficam em `%LOCALAPPDATA%\TR Tweaks\gpu-profiles.json`. O app grava a etapa confirmada e os limites para comparação. O processo elevado calcula os ajustes a partir do driver. A opção registra a entrada **TR Tweaks GPU** na inicialização da conta atual. A autorização do Windows continua obrigatória. O programa precisa permanecer aberto para monitorar a sessão.
 
-O diagnóstico da última fila de inicialização fica em `%LOCALAPPDATA%\TR Tweaks\gpu-login.json`. Ele contém versão, horário, tempo desde a inicialização do sistema e etapas da reaplicação. Em placas NVIDIA compatíveis inclui os offsets, os limites de potência, a temperatura e os alvos das ventoinhas lidos do driver. O estado `testing_target` indica que o teste chegou ao ajuste salvo. Só `active` confirma a ativação. A recusa pode ocorrer por desempenho abaixo de 95% da referência, economia inferior a 2% ou ganho de eficiência inferior a 2%. Use **Parar e restaurar** e mantenha o app aberto até a confirmação para registrar `restored`. O registro é local e serve apenas para diagnóstico.
+O diagnóstico da última fila de inicialização fica em `%LOCALAPPDATA%\TR Tweaks\gpu-login.json`. Ele contém versão, horário, tempo desde a inicialização do sistema e etapas da reaplicação. Quando o executável pode ser lido, a entrada `queued` registra seu SHA-256 em `image_sha256` para distinguir compilações da mesma versão. Em placas NVIDIA compatíveis inclui os offsets, os limites de potência, a temperatura e os alvos das ventoinhas lidos do driver. O estado `testing_target` indica que o teste chegou ao ajuste salvo. Só `active` confirma a ativação. A recusa pode ocorrer por desempenho abaixo de 95% da referência, economia inferior a 2% ou ganho de eficiência inferior a 2%. Use **Parar e restaurar** e mantenha o app aberto até a confirmação para registrar `restored`. O registro é local e serve apenas para diagnóstico.
 
 #### Automático combinado
 

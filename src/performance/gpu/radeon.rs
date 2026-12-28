@@ -371,34 +371,44 @@ struct Targets<'a> {
     umd: Option<Key>,
 }
 impl<'a> Targets<'a> {
-    fn new(root: &'a Key, edits: &[Edit]) -> Result<Self> {
+    fn new(root: &'a Key, edits: &[Edit]) -> Self {
+        // An update can make UMD unavailable. Fail preflight on apply,
+        // but keep the independent power settings recoverable on restore.
         let umd = if edits.iter().any(Edit::umd) {
-            Some(
-                Key::open(root.0, "UMD", KEY_QUERY_VALUE | KEY_SET_VALUE).map_err(|_| {
-                    Error::other("UMD indisponível neste driver. Confira a seleção.")
-                })?,
-            )
+            Key::open(root.0, "UMD", KEY_QUERY_VALUE | KEY_SET_VALUE).ok()
         } else {
             None
         };
-        Ok(Self { root, umd })
+        Self { root, umd }
     }
-    fn key(&self, e: &Edit) -> &Key {
+    fn key(&self, e: &Edit) -> Result<&Key> {
         if e.umd() {
-            self.umd.as_ref().expect("UMD opened for plan")
+            self.umd.as_ref().ok_or_else(|| {
+                Error::other(tr!(
+                    "UMD indisponível neste driver. Confira a seleção.",
+                    "UMD unavailable for this driver. Check your selection.",
+                    "UMD no disponible para este controlador. Revisa la selección."
+                ))
+            })
         } else {
-            self.root
+            Ok(self.root)
         }
     }
 }
 fn restore(root: &Key, store: &Key, id: &str, raw: &Value) -> Result<()> {
+    if store.get(id)?.as_ref() != Some(raw) {
+        return Err(conflict());
+    }
     let backup = Backup::parse(raw)?;
     let edits = backup.plan()?;
-    let keys = Targets::new(root, &edits)?;
+    let keys = Targets::new(root, &edits);
     // Recover interrupted writes too. Never overwrite a third-party change.
     let mut clean = true;
     for (e, old) in edits.iter().zip(&backup.before).rev() {
-        let key = keys.key(e);
+        let Ok(key) = keys.key(e) else {
+            clean = false;
+            continue;
+        };
         match key.get(e.name) {
             Ok(ref current) if current == old => {}
             Ok(Some(ref current)) if current == &e.value => {
@@ -409,19 +419,19 @@ fn restore(root: &Key, store: &Key, id: &str, raw: &Value) -> Result<()> {
     }
     if !clean {
         return Err(Error::other(tr!(
-            "Restauração parcial. Valores externos preservados. Backup mantido.",
-            "Partial restore. External values and backup preserved.",
-            "Restauración parcial. Se conservaron los valores externos y el respaldo."
+            "Restauração parcial. Há valores externos ou inacessíveis. Backup mantido.",
+            "Partial restore. Values changed or inaccessible. Backup retained.",
+            "Restauración parcial. Valores modificados o inaccesibles. Respaldo conservado."
         )));
     }
     store.replace(id, Some(raw), None)
 }
 fn apply(root: &Key, store: &Key, id: &str, selection: Selection) -> Result<()> {
     let edits = selection.edits()?;
-    let keys = Targets::new(root, &edits)?;
+    let keys = Targets::new(root, &edits);
     let before = edits
         .iter()
-        .map(|e| keys.key(e).get(e.name))
+        .map(|e| keys.key(e)?.get(e.name))
         .collect::<Result<Vec<_>>>()?;
     if edits
         .iter()
@@ -443,7 +453,10 @@ fn apply(root: &Key, store: &Key, id: &str, selection: Selection) -> Result<()> 
     store.replace(id, None, Some(&raw))?;
     check(unsafe { RegFlushKey(store.0) })?;
     for (e, old) in edits.iter().zip(&backup.before) {
-        if let Err(err) = keys.key(e).replace(e.name, old.as_ref(), Some(&e.value)) {
+        if let Err(err) = keys
+            .key(e)
+            .and_then(|key| key.replace(e.name, old.as_ref(), Some(&e.value)))
+        {
             restore(root, store, id, &raw)?;
             return Err(err);
         }
@@ -902,6 +915,78 @@ mod tests {
         assert!(store.get(id)?.is_none());
         assert!(umd.get("TFQ")?.is_none());
         assert!(root.get("DisableDMACopy")?.is_none());
+        Ok(())
+    }
+    #[test]
+    fn missing_umd_still_restores_power_and_keeps_backup() -> Result<()> {
+        let (_tmp, root, store) = sandbox()?;
+        // Recreate a partial driver installation after an interrupted apply.
+        let backup = Backup {
+            selection: full(),
+            before: vec![None; 17],
+        };
+        let raw = Value {
+            kind: REG_BINARY,
+            data: serde_json::to_vec(&backup)?,
+        };
+        store.replace("gpu", None, Some(&raw))?;
+        root.replace("EnableUlps", None, Some(&number(0)))?;
+        assert!(restore(&root, &store, "gpu", &raw).is_err());
+        assert!(root.get("EnableUlps")?.is_none());
+        assert_eq!(store.get("gpu")?.as_ref(), Some(&raw));
+        let _umd = Key::create(root.0, "UMD", REG_OPTION_VOLATILE)?;
+        restore(&root, &store, "gpu", &raw)?;
+        assert!(store.get("gpu")?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn wrong_device_backup_is_rejected_before_any_write() -> Result<()> {
+        let (_tmp, root, store) = sandbox()?;
+        let s = Selection {
+            mclk: 4000,
+            ..Default::default()
+        };
+        apply(&root, &store, "gpu-a", s)?;
+        let raw = store.get("gpu-a")?.unwrap();
+        assert!(restore(&root, &store, "gpu-b", &raw).is_err());
+        assert_eq!(root.get("PP_MCLKStutterModeThreshold")?, Some(number(4000)));
+        restore(&root, &store, "gpu-a", &raw)?;
+        Ok(())
+    }
+
+    #[test]
+    fn each_preset_roundtrips_in_isolation() -> Result<()> {
+        let (_tmp, root, store) = sandbox()?;
+        let umd = Key::create(root.0, "UMD", REG_OPTION_VOLATILE)?;
+        let groups = (0..GROUPS.len()).map(|i| {
+            let mut s = Selection::default();
+            s.groups[i] = true;
+            s
+        });
+        let mclk = MCLK.into_iter().map(|mclk| Selection {
+            mclk,
+            ..Default::default()
+        });
+        let main = (1..=3).map(|main3d| Selection {
+            main3d,
+            ..Default::default()
+        });
+        for s in groups.chain(mclk).chain(main) {
+            let selected = s.edits()?;
+            apply(&root, &store, "gpu", s)?;
+            let raw = store.get("gpu")?.unwrap();
+            for e in full().edits()? {
+                let key = if e.umd() { &umd } else { &root };
+                let expected = selected.iter().find(|t| t.name == e.name).map(|t| &t.value);
+                assert_eq!(key.get(e.name)?.as_ref(), expected);
+            }
+            restore(&root, &store, "gpu", &raw)?;
+            assert!(store.get("gpu")?.is_none());
+            for e in selected {
+                assert!((if e.umd() { &umd } else { &root }).get(e.name)?.is_none());
+            }
+        }
         Ok(())
     }
     #[test]

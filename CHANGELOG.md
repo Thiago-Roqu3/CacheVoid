@@ -3,6 +3,7 @@
 ## 2.6.8 · Preview 1
 
 - O painel de GPU inclui 12 ajustes opcionais do Registro para Radeon, com detecção da placa, confirmação e restauração por versão do driver.
+- A restauração confere o backup da Radeon selecionada antes de gravar e recupera os ajustes de energia disponíveis mesmo se a subchave UMD ficar inacessível.
 - A reaplicação aguarda pelo menos 15 segundos após a abertura do app e 90 segundos desde o início do Windows. É possível pular a fila naquela entrada. Uma segunda instância não inicia a mesma fila em paralelo.
 - Na abertura automática, o progresso e o resultado aparecem acima dos gráficos. A revalidação identifica qual critério de desempenho, consumo ou eficiência impediu a ativação.
 - O app confere a entrada de inicialização após gravar ou remover a configuração.
