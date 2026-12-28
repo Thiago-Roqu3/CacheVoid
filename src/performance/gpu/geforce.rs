@@ -49,6 +49,9 @@ fn parse_request(text: &str) -> Result<(Mode, &str)> {
     {
         return Err(io::ErrorKind::Unsupported.into());
     }
+    if !mode.enabled() {
+        return Err(io::ErrorKind::Unsupported.into());
+    }
     Ok((mode, id))
 }
 
@@ -616,6 +619,9 @@ impl Job {
         device: Option<Device>,
         replay: Option<Replay>,
     ) -> Result<Self> {
+        if !mode.enabled() {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         let intel = uuid.starts_with("IGCL-");
         let uuid = format!("{}:{uuid}", mode as i32);
         let key = getrandom::u64().map_err(|_| Error::other("RNG"))?;
@@ -921,7 +927,7 @@ impl Panel {
         for offer in &self.offers {
             ui.horizontal_wrapped(|ui| {
                 ui.label(offer.board.label());
-                for (mode, result) in &offer.modes {
+                for (mode, result) in offer.modes.iter().filter(|(mode, _)| mode.enabled()) {
                     let cap = result.as_ref().copied().unwrap_or(0);
                     let title = if result.is_ok() {
                         setting(
@@ -1180,10 +1186,15 @@ mod tests {
 #[test]
 fn only_named_modes_cross_uac() {
     for id in ["IGCL-1", "ADLX-a", "GPU-123"] {
-        assert_eq!(
-            parse_request(&format!("6:{id}")).unwrap(),
-            (Mode::Combined, id)
-        );
+        for mode in [Mode::Core, Mode::Memory, Mode::Combined] {
+            assert_eq!(
+                parse_request(&format!("{}:{id}", mode as i32))
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::Unsupported
+            );
+        }
+        assert_eq!(parse_request(&format!("3:{id}")).unwrap().0, Mode::Fan);
     }
     assert_eq!(parse_request("5:IGCL-1").unwrap().0, Mode::Efficiency);
     assert_eq!(parse_request("5:ADLX-a").unwrap().0, Mode::Efficiency);
@@ -1192,7 +1203,7 @@ fn only_named_modes_cross_uac() {
     assert!(parse_request("4:ADLX-test").is_err());
     assert!(parse_request("1:unknown").is_err());
     assert!(parse_request("150:GPU-123").is_err());
-    for mode in [Mode::Core, Mode::Memory, Mode::Undervolt, Mode::Fan] {
+    for mode in [Mode::Undervolt, Mode::Fan] {
         let input = format!("{}:IGCL-1", mode as i32);
         assert_eq!(parse_request(&input).unwrap(), (mode, "IGCL-1"));
     }

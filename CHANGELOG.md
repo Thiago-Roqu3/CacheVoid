@@ -4,7 +4,8 @@
 
 - O painel de GPU inclui 12 ajustes opcionais do Registro para Radeon, com detecção da placa, confirmação e restauração por versão do driver.
 - A restauração confere o backup da Radeon selecionada antes de gravar e recupera os ajustes de energia disponíveis mesmo se a subchave UMD ficar inacessível.
-- A reaplicação aguarda pelo menos 15 segundos após a abertura do app e 90 segundos desde o início do Windows. É possível pular a fila naquela entrada. Uma segunda instância não inicia a mesma fila em paralelo.
+- O overclock automático do núcleo e da VRAM e o modo combinado foram desativados. Perfis combinados anteriores permanecem salvos e ficam fora da fila.
+- A reaplicação dos perfis de eficiência aguarda pelo menos 15 segundos após a abertura do app e 90 segundos desde o início do Windows. É possível pular a fila naquela entrada. Uma segunda instância não inicia a mesma fila em paralelo.
 - Na abertura automática, o progresso e o resultado aparecem acima dos gráficos. A revalidação identifica qual critério de desempenho, consumo ou eficiência impediu a ativação.
 - O app confere a entrada de inicialização após gravar ou remover a configuração.
 - O diagnóstico local registra cada etapa da última fila, com leituras do driver em placas NVIDIA compatíveis.

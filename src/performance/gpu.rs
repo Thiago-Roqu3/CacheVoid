@@ -360,12 +360,11 @@ impl Panel {
             });
             ui.label(format!("{} • {state}", board.name));
             ui.horizontal_wrapped(|ui| {
-                for mode in amd::MODES.into_iter().chain([
-                    Mode::Combined,
-                    Mode::Efficiency,
-                    Mode::Fan,
-                    Mode::Reset,
-                ]) {
+                for mode in amd::MODES
+                    .into_iter()
+                    .chain([Mode::Combined, Mode::Efficiency, Mode::Fan, Mode::Reset])
+                    .filter(|mode| mode.enabled())
+                {
                     if ui
                         .add_enabled(board.allows(mode), egui::Button::new(mode_name(mode)))
                         .clicked()

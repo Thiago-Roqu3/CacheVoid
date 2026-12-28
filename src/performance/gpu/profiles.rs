@@ -261,9 +261,14 @@ fn validate(rows: &[Saved]) -> Result<()> {
     }
     Ok(())
 }
+impl Saved {
+    fn startup_enabled(&self) -> bool {
+        self.startup && self.target.mode().enabled()
+    }
+}
 fn login_queue(rows: &[Saved]) -> std::collections::VecDeque<Saved> {
     rows.iter()
-        .filter(|r| r.startup && !r.suspended)
+        .filter(|r| r.startup_enabled() && !r.suspended)
         .cloned()
         .collect()
 }
@@ -435,7 +440,7 @@ impl Manager {
             ));
         }
         crate::library::save(FILE, &rows)?;
-        if sync && let Err(e) = register(rows.iter().any(|r| r.startup)) {
+        if sync && let Err(e) = register(rows.iter().any(Saved::startup_enabled)) {
             crate::library::save(FILE, &self.rows)?;
             return Err(e);
         }
@@ -496,6 +501,9 @@ impl Manager {
         };
         if self.queue.is_empty() {
             self.login_after = None;
+        }
+        if !row.target.mode().enabled() {
+            return Err(io::ErrorKind::Unsupported.into());
         }
         // Persist the interruption marker BEFORE asking for elevation.
         self.suspend(&row.target, true)?;
@@ -592,7 +600,7 @@ impl Manager {
                 let enabled = self
                     .rows
                     .iter()
-                    .any(|r| r.target.device.key == device.key && r.startup);
+                    .any(|r| r.target.device.key == device.key && r.startup_enabled());
                 let result = Replay::chosen(device, job.mode, job.bytes, &job.levels, i).and_then(
                     |target| {
                         self.save(Saved {
@@ -615,7 +623,15 @@ impl Manager {
         let can_apply = jobs.is_empty() && !self.waiting();
         for (i, row) in self.rows.iter().enumerate() {
             ui.label(format!("{} • {}", row.name, row.target.summary()));
-            if row.suspended && !jobs.iter().any(|j| j.replay.as_ref() == Some(&row.target)) {
+            let supported = row.target.mode().enabled();
+            if !supported {
+                ui.weak(tr!(
+                    "Perfil combinado preservado. Overclock desativado nesta versão.",
+                    "Combined profile retained. Overclocking is disabled in this version.",
+                    "Perfil combinado conservado. Overclock desactivado en esta versión."
+                ));
+            } else if row.suspended && !jobs.iter().any(|j| j.replay.as_ref() == Some(&row.target))
+            {
                 ui.colored_label(
                     super::super::IRIS,
                     tr!(
@@ -627,29 +643,31 @@ impl Manager {
             }
             ui.horizontal_wrapped(|ui| {
                 let mut enabled = row.startup;
-                if ui
-                    .checkbox(
-                        &mut enabled,
-                        tr!(
-                            "Reaplicar ao entrar no Windows",
-                            "Reapply at Windows sign-in",
-                            "Reaplicar al iniciar Windows"
-                        ),
-                    )
-                    .changed()
+                if (supported || enabled)
+                    && ui
+                        .checkbox(
+                            &mut enabled,
+                            tr!(
+                                "Reaplicar ao entrar no Windows",
+                                "Reapply at Windows sign-in",
+                                "Reaplicar al iniciar Windows"
+                            ),
+                        )
+                        .changed()
                 {
                     change = Some((i, Some(enabled)));
                 }
-                if ui
-                    .add_enabled(
-                        can_apply,
-                        egui::Button::new(tr!(
-                            "Revalidar e aplicar",
-                            "Validate and apply",
-                            "Validar y aplicar"
-                        )),
-                    )
-                    .clicked()
+                if supported
+                    && ui
+                        .add_enabled(
+                            can_apply,
+                            egui::Button::new(tr!(
+                                "Revalidar e aplicar",
+                                "Validate and apply",
+                                "Validar y aplicar"
+                            )),
+                        )
+                        .clicked()
                 {
                     self.queue.push_back(row.clone());
                 }
@@ -754,9 +772,9 @@ mod tests {
         let path = std::env::var_os("TR_TEST_PROFILE_FILE").ok_or_else(changed)?;
         let rows: Vec<Saved> = serde_json::from_slice(&std::fs::read(path)?)?;
         validate(&rows)?;
-        let queue = login_queue(&rows);
-        assert_eq!(queue.len(), 1);
-        let target = &queue[0].target;
+        assert_eq!(rows.len(), 1);
+        let target = &rows[0].target;
+        assert!(target.combined && login_queue(&rows).is_empty());
         efficiency::check_controller()?;
         let driver = Driver::open()?;
         let card = driver
@@ -863,8 +881,29 @@ mod tests {
         assert!(Replay::chosen(gpu("GPU-"), Mode::Combined, false, &[100, 95], 2).is_err());
     }
     #[test]
+    fn old_combined_profiles_are_preserved_but_cannot_launch() -> Result<()> {
+        let mut rows = [row("GPU-"), row("ADLX-"), row("IGCL-")];
+        for r in &mut rows {
+            r.startup = true;
+        }
+        crate::library::save(FILE, &rows)?;
+        assert!(login_queue(&read()?).is_empty());
+        assert!(!rows.iter().any(Saved::startup_enabled));
+        let mut manager = Manager::default();
+        manager.load(false);
+        for r in &rows {
+            manager.queue.push_back(r.clone());
+            assert!(matches!(manager.launch_next(),Err(e) if e.kind()==io::ErrorKind::Unsupported));
+        }
+        assert_eq!(read()?, rows);
+        Ok(())
+    }
+    #[test]
     fn login_is_per_device_and_skips_interrupted_validation() {
         let mut rows = [row("GPU-"), row("ADLX-"), row("IGCL-")];
+        rows[0].target.combined = false;
+        rows[1].target.combined = false;
+        rows[2].startup = true;
         validate(&rows).unwrap();
         assert!(login_queue(&rows).is_empty());
         rows[0].startup = true;
@@ -889,6 +928,7 @@ mod tests {
     #[test]
     fn login_waits_once_and_a_second_instance_cannot_launch_the_same_queue() -> Result<()> {
         let mut saved = row("IGCL-");
+        saved.target.combined = false;
         saved.startup = true;
         crate::library::save(FILE, &[&saved])?;
         let mut login = Manager::default();
@@ -916,6 +956,7 @@ mod tests {
     #[test]
     fn an_ordinary_launch_never_queues_a_profile() -> Result<()> {
         let mut saved = row("ADLX-");
+        saved.target.combined = false;
         saved.startup = true;
         crate::library::save(FILE, &[saved])?;
         let mut manual = Manager::default();

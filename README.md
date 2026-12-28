@@ -105,9 +105,11 @@ Feche os jogos e outros controladores. Teste uma mudança por vez. **Salvar back
 
 Antes de trocar os ajustes ou atualizar o driver, use **Restaurar valores originais**. O backup em `HKLM\SOFTWARE\TR Tweaks\Radeon` é específico da placa e versão do driver. A restauração recupera os dados originais, remove os valores criados pelo app e preserva alterações externas divergentes. Se a subchave UMD ficar inacessível, a restauração ainda recupera os ajustes de energia disponíveis. Em caso de conflito ou recuperação parcial, o app mantém o backup para outra tentativa. A proteção térmica permanece intacta.
 
-#### Perfis por GPU e início do Windows
+#### Perfis de eficiência e início do Windows
 
-1. Em **Otimização do PC → GPU**, execute **Automático combinado** ou **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
+O overclock automático do núcleo e da VRAM e o modo combinado estão desativados na 2.6.8. O app preserva perfis combinados antigos, mas não os aplica. Você pode excluí-los ou desmarcar uma inicialização antiga. Se a entrada do Windows ainda apontar para uma versão portátil anterior, desmarque a opção antes de trocar de executável. Salvar um novo perfil de eficiência substitui o perfil anterior da mesma placa.
+
+1. Em **Otimização do PC → GPU**, execute **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
 2. Para iniciar o TR Tweaks ao entrar na sua conta, marque **Reaplicar ao entrar no Windows** no perfil desejado. A opção vem desativada. Na versão portátil, deixe o executável em uma pasta local fixa. Se mudar o arquivo de lugar, desmarque e marque a opção novamente no novo local.
 3. Ao entrar no Windows, o TR Tweaks mostra os ajustes acima dos gráficos. Ele pede autorização depois de pelo menos 15 segundos de espera e 90 segundos de atividade do Windows. Use **Pular nesta entrada** para cancelar a fila sem desligar a opção. Para prosseguir, autorize a operação pelo UAC e confirme a medição. O app verifica a identidade da GPU, a versão do driver, a faixa de potência e os controles necessários. Mede a referência e testa os passos até a etapa salva. Só mantém essa etapa se o ganho for confirmado novamente. Em computadores com várias GPUs, os testes ocorrem em sequência.
 4. Use **Parar e restaurar** para encerrar a sessão. Desmarque a opção para desativar o início automático ou use **Excluir perfil** para remover o perfil depois da sessão. Se uma tentativa for interrompida ou falhar, a reaplicação fica suspensa. Use **Revalidar e aplicar** para tentar novamente. Após troca de driver, execute uma nova varredura e salve o novo resultado.
@@ -117,22 +119,6 @@ Antes de entrar no Windows, verifique se outro controlador de GPU, como o MSI Af
 Os perfis ficam em `%LOCALAPPDATA%\TR Tweaks\gpu-profiles.json`. O app grava a etapa confirmada e os limites para comparação. O processo elevado calcula os ajustes a partir do driver. A opção registra a entrada **TR Tweaks GPU** na inicialização da conta atual. A autorização do Windows continua obrigatória. O programa precisa permanecer aberto para monitorar a sessão.
 
 O diagnóstico da última fila de inicialização fica em `%LOCALAPPDATA%\TR Tweaks\gpu-login.json`. Ele contém versão, horário, tempo desde a inicialização do sistema e etapas da reaplicação. Quando o executável pode ser lido, a entrada `queued` registra seu SHA-256 em `image_sha256` para distinguir compilações da mesma versão. Em placas NVIDIA compatíveis inclui os offsets, os limites de potência, a temperatura e os alvos das ventoinhas lidos do driver. O estado `testing_target` indica que o teste chegou ao ajuste salvo. Só `active` confirma a ativação. A recusa pode ocorrer por desempenho abaixo de 95% da referência, economia inferior a 2% ou ganho de eficiência inferior a 2%. Use **Parar e restaurar** e mantenha o app aberto até a confirmação para registrar `restored`. O registro é local e serve apenas para diagnóstico.
-
-#### Automático combinado
-
-Em **Otimização do PC → GPU**, consulte as placas e escolha **Automático combinado**. Salve o trabalho, exporte seu perfil e feche outras ferramentas de ajuste. A opção exige que os quatro controles estejam disponíveis na mesma placa, com leitura de volta pelo driver. GPUs integradas com memória compartilhada ficam fora do modo combinado. Os ajustes individuais continuam disponíveis conforme o suporte do driver.
-
-O app mede o perfil original e testa até quatro combinações. A cada etapa, aumenta o núcleo em 15 MHz, sobe um passo de VRAM e reduz o limite de potência da GPU em até 20% no total. Mantém a ventilação sob controle durante os ajustes. A tensão fica inalterada.
-
-| Driver | Núcleo e VRAM | Ventilação |
-|---|---|---|
-| NVIDIA NVML | Núcleo até +60 MHz e offsets de memória de +14, +30, +44 e +60 MHz | Alvos de 75%, 85% e 100% conforme a temperatura |
-| AMD ADLX | Limites máximos de núcleo e VRAM até +60 MHz nas dedicadas com as duas interfaces manuais compatíveis | Aumenta o mínimo e preserva a curva do driver |
-| Intel IGCL | Núcleo até +60 MHz e até quatro passos de VRAM de 50 MT/s ou 0,05 GB/s em dedicadas compatíveis | Alvos de 75%, 85% e 100% conforme a temperatura |
-
-Cada rodada mede cálculos Direct3D e confere blocos de 32 MiB de memória. Após dois segundos de aquecimento, exige 13 leituras seguidas com uso de pelo menos 50% e calcula as medianas de desempenho e consumo. O app repete a combinação com melhor desempenho por watt entre as aprovadas. Nas duas medições, exige pelo menos 95% do desempenho original, 2% de economia e 2% de ganho por watt. O teste sintético não garante FPS nem estabilidade em todos os jogos.
-
-A medição para aos 72 °C. Sem ganho confirmado, ao cancelar, ao sair ou aos 78 °C em sessão ativa, o app tenta restaurar os quatro controles, inclusive quando uma restauração falha. Um ajuste externo divergente é preservado. Se houver falha ou travamento, confira o perfil no driver. Na Intel, a VRAM pode ficar pendente até reiniciar. Nesse caso, o app solicita o valor original, interrompe a varredura e recomenda conferir a configuração antes da reinicialização. Validação física em AMD e Intel pendente.
 
 #### Eficiência automática em GPUs NVIDIA, AMD e Intel
 
@@ -154,15 +140,12 @@ A melhor opção precisa preservar pelo menos 95% do desempenho, reduzir o consu
 
 Use **Consultar NVIDIA / Intel** ou, na seção AMD, **Consultar GPUs compatíveis**. Confira o modelo e escolha um ajuste por vez. Os botões indicam os limites da tentativa. Uma consulta bem-sucedida não garante que o driver aceitará a gravação. Autorize o Windows e confirme os riscos. Use **Parar e restaurar** para encerrar e aguarde a verificação.
 
-| Driver | Núcleo e memória | Undervolt | Ventoinha |
-| --- | --- | --- | --- |
-| NVIDIA NVML | Núcleo P0 em passos de 15 MHz até +60 MHz. VRAM com offsets NVML de +14, +30, +44 e +60 MHz | Indisponível pela interface usada | Perfil crescente por temperatura |
-| AMD ADLX | Modos automáticos do fabricante. VRAM apenas em dedicada | Modo automático se o driver oferecer | Elevação do mínimo em cerca de 10% da faixa, respeitando os passos do driver |
-| Intel IGCL | Núcleo até +60 MHz. VRAM dedicada em passos de 50 MT/s ou 0,05 GB/s conforme a unidade do driver, até quatro passos | Limite de tensão em passos negativos de 5 mV até −20 mV, somente se a faixa permitir | Perfil crescente por temperatura |
+| Driver | Undervolt | Ventoinha |
+| --- | --- | --- |
+| NVIDIA NVML | Indisponível pela interface usada | Perfil crescente por temperatura |
+| AMD ADLX | Modo automático se o driver oferecer | Elevação do mínimo em cerca de 10% da faixa, respeitando os passos do driver |
+| Intel IGCL | Limite de tensão em passos negativos de 5 mV até −20 mV, somente se a faixa permitir | Perfil crescente por temperatura |
 
-- **VRAM GeForce** · Os valores exibidos são os offsets solicitados ao driver. Na RTX 4060 testada, +60 MHz de offset NVML equivalem a cerca de +30 MHz no clock de memória informado pelo driver. O app usa valores pares para evitar arredondamento de offsets ímpares.
-- **Overclock individual NVIDIA e Intel** · A varredura verifica os cálculos Direct3D em relação à CPU, primeiro no estado original e depois em cada etapa. Exige 12 amostras consecutivas sob carga de pelo menos 50% em até 24 tentativas por etapa. Na NVIDIA também exige P0. O teste de VRAM compara blocos de 32 MiB, sem cobrir toda a memória. Não há garantia de estabilidade. A subida para aos 72 °C.
-- **Intel** · A leitura nativa usa DXGI e WDDM. Alguns controladores de memória adiam a gravação até reiniciar o dispositivo ou o PC. Se isso ocorrer, a varredura para e o app solicita o valor original. A mudança pendente pode não aparecer na leitura atual. Confira no software Intel antes de reiniciar. O app não reinicia o dispositivo.
 - **Ventoinhas NVIDIA e Intel** · Requerem controle automático inicial. O app solicita pelo menos 75%, sobe para 85% a 60 °C e 100% a 68 °C, sem reduzir o alvo durante a sessão. O pedido ao driver não comprova rotação física. A parada tenta restaurar o modo automático de cada canal. Na AMD, o app preserva a curva do driver e altera apenas o mínimo quando suportado.
 - **Ajustes individuais AMD** · Os modos automáticos exigem perfil de fábrica. O ADLX controla a varredura. A parada aguarda o retorno do driver antes de tentar restaurar. Se a operação ultrapassar cinco minutos, confira o estado no AMD Software. **Restaurar padrão AMD** não recupera perfis personalizados.
 - **Proteções** · Feche outros controladores e restaure os perfis originais antes de iniciar. O processo de ajuste monitora a temperatura da GPU mesmo com o gráfico pausado. A 78 °C, na perda de telemetria, ao parar ou fechar o app, tenta restaurar o estado original. A temperatura da GPU não mede necessariamente a temperatura da memória. Falhas de energia, travamentos e alterações externas podem impedir a restauração. Confira os valores no driver antes de repetir. A reaplicação ao entrar no Windows exige adesão por GPU e nova validação.

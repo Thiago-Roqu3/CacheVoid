@@ -19,6 +19,16 @@ pub enum Mode {
     Efficiency = 5,
     Combined = 6,
 }
+impl Mode {
+    // Keep previous profile formats readable and ADLX reset available.
+    // The same allowlist applies to discovery, saved profiles and UAC.
+    pub(super) fn enabled(self) -> bool {
+        matches!(
+            self,
+            Self::Undervolt | Self::Fan | Self::Efficiency | Self::Reset
+        )
+    }
+}
 pub const MODES: [Mode; 3] = [Mode::Core, Mode::Memory, Mode::Undervolt];
 #[derive(Clone, PartialEq, Debug)]
 pub struct Board {
@@ -170,6 +180,9 @@ fn service() -> &'static Sender<Request> {
     })
 }
 pub fn run(action: Option<(Board, Mode)>) -> Result<Vec<Board>> {
+    if action.as_ref().is_some_and(|(_, mode)| !mode.enabled()) {
+        return Err("AMD • modo indisponível".into());
+    }
     let (tx, rx) = mpsc::channel();
     service()
         .send(Request::Tune(action, tx))
@@ -254,6 +267,9 @@ fn measure(helper: &AdlxHelper) -> Result<Vec<Reading>> {
 static UNCERTAIN: AtomicBool = AtomicBool::new(false);
 pub(super) fn session(key: &str, mode: Mode, w: &super::geforce::Worker) -> std::io::Result<()> {
     use std::io::Error;
+    if !mode.enabled() {
+        return Err(std::io::ErrorKind::Unsupported.into());
+    }
     let h = AdlxHelper::new().map_err(|_| Error::other("ADLX"))?;
     let list = tune(&h, None, None).map_err(Error::other)?;
     let b = list
