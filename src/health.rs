@@ -1,6 +1,6 @@
 use crate::{
-    DIM, RED, T, egui, localized, shell,
-    ui::{CARD, CYAN, bold, frame, icon},
+    T, egui, localized, shell,
+    ui::{bold, frame, icon},
 };
 use std::{
     path::Path,
@@ -77,6 +77,7 @@ fn drive_letter(path: &Path) -> Option<char> {
 
 impl Panel {
     pub fn show(&mut self, ui: &mut egui::Ui, path: &Path) {
+        let colors = crate::ui::palette(ui);
         let Some(letter) = drive_letter(path) else {
             return;
         };
@@ -100,11 +101,10 @@ impl Panel {
         if matches!(self.result, Some((_, Ok(None)))) {
             return;
         }
-        ui.add_space(6.);
-        frame(CARD, 12).corner_radius(16.).show(ui, |ui| {
+        frame(colors.card, 10).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
-                ui.label(T::new("\u{eda2}").font(icon(18.)).color(CYAN));
+                ui.label(T::new("\u{eda2}").font(icon(18.)).color(colors.accent));
                 let Some((at, result)) = &self.result else {
                     crate::ui::motion::loading(ui);
                     ui.weak(localized!(
@@ -130,36 +130,28 @@ impl Panel {
                         .font(bold(15.)),
                 );
                 let (color, label) = match h.status {
-                    0 => (CYAN, localized!("Saudável", "Healthy", "Saludable")),
-                    1 => (
-                        egui::Color32::from_rgb(255, 182, 106),
-                        localized!("Atenção", "Warning", "Atención"),
+                    0 => (colors.mint, localized!("Saudável", "Healthy", "Saludable")),
+                    1 => (colors.amber, localized!("Atenção", "Warning", "Atención")),
+                    2 => (colors.danger, localized!("Crítico", "Unhealthy", "Crítico")),
+                    _ => (
+                        colors.muted,
+                        localized!("Desconhecida", "Unknown", "Desconocida"),
                     ),
-                    2 => (RED, localized!("Crítico", "Unhealthy", "Crítico")),
-                    _ => (DIM, localized!("Desconhecida", "Unknown", "Desconocida")),
                 };
                 ui.colored_label(color, label);
                 if let Some(t) = h.temperature.filter(|t| (1..=150).contains(t)) {
                     ui.label(format!("  ·  {t} °C"));
                 }
-                ui.label(format!("{} · Firmware {}", h.bus, h.firmware));
-                if let Some(on) = h.trim {
-                    ui.label(if on {
-                        localized!("TRIM permitido", "TRIM allowed", "TRIM permitido")
-                    } else {
-                        localized!("TRIM desativado", "TRIM disabled", "TRIM desactivado")
-                    });
-                }
-                if let (Some(free), Some(total)) = (h.free, h.total) {
-                    ui.weak(format!(
-                        "{} / {}",
-                        crate::amount(free),
-                        crate::amount(total)
+                if let Some(w) = h.wear.filter(|w| *w <= 100) {
+                    ui.label(localized!(
+                        "  ·  Desgaste {w}%",
+                        "  ·  Wear {w}%",
+                        "  ·  Desgaste {w}%"
                     ));
                 }
                 if h.status != 0 || h.wear.is_some_and(|w| (90..=100).contains(&w)) {
                     ui.colored_label(
-                        crate::RED,
+                        colors.danger,
                         localized!(
                             "Faça backup e confira o diagnóstico do fabricante.",
                             "Back up and check manufacturer diagnostics.",
@@ -178,16 +170,26 @@ impl Panel {
                 {
                     let _ = std::process::Command::new(exe).spawn();
                 }
-                if let Some(w) = h.wear.filter(|w| *w <= 100) {
-                    ui.label(localized!(
-                        "  ·  Desgaste {w}%",
-                        "  ·  Wear {w}%",
-                        "  ·  Desgaste {w}%"
-                    ));
-                }
+                ui.menu_button(localized!("Detalhes", "Details", "Detalles"), |ui| {
+                    ui.set_min_width(210.);
+                    ui.label(format!("{} · Firmware {}", h.bus, h.firmware));
+                    if let Some(on) = h.trim {
+                        ui.label(if on {
+                            localized!("TRIM permitido", "TRIM allowed", "TRIM permitido")
+                        } else {
+                            localized!("TRIM desativado", "TRIM disabled", "TRIM desactivado")
+                        });
+                    }
+                    if let (Some(free), Some(total)) = (h.free, h.total) {
+                        ui.weak(format!(
+                            "{} / {}",
+                            crate::amount(free),
+                            crate::amount(total)
+                        ));
+                    }
+                });
             });
         });
-        ui.add_space(6.);
     }
 }
 

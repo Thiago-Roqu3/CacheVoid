@@ -2,7 +2,7 @@ use super::{Report, report};
 use crate::{
     egui, library, localized,
     performance::system_file,
-    ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
+    ui::{bold, button, frame, motion},
 };
 use std::{
     io,
@@ -224,21 +224,19 @@ fn balanced_review(
     ))
 }
 
+fn power_lock() -> io::Result<std::fs::File> {
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .share_mode(0)
+        .open(library::data("power.lock")?)
+}
+
 pub(crate) fn balanced(
     expected: Option<&crate::performance::advanced::Review>,
 ) -> io::Result<crate::performance::advanced::Review> {
-    let _guard = if expected.is_some() {
-        Some(
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create(true)
-                .truncate(false)
-                .share_mode(0)
-                .open(library::data("power.lock")?)?,
-        )
-    } else {
-        None
-    };
+    let _guard = expected.map(|_| power_lock()).transpose()?;
     let p = plans()?;
     let old = library::load_optional::<String>(BALANCED_BACKUP, 128)?;
     let view = balanced_review(&p, old.as_deref())?;
@@ -277,12 +275,7 @@ pub(crate) fn run_plan(hash: &str, restore: bool) -> io::Result<()> {
     apply_plan(view, restore).map(|_| ())
 }
 fn apply_plan(view: Plans, restore: bool) -> io::Result<Plans> {
-    let _lock = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .share_mode(0)
-        .open(library::data("power.lock")?)?;
+    let _lock = power_lock()?;
     if plans()? != view {
         return Err(io::Error::other("Revisão desatualizada"));
     }
@@ -481,6 +474,7 @@ impl Energy {
     }
 
     fn review(&mut self, ui: &egui::Ui, first: bool) -> bool {
+        let colors = crate::ui::palette(ui);
         let Some(view) = &self.state else {
             return false;
         };
@@ -495,11 +489,11 @@ impl Energy {
                 Action::Activate(id)=>view.name(id),
                 _ => MAX_PLAN,
             };
-            ui.colored_label(CYAN, format!("{}  →  {dest}", view.name(&view.current)));
+            ui.colored_label(colors.accent, format!("{}  →  {dest}", view.name(&view.current)));
             if !matches!(action, Action::Restore(_)) {
                 ui.label(warning());
                 if view.limit==0 {
-                    ui.colored_label(CYAN, localized!(
+                    ui.colored_label(colors.accent, localized!(
                         "O Windows limita CPMinCores a 0%. A correção altera esse limite global para 100% e pode exigir administrador.",
                         "Windows caps CPMinCores at 0%. This changes the system-wide limit to 100% and may require administrator rights.",
                         "Windows limita CPMinCores al 0%. La corrección cambia el límite global al 100% y puede requerir administrador."
@@ -576,6 +570,7 @@ impl Energy {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         self.poll(ui);
         motion::banner(
             ui,
@@ -586,7 +581,7 @@ impl Energy {
                 "Maximum performance",
                 "Máximo rendimiento"
             ),
-            IRIS,
+            colors.violet,
         );
         if self.job.is_some() {
             ui.horizontal(|ui| {
@@ -615,7 +610,7 @@ impl Energy {
             });
         });
         if !self.msg.is_empty() {
-            ui.colored_label(crate::RED, &self.msg);
+            ui.colored_label(colors.danger, &self.msg);
         }
         let interval = std::time::Duration::from_secs(1);
         if self.sampled.is_none_or(|last| last.elapsed() >= interval) {
@@ -633,7 +628,7 @@ impl Energy {
                 ));
             }
             let available = total - parked;
-            ui.colored_label(if parked==0 {CYAN} else {egui::Color32::from_rgb(255,190,96)},localized!(
+            ui.colored_label(if parked==0 {colors.accent} else {colors.amber},localized!(
                 "{available}/{total} processadores lógicos disponíveis   ·   {parked} estacionados",
                 "{available}/{total} logical processors unparked   ·   {parked} parked",
                 "{available}/{total} procesadores lógicos disponibles   ·   {parked} aparcados"
@@ -647,14 +642,18 @@ impl Energy {
         }
         if let Some(rows) = self.cpu {
             ui.add_space(10.);
-            frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
+            frame(colors.card, 16).corner_radius(18.).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 egui::Grid::new("cpu-plan")
-                    .spacing(egui::vec2(28., 8.))
+                    .min_col_width((ui.available_width() - 56.) / 3.)
+                    .spacing(egui::vec2(28., 4.))
                     .show(ui, |ui| {
                         ui.strong("CPU");
-                        ui.colored_label(CYAN, localized!("Tomada", "AC", "Corriente"));
-                        ui.colored_label(CYAN, localized!("Bateria", "Battery", "Batería"));
+                        ui.colored_label(colors.accent, localized!("Tomada", "AC", "Corriente"));
+                        ui.colored_label(
+                            colors.accent,
+                            localized!("Bateria", "Battery", "Batería"),
+                        );
                         ui.end_row();
                         for (i, label) in [
                             localized!("Estado mínimo", "Minimum state", "Estado mínimo"),
@@ -693,12 +692,12 @@ impl Energy {
             ui.add_space(10.);
         }
         let Some(view) = &self.state else { return };
-        frame(CARD, 16).corner_radius(18.).show(ui, |ui| {
+        frame(colors.card, 16).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
                 egui::RichText::new(view.name(&view.current))
                     .font(bold(20.))
-                    .color(CYAN),
+                    .color(colors.accent),
             )
             .on_hover_text(&view.current);
             let action = view.action();
@@ -715,10 +714,10 @@ impl Energy {
             ui.add_space(6.);
             match action {
                 Action::Active => {
-                    ui.colored_label(CYAN, action.label());
+                    ui.colored_label(colors.accent, action.label());
                 }
                 Action::Conflict => {
-                    ui.colored_label(crate::RED, action.label());
+                    ui.colored_label(colors.danger, action.label());
                 }
                 _ => {
                     if ui.add(button(&action.label(), true)).clicked() {

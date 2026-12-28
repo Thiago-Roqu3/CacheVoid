@@ -1,7 +1,4 @@
-use crate::{
-    egui, library, localized,
-    ui::{CYAN, button},
-};
+use crate::{egui, library, localized, ui::button};
 use serde::{Deserialize, Serialize};
 use std::{io, os::windows::fs::OpenOptionsExt};
 use windows_sys::Win32::System::Registry::*;
@@ -323,12 +320,16 @@ pub(crate) fn advanced_user(
             s.name == name
                 && matches!(
                     name,
-                    "AutoGameModeEnabled" | "AllowAutoGameMode" | "AppCaptureEnabled"
+                    "AutoGameModeEnabled"
+                        | "AllowAutoGameMode"
+                        | "AppCaptureEnabled"
+                        | "DirectXUserGlobalSettings"
                 )
         })
         .ok_or(io::ErrorKind::InvalidInput)?;
     let row = read_row(s)?;
     let number = |state: &State| match state {
+        Some(Value::Text(v)) if matches!(s.target, Target::Windowed) => Ok(format!("{v:?}")),
         Some(Value::Number(v)) => Ok(v.to_string()),
         None => Ok("—".to_string()),
         _ => Err(incompatible()),
@@ -475,6 +476,7 @@ impl Preferences {
         self.review = false;
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         let previous = self.computer;
         let old_query = self.query.clone();
         if !self.review {
@@ -518,7 +520,7 @@ impl Preferences {
         }
 
         if let Some(warning) = &self.interrupted {
-            ui.colored_label(crate::RED, warning);
+            ui.colored_label(colors.danger, warning);
             if ui
                 .button(localized!(
                     "Revisei o lote • Manter os backups",
@@ -569,7 +571,7 @@ impl Preferences {
             }
         });
         let count = self.selected.iter().filter(|b| **b).count();
-        crate::ui::frame(egui::Color32::from_rgb(15, 24, 30), 10)
+        crate::ui::frame(colors.card, 10)
             .corner_radius(16.)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -591,7 +593,7 @@ impl Preferences {
                     ui.label(
                         egui::RichText::new(text)
                             .font(crate::ui::bold(15.))
-                            .color(CYAN),
+                            .color(colors.accent),
                     );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.review {
@@ -712,6 +714,7 @@ impl Preferences {
     }
 
     fn list(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         for msg in &self.report {
             ui.label(msg);
         }
@@ -749,7 +752,7 @@ impl Preferences {
                 String::new()
             };
             let key = format!(r"HKCU\{}\{}", setting.path, setting.name);
-            crate::ui::frame(crate::ui::CARD, 10)
+            crate::ui::frame(colors.card, 10)
                 .corner_radius(14.)
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -758,20 +761,20 @@ impl Preferences {
                         if self.review {
                             ui.label(label);
                             ui.colored_label(
-                                CYAN,
+                                colors.accent,
                                 format!("{} → {}", display(&r.current), display(dest)),
                             );
                         } else if r.restore.is_none() && &r.current == dest {
                             ui.label(
                                 egui::RichText::new("\u{e73e}")
                                     .font(crate::ui::icon(14.))
-                                    .color(CYAN),
+                                    .color(colors.accent),
                             );
                             ui.label(label).on_hover_text(&key);
                             ui.weak(localized!("Já aplicado", "Already applied", "Ya aplicado"));
                         } else {
                             if setting.manual() && r.restore.is_none() {
-                                ui.colored_label(crate::ui::IRIS, "Manual");
+                                ui.colored_label(colors.violet, "Manual");
                             }
                             ui.checkbox(&mut self.selected[i], label)
                                 .on_hover_text(format!(

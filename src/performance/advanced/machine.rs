@@ -25,6 +25,44 @@ pub(crate) enum Machine {
     Cache,
 }
 
+#[derive(Deserialize)]
+pub(super) struct AgentReport {
+    active: Option<bool>,
+    values: std::collections::BTreeMap<String, bool>,
+    failure: String,
+    pub(super) details: String,
+}
+impl AgentReport {
+    pub(super) fn read(mode: &str) -> io::Result<Self> {
+        let json = shell::with_input(include_str!("report.ps1"), mode)?;
+        Ok(serde_json::from_str(&json)?)
+    }
+    fn value(&self, item: Machine) -> io::Result<Option<u32>> {
+        if item.registry() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        if self.active == Some(false) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                tr!(
+                    "SysMain fora do modo automático ativo. Ajuste preservado.",
+                    "SysMain is not running in automatic mode. Setting kept.",
+                    "SysMain no está activo en modo automático. Se conserva el ajuste."
+                ),
+            ));
+        }
+        if !self.failure.is_empty() {
+            return Err(io::Error::other(self.failure.clone()));
+        }
+        if self.active == Some(true)
+            && let Some(&v) = self.values.get(item.key())
+        {
+            return Ok(Some(u32::from(v)));
+        }
+        Err(io::Error::other(format!("Get-MMAgent · {} ?", item.key())))
+    }
+}
+
 impl Machine {
     pub(super) fn key(self) -> &'static str {
         match self {
@@ -43,11 +81,10 @@ impl Machine {
         if self.registry() {
             return read(HKLM, MEMORY, self.key());
         }
-        let result = shell::with_input(
-            "$k=$env:TRTWEAKS_INPUT; $v=(Get-MMAgent).$k; if($v -isnot [bool]){throw 'MMAgent'}; ConvertTo-Json -InputObject $v",
-            self.key(),
-        )?;
-        Ok(Some(u32::from(serde_json::from_str::<bool>(&result)?)))
+        AgentReport::read("State")?.value(self)
+    }
+    pub(super) fn preview(self, report: &AgentReport) -> io::Result<Review> {
+        self.review(report.value(self)?, read(HKLM, BACKUP, self.key())?)
     }
     fn change(self, before: u32, after: u32) -> io::Result<()> {
         if self.registry() {
@@ -300,6 +337,7 @@ mod tests {
     fn simulated_agent_and_memory_guard() {
         let script=r#"
             $script:data=@{}
+            function Get-Service { [pscustomobject]@{Status='Running';StartType='Automatic'} }
             function Get-MMAgent { $script:data }
             function Get-CimInstance {param($ClassName)
                 [pscustomobject]@{Capacity=16GB;FreePhysicalMemory=$script:available;TotalVisibleMemorySize=10000}
@@ -338,8 +376,28 @@ mod tests {
             $failed=$false
             try { Invoke-TestSetting 'MemoryCompression' $false } catch { $failed=$true }
             if (!$failed -or $script:data['MemoryCompression']) {throw 'capacity'}
+            function Get-Service { [pscustomobject]@{Status='Stopped';StartType='Manual'} }
+            $failed=$false
+            try { Invoke-TestSetting 'PageCombining' $false } catch { $failed=$true }
+            if (!$failed -or $script:data['PageCombining']) {throw 'SysMain'}
             [Console]::Write('verified')
         "#.replace("__AGENT__",include_str!("agent.ps1"));
         assert_eq!(shell::run(&script).unwrap().trim(), "verified");
     }
+}
+
+#[test]
+fn missing_or_unavailable_agent_values_never_mean_disabled() {
+    let mut report:AgentReport=serde_json::from_str(r#"{"active":true,"values":{"MemoryCompression":false,"PageCombining":true},"failure":"","details":""}"#).unwrap();
+    assert_eq!(report.value(Machine::Compression).unwrap(), Some(0));
+    assert_eq!(report.value(Machine::Combining).unwrap(), Some(1));
+    assert!(report.value(Machine::Prefetch).is_err());
+    assert!(report.value(Machine::Executive).is_err());
+    report.active = None;
+    assert!(report.value(Machine::Combining).is_err());
+    report.active = Some(false);
+    assert_eq!(
+        report.value(Machine::Combining).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
 }

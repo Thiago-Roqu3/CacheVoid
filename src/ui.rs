@@ -1,23 +1,26 @@
 use super::*;
 use cache::Kind;
 use egui::{Align, Align2, FontFamily, FontId, Layout, Rect, Sense, Stroke, Ui, vec2};
-pub(crate) const CYAN: C = C::from_rgb(99, 225, 243);
-pub(crate) const IRIS: C = C::from_rgb(190, 159, 255);
-const BLUE: C = C::from_rgb(116, 166, 255);
-const FG: C = C::from_rgb(237, 242, 255);
-pub(crate) const CARD: C = C::from_rgb(16, 21, 31);
-const LINE: C = C::from_rgb(39, 50, 68);
-const BASE: C = C::from_rgb(4, 6, 10);
+mod colors;
+pub(crate) use colors::palette;
+pub(crate) mod appearance;
 
 pub fn theme(ctx: &egui::Context) {
-    ctx.set_theme(egui::Theme::Dark);
+    ctx.set_theme(egui::ThemePreference::System);
     let mut defs = egui::FontDefinitions::default();
     let dir = PathBuf::from(std::env::var_os("WINDIR").unwrap_or_else(|| "C:/Windows".into()))
         .join("Fonts");
     for (name, file) in [
         ("body", "segoeui.ttf"),
         ("bold", "seguisb.ttf"),
-        ("icons", "segmdl2.ttf"),
+        (
+            "icons",
+            if dir.join("SegoeIcons.ttf").is_file() {
+                "SegoeIcons.ttf"
+            } else {
+                "segmdl2.ttf"
+            },
+        ),
     ] {
         let family = FontFamily::Name(name.into());
         let mut fonts = defs.families[&FontFamily::Proportional].clone();
@@ -33,37 +36,7 @@ pub fn theme(ctx: &egui::Context) {
         defs.families.insert(family, fonts);
     }
     ctx.set_fonts(defs);
-    let mut v = egui::Visuals::dark();
-    for widgets in [
-        &mut v.widgets.inactive,
-        &mut v.widgets.active,
-        &mut v.widgets.hovered,
-        &mut v.widgets.open,
-        &mut v.widgets.noninteractive,
-    ] {
-        widgets.corner_radius = egui::CornerRadius::same(20);
-    }
-    v.window_corner_radius = egui::CornerRadius::same(18);
-    v.panel_fill = BASE;
-    v.window_fill = CARD;
-    v.extreme_bg_color = CARD;
-    v.widgets.noninteractive.fg_stroke.color = FG;
-    v.widgets.inactive.fg_stroke.color = FG;
-    v.widgets.inactive.weak_bg_fill = CARD;
-    v.widgets.hovered.weak_bg_fill = C::from_rgb(26, 40, 64);
-    v.widgets.noninteractive.bg_stroke = Stroke::new(1_f32, LINE);
-    v.selection.bg_fill = C::from_rgb(24, 66, 108);
-    v.selection.stroke.color = CYAN;
-    ctx.set_visuals(v);
-    ctx.global_style_mut(|s| {
-        s.text_styles
-            .insert(egui::TextStyle::Body, FontId::proportional(14.));
-        s.text_styles
-            .insert(egui::TextStyle::Button, FontId::proportional(14.));
-        s.spacing.interact_size.y = 32.;
-        s.spacing.item_spacing = vec2(10., 8.);
-        s.spacing.button_padding = vec2(18., 9.);
-    });
+    ctx.all_styles_mut(colors::configure);
 }
 pub(crate) fn bold(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("bold".into()))
@@ -71,33 +44,27 @@ pub(crate) fn bold(size: f32) -> FontId {
 pub(crate) fn icon(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("icons".into()))
 }
-fn tint(c: C) -> C {
-    C::from_rgb(c.r() / 8 + 7, c.g() / 8 + 9, c.b() / 8 + 15)
-}
 pub(crate) fn frame(fill: C, n: i8) -> egui::Frame {
     egui::Frame::new().fill(fill).inner_margin(n)
 }
 pub(crate) fn button(label: &str, primary: bool) -> egui::Button<'_> {
-    egui::Button::new(
-        T::new(label)
-            .font(bold(14.))
-            .color(if primary { BASE } else { FG }),
-    )
-    .fill(if primary { CYAN } else { CARD })
-    .stroke(Stroke::new(
-        1.,
-        if primary {
-            C::from_rgb(140, 239, 255)
-        } else {
-            LINE
-        },
-    ))
-    .corner_radius(16.)
+    let label = T::new(label).font(bold(14.));
+    let mut b = egui::Button::new(if primary {
+        label.color(C::WHITE)
+    } else {
+        label
+    })
+    .stroke(Stroke::NONE)
+    .corner_radius(23.);
+    if primary {
+        b = b.fill(colors::PRIMARY);
+    }
+    b
 }
 mod navigation;
 pub(crate) use navigation::Navigation;
+mod art;
 pub(crate) mod panel;
-mod tower;
 impl Scope {
     pub(crate) fn title(&self) -> String {
         match self {
@@ -161,6 +128,7 @@ impl eframe::App for App {
         self.background(ctx);
     }
     fn ui(&mut self, root: &mut Ui, _: &mut eframe::Frame) {
+        let colors = crate::ui::palette(root);
         if let Some(logo) = &self.logo {
             self.center.performance.overlay(root.ctx(), logo.id());
         }
@@ -177,7 +145,7 @@ impl eframe::App for App {
         self.sidebar(root, &mut scope, allow_scan);
         self.visit_scope(scope, restart);
         egui::CentralPanel::default()
-            .frame(frame(BASE, 16))
+            .frame(frame(colors.base, 20))
             .show(root, |ui| {
                 if self.prefs.reduced_motion {
                     ui.style_mut().animation_time = 0.;
@@ -210,6 +178,7 @@ impl eframe::App for App {
                     self.dashboard(ui)
                 }
             });
+        motion::theme_change(root, self.prefs.reduced_motion);
     }
 }
 // Circular composition of candidate bytes, never a promise of recovered space.
@@ -232,10 +201,16 @@ fn arc(
     p.add(egui::Shape::line(points, Stroke::new(width, color)));
 }
 fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
+    let colors = crate::ui::palette(ui);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 118.), Sense::hover());
     let paint = ui.painter();
-    paint.rect_filled(r, 20., C::from_rgb(10, 18, 30));
-    paint.rect_stroke(r, 20., Stroke::new(1., LINE), egui::StrokeKind::Inside);
+    paint.rect_filled(r, 20., colors.card);
+    paint.rect_stroke(
+        r,
+        20.,
+        Stroke::new(1., colors.line),
+        egui::StrokeKind::Inside,
+    );
     let center = r.left_center() + vec2(65., 0.);
     let total = totals[0].0 + totals[1].0;
     let ratio = motion::value(
@@ -245,12 +220,24 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     );
     let turn = std::f32::consts::TAU;
     let top = -turn / 4.;
-    paint.circle_filled(center, 49., BLUE.gamma_multiply(0.08));
-    paint.circle_stroke(center, 49., Stroke::new(1., BLUE.gamma_multiply(0.4)));
-    paint.circle_stroke(center, 39., Stroke::new(9_f32, LINE));
+    paint.circle_filled(center, 49., colors.blue.gamma_multiply(0.08));
+    paint.circle_stroke(
+        center,
+        49.,
+        Stroke::new(1., colors.blue.gamma_multiply(0.4)),
+    );
+    paint.circle_stroke(center, 39., Stroke::new(9_f32, colors.line));
     if total > 0 {
         let gap = if ratio > 0. && ratio < 1. { 0.07 } else { 0. };
-        arc(paint, center, 39., top, turn * ratio - gap, 9., CYAN);
+        arc(
+            paint,
+            center,
+            39.,
+            top,
+            turn * ratio - gap,
+            9.,
+            colors.accent,
+        );
         arc(
             paint,
             center,
@@ -258,29 +245,35 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
             top + turn * ratio,
             turn * (1. - ratio) - gap,
             9.,
-            IRIS,
+            colors.violet,
         );
     }
-    paint.text(center, Align2::CENTER_CENTER, "\u{e74d}", icon(25.), CYAN);
+    paint.text(
+        center,
+        Align2::CENTER_CENTER,
+        "\u{e74d}",
+        icon(25.),
+        colors.accent,
+    );
     let left = r.left_center() + vec2(128., 0.);
     paint.text(
         left - vec2(0., 18.),
         Align2::LEFT_CENTER,
         crate::l10n::t("Total encontrado"),
         FontId::proportional(14.),
-        DIM,
+        colors.muted,
     );
     paint.text(
         left + vec2(0., 13.),
         Align2::LEFT_CENTER,
         amount(total),
         bold(if r.width() < 720. { 24. } else { 30. }),
-        FG,
+        colors.text,
     );
     let x = r.left() + r.width() * 0.49;
     for (i, (name, color)) in [
-        (crate::l10n::t("Reconhecidos"), CYAN),
-        (crate::l10n::t("Revisão manual"), IRIS),
+        (crate::l10n::t("Reconhecidos"), colors.accent),
+        (crate::l10n::t("Revisão manual"), colors.violet),
     ]
     .into_iter()
     .enumerate()
@@ -292,7 +285,7 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
             Align2::LEFT_CENTER,
             format!("{}   ·   {}", name, totals[i].1),
             FontId::proportional(14.),
-            FG,
+            colors.text,
         );
         paint.text(
             egui::pos2(r.right() - 24., a.y),
@@ -304,6 +297,7 @@ fn summary(ui: &mut Ui, totals: [(u64, usize); 3]) {
     }
 }
 fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: bool) {
+    let colors = crate::ui::palette(ui);
     let moving = motion::enabled(ui);
     let phase_time = if moving { seconds } else { 0. };
     ui.add_space(((ui.available_height() - 270.) * 0.5).max(0.));
@@ -316,7 +310,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
                 let phase = (seconds * 0.7 + i as f32 * 0.37).fract();
                 let angle = i as f32 * 2.4 + seconds;
                 let pos = center + vec2(angle.cos(), angle.sin()) * (46. + phase * 55.);
-                p.circle_filled(pos, 2.4 * (1. - phase), CYAN);
+                p.circle_filled(pos, 2.4 * (1. - phase), colors.accent);
             }
         }
         for i in (1..=16).rev() {
@@ -326,7 +320,10 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
                 C::from_rgba_unmultiplied(58, 116, 255, 5),
             );
         }
-        for (i, color) in [CYAN, BLUE, IRIS].into_iter().enumerate() {
+        for (i, color) in [colors.accent, colors.blue, colors.violet]
+            .into_iter()
+            .enumerate()
+        {
             arc(
                 p,
                 center,
@@ -354,7 +351,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
                 "{:.0} s transcurridos",
                 seconds
             ))
-            .color(DIM),
+            .color(colors.muted),
         );
     });
     ui.ctx()
@@ -365,6 +362,7 @@ fn scanning(ui: &mut Ui, logo: &egui::TextureHandle, seconds: f32, cleaning: boo
         }));
 }
 fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
+    let colors = crate::ui::palette(ui);
     let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), 58.), Sense::click());
     hit.widget_info(|| {
         egui::WidgetInfo::selected(egui::Role::CheckBox, true, *on, item.path.to_string_lossy())
@@ -379,34 +377,38 @@ fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
         p.rect_filled(
             r,
             14.,
-            motion::mix(motion::mix(CARD, LINE, hover), tint(BLUE), selected),
+            motion::mix(
+                motion::mix(colors.card, colors.line, hover),
+                colors.tint(colors.blue),
+                selected,
+            ),
         );
     }
     let left = r.left_center();
     let check = Rect::from_center_size(left + vec2(21., 0.), vec2(20., 20.));
-    p.rect_filled(check, 10., if *on { CYAN } else { CARD });
+    p.rect_filled(check, 10., if *on { colors.accent } else { colors.card });
     if *on {
         p.text(
             check.center(),
             Align2::CENTER_CENTER,
             "\u{e73e}",
             icon(12.),
-            BASE,
+            colors.base,
         );
     } else {
         p.rect_stroke(
             check,
             10.,
-            Stroke::new(1_f32, C::from_gray(104)),
+            Stroke::new(1_f32, C::from_rgb(148, 162, 183)),
             egui::StrokeKind::Inside,
         );
     }
     let color = match item.kind {
-        Kind::Graphics => IRIS,
-        Kind::Web => CYAN,
-        Kind::Windows | Kind::Dev => BLUE,
-        Kind::Temporary => C::LIGHT_GREEN,
-        _ => IRIS,
+        Kind::Graphics => colors.violet,
+        Kind::Web => colors.accent,
+        Kind::Windows | Kind::Dev => colors.blue,
+        Kind::Temporary => colors.mint,
+        _ => colors.violet,
     };
     let limit = r.right() - 248.;
     let clip = p.with_clip_rect(
@@ -433,14 +435,17 @@ fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
                     .into_owned()
             }),
         bold(15.),
-        FG,
+        colors.text,
     );
-    let mut layout =
-        egui::text::LayoutJob::simple_singleline(path.clone(), FontId::proportional(12.), DIM);
+    let mut layout = egui::text::LayoutJob::simple_singleline(
+        path.clone(),
+        FontId::proportional(12.),
+        colors.muted,
+    );
     layout.wrap = egui::text::TextWrapping::truncate_at_width((limit - left.x - 40.).max(40.));
-    clip.galley(left + vec2(43., 2.), p.layout_job(layout), DIM);
+    clip.galley(left + vec2(43., 2.), p.layout_job(layout), colors.muted);
     let badge = Rect::from_center_size(r.right_center() - vec2(173., 0.), vec2(138., 24.));
-    p.rect_filled(badge, 12., tint(color));
+    p.rect_filled(badge, 12., colors.tint(color));
     p.text(
         badge.center(),
         Align2::CENTER_CENTER,
@@ -453,12 +458,12 @@ fn row(ui: &mut Ui, item: &cache::Entry, on: &mut bool) {
         Align2::RIGHT_CENTER,
         amount(item.bytes),
         bold(14.),
-        FG,
+        colors.text,
     );
     p.hline(
         (r.left() + 43.)..=(r.right() - 14.),
         r.bottom(),
-        Stroke::new(1_f32, LINE),
+        Stroke::new(1_f32, colors.line),
     );
     hit.on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(path);
@@ -487,9 +492,10 @@ impl App {
         selected - self.filtered().iter().filter(|&&i| self.rows[i].1).count()
     }
     fn mark_known(&mut self, visible: &[usize]) {
+        let exclusions = self.prefs.exclusions();
         for &i in visible {
             if self.rows[i].0.kind.bulk() {
-                self.rows[i].1 = !self.prefs.protected(&self.rows[i].0.path)
+                self.rows[i].1 = !exclusions.protected(&self.rows[i].0.path)
             }
         }
     }
@@ -497,39 +503,12 @@ impl App {
         self.cleaning && self.job.is_some()
     }
     fn dashboard(&mut self, ui: &mut Ui) {
-        let busy = self.job.is_some();
-        ui.horizontal(|ui| {
-            let glyph = match self.scope {
-                Scope::Temp => "\u{e74d}",
-                Scope::Browser => "\u{e774}",
-                Scope::Dev => "\u{e943}",
-                Scope::Disk(_) => "\u{eda2}",
-                _ => "\u{e945}",
-            };
-            ui.label(T::new(glyph).font(icon(22.)).color(CYAN));
-            ui.label(T::new(self.scope.title()).font(bold(25.)));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if busy {
-                    if !self.cleaning
-                        && ui
-                            .add(button(crate::l10n::t("Cancelar busca"), false))
-                            .clicked()
-                    {
-                        self.stop.store(true, Ordering::Relaxed);
-                    }
-                } else if ui
-                    .add(button(crate::l10n::t("Analisar novamente"), false))
-                    .clicked()
-                {
-                    self.start(vec![]);
-                }
-            });
-        });
+        let colors = crate::ui::palette(ui);
         if let Scope::Disk(root) = &self.scope {
             self.health.show(ui, root);
         }
         if self.scope == Scope::Dev && !self.cleaning_active() {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .selectable_label(
                         !self.custom && !self.editing_ide,
@@ -554,7 +533,7 @@ impl App {
                     } else {
                         crate::l10n::t("Android Studio, JetBrains, VS Code e outras")
                     })
-                    .color(DIM)
+                    .color(colors.muted)
                     .size(12.),
                 );
             });
@@ -590,7 +569,7 @@ impl App {
             }
         }
         if !self.rows.is_empty() || !self.errors.is_empty() {
-            ui.label(T::new(&self.status).color(DIM));
+            ui.label(T::new(&self.status).color(colors.muted));
         }
         ui.add_space(3.);
         let mut totals = [(0u64, 0usize); 3];
@@ -621,7 +600,7 @@ impl App {
                         ui.image((self.logo.as_ref().unwrap().id(), vec2(88., 88.)));
                         ui.add_space(10.);
                     } else {
-                        ui.label(T::new("\u{e721}").font(icon(46.)).color(CYAN));
+                        ui.label(T::new("\u{e721}").font(icon(46.)).color(colors.accent));
                     }
                     ui.label(
                         T::new(if self.cleaning {
@@ -636,7 +615,7 @@ impl App {
             } else {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for msg in &self.errors {
-                        ui.label(T::new(msg).color(RED));
+                        ui.label(T::new(msg).color(colors.danger));
                     }
                 });
             }
@@ -684,7 +663,7 @@ impl App {
         });
         let visible = self.filtered();
         let h = (ui.available_height() - 134.).max(55.);
-        frame(CARD, 8).corner_radius(22.).show(ui, |ui| {
+        frame(colors.card, 8).corner_radius(22.).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.;
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
@@ -701,7 +680,11 @@ impl App {
                 });
         });
         ui.add_space(4.);
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
+            if ui.available_width() < 790. {
+                ui.spacing_mut().button_padding.x = 9.;
+                ui.spacing_mut().item_spacing.x = 6.;
+            }
             ui.checkbox(
                 &mut self.include_manual,
                 crate::localized!("Manuais", "Manual", "Manuales"),
@@ -719,7 +702,7 @@ impl App {
                             "Select known ({known})",
                             "Marcar conocidos ({known})"
                         ))
-                        .color(CYAN),
+                        .color(colors.accent),
                     )
                     .corner_radius(10.),
                 )
@@ -760,17 +743,19 @@ impl App {
                     *on = false
                 }
             }
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(
-                    T::new(crate::localized!(
-                        "{} visíveis",
-                        "{} visible",
-                        "{} visibles",
-                        visible.len()
-                    ))
-                    .color(DIM),
-                );
-            });
+            if ui.available_width() >= 110. {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(
+                        T::new(crate::localized!(
+                            "{} visíveis",
+                            "{} visible",
+                            "{} visibles",
+                            visible.len()
+                        ))
+                        .color(colors.muted),
+                    );
+                });
+            }
         });
         ui.separator();
         ui.add_space(2.);
@@ -784,7 +769,7 @@ impl App {
                     amount(totals[2].0)
                 ))
                 .font(bold(16.))
-                .color(FG),
+                .color(colors.text),
             );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if ui
@@ -802,6 +787,7 @@ impl App {
         });
     }
     fn review(&mut self, ui: &mut Ui) {
+        let colors = crate::ui::palette(ui);
         ui.label(T::new(crate::l10n::t("Revisar seleção")).font(bold(30.)));
         let count = self.rows.iter().filter(|(_, on)| *on).count();
         let total = self
@@ -810,30 +796,32 @@ impl App {
             .filter(|(_, on)| *on)
             .map(|(e, _)| e.bytes)
             .sum();
-        frame(tint(RED), 18).corner_radius(22.).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.label(
-                T::new(crate::localized!(
-                    "{}   ·   {count} selecionados",
-                    "{}   ·   {count} selected",
-                    "{}   ·   {count} seleccionados",
-                    amount(total)
-                ))
-                .font(bold(21.))
-                .color(FG),
-            );
-            ui.label(
-                T::new(crate::l10n::t(
-                    "A exclusão é permanente. Confira os caminhos e feche os aplicativos.",
-                ))
-                .color(RED),
-            );
-        });
+        frame(colors.tint(colors.danger), 18)
+            .corner_radius(22.)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    T::new(crate::localized!(
+                        "{}   ·   {count} selecionados",
+                        "{}   ·   {count} selected",
+                        "{}   ·   {count} seleccionados",
+                        amount(total)
+                    ))
+                    .font(bold(21.))
+                    .color(colors.text),
+                );
+                ui.label(
+                    T::new(crate::l10n::t(
+                        "A exclusão é permanente. Confira os caminhos e feche os aplicativos.",
+                    ))
+                    .color(colors.danger),
+                );
+            });
         ui.label(
             T::new(crate::l10n::t(
                 "A lista inclui seleções ocultas pelos filtros. Desmarque o que deseja manter.",
             ))
-            .color(DIM),
+            .color(colors.muted),
         );
         let hidden = self.hidden_count();
         if hidden > 0 {
@@ -847,7 +835,7 @@ impl App {
             );
         }
         let h = (ui.available_height() - 139.).max(40.);
-        frame(CARD, 12).corner_radius(22.).show(ui, |ui| {
+        frame(colors.card, 12).corner_radius(22.).show(ui, |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("review")
                 .max_height(h)
@@ -864,9 +852,9 @@ impl App {
                                         amount(e.bytes)
                                     ))
                                     .color(if e.kind.bulk() {
-                                        CYAN
+                                        colors.accent
                                     } else {
-                                        IRIS
+                                        colors.violet
                                     }),
                                 )
                                 .changed()
@@ -889,7 +877,7 @@ impl App {
         );
         if self.protected_error {
             ui.colored_label(
-                RED,
+                colors.danger,
                 crate::l10n::t("Proteções indisponíveis. Verifique as configurações."),
             );
         }
@@ -908,10 +896,10 @@ impl App {
                             && !self.protected_error,
                         egui::Button::new(
                             T::new(crate::l10n::t("Excluir permanentemente"))
-                                .color(BASE)
+                                .color(colors.base)
                                 .font(bold(14.)),
                         )
-                        .fill(RED)
+                        .fill(colors.danger)
                         .corner_radius(24.),
                     )
                     .clicked()
@@ -1108,6 +1096,8 @@ fn confirm_only_selected_fixture() {
 
 mod home;
 pub(crate) mod motion;
+#[cfg(test)]
+mod preview;
 
 #[test]
 fn cleanup_and_settings_use_the_app_logo() {

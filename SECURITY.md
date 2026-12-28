@@ -14,7 +14,7 @@ As correções são destinadas à [versão estável mais recente](https://github
 2. Compare o resultado de `Get-FileHash .\TRTweaks.exe -Algorithm SHA512` com a linha correspondente em `SHA512.txt`. Se baixou o ZIP, confira também o hash do ZIP antes de extrair.
 3. Se houver divergência, interrompa a instalação. Preserve a versão e os hashes para o relato privado.
 
-A prévia é portátil e não assinada. O canal oficial da versão 2.5.1 exige Authenticode com carimbo de tempo e manifesto assinado. Antes de migrar de uma versão anterior, valide manualmente o certificado do novo EXE e compare a impressão SHA-256 desse certificado com a identidade do publicador obtida por um canal independente. Versões antigas não conhecem essa identidade.
+A prévia é portátil e não assinada. O canal oficial da versão 2.7.0 exige Authenticode com carimbo de tempo e manifesto assinado. Antes de migrar de uma versão anterior, valide manualmente o certificado do novo EXE e compare a impressão SHA-256 desse certificado com a identidade do publicador obtida por um canal independente. Versões antigas não conhecem essa identidade.
 
 As versões oficiais novas exigem SHA512.p7s, assinatura CMS destacada sobre o cabeçalho ASCII “TRTweaks Windows x64 X.Y.Z” seguido de LF e dos bytes exatos de SHA512.txt. O cliente exige um único signatário, certificado dentro da validade, SHA-256 e impressão autorizada no build. A verificação de CMS é local por impressão fixa, sem consulta de revogação online.
 
@@ -26,7 +26,7 @@ Use uma árvore Git limpa, conta de publicação protegida e certificado de assi
 .\package-release.ps1 -Thumbprint $cert.Thumbprint
 ~~~
 
-O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinatura e o carimbo, verifica os dez arquivos do ZIP e assina o manifesto. Publique juntos o EXE, ZIP, SHA512.txt e SHA512.p7s da mesma pasta de dist. BUILD.txt registra a revisão e o canal. Não publique a prévia do CI como versão oficial.
+O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinatura e o carimbo, verifica a lista completa de arquivos do ZIP e seus hashes e assina o manifesto. Publique juntos o EXE, ZIP, SHA512.txt e SHA512.p7s da mesma pasta de dist. BUILD.txt registra a revisão e o canal. Não publique a prévia do CI como versão oficial.
 
 Para rotacionar, inclua -NextSigner com os 64 dígitos hexadecimais do SHA-256 do certificado seguinte em uma versão de transição assinada pelo certificado atual. Distribua essa versão antes da troca. Clientes que pularem a transição precisarão instalar manualmente. Em caso de comprometimento, revogue o certificado, suspenda a publicação e redistribua o build com a nova identidade por um canal confiável.
 

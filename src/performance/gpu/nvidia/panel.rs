@@ -68,7 +68,7 @@ impl Panel {
     pub(super) fn content(&mut self, ui: &mut egui::Ui) {
         ui.weak(tr!("O perfil global afeta os aplicativos que herdam seus ajustes. Escolha um jogo para limitar o alcance. Feche o jogo e outros editores antes de aplicar.","The global profile affects apps that inherit its settings. Choose a game to limit the scope. Close the game and other editors first.","El perfil global afecta a las aplicaciones que heredan sus ajustes. Elige un juego para limitar el alcance. Cierra el juego y otros editores."));
         if self.busy() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             return;
         }
         let label = |i: usize| {

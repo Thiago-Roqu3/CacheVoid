@@ -24,7 +24,8 @@ cargo audit --deny warnings
 ## Testes opcionais no Windows
 
 - `cargo test --release --locked -- --include-ignored` acrescenta leituras dos discos, caches, perfil, armazenamento, inicialização e rede local. A varredura pode demorar. Não compartilhe saídas que contenham dados pessoais.
-- O teste de energia só cria e remove uma cópia temporária e inativa se a variável `TRTWEAKS_TEST_POWER_PLAN` estiver definida. Execute o bloco em uma sessão de teste separada. Confira a lista de planos ao final se houver interrupção.
+- Para o teste real dos dois ajustes de CPU, feche outros gerenciadores de energia e execute `.\scripts\test-cpu-plan.ps1 -Release`. O script compila antes de mudar o plano, ativa uma cópia temporária, prepara nela mínimo de 5%, máximo de 90% e boost desligado na tomada, testa aplicação e restauração pelo app e compara os valores com o powercfg. Ao terminar reativa o original, remove a cópia e confere a lista e as configurações. Não interrompa o PowerShell durante o teste. Se o sistema for desligado, use os identificadores impressos no começo para reativar o plano original antes de excluir a cópia.
+- O teste de energia inativo só cria e remove uma cópia temporária e inativa se a variável `TRTWEAKS_TEST_POWER_PLAN` estiver definida. Execute o bloco em uma sessão de teste separada. Confira a lista de planos ao final se houver interrupção.
 
 ```powershell
 $env:TRTWEAKS_TEST_POWER_PLAN = '1'

@@ -1,5 +1,16 @@
 # Histórico de versões
 
+## 2.7.0 · Windows x64
+
+- Interface renovada com tema do Windows, opções claro e escuro, transições leves e opção de reduzir animações.
+- Seleção de ajustes por processador, GPU, memória e disco. Exibe o que vai mudar, a estimativa de tempo e a opção de reiniciar após verificar o resultado.
+- Dois controles individuais de CPU na tomada em **Otimização do PC → Avançado → CPU**. O usuário pode liberar o limite máximo e habilitar o boost desativado. Cada controle confere o backup, o plano e o estado da bateria. O perfil automático preserva esses controles. O overclock permanece inalterado.
+- Proteção dos novos arquivos de preferências, perfis e backups locais com DPAPI da conta do Windows. Conferência de exclusões entre janelas e proteção dos pedidos de administrador.
+- Menos consultas repetidas durante a filtragem de pastas e a leitura dos painéis de RAM e PowerShell. Alertas de memória comprometida e pouco espaço em disco.
+- Desde a última versão estável, inclui os controles reversíveis de gráficos para GPUs compatíveis, diagnósticos de hardware e rede e os painéis avançados de CPU, RAM, Registro e PowerShell.
+
+**Compatibilidade** · Arquivos antigos continuam legíveis. Ao salvar, o app grava o novo formato protegido. Versões antigas não conseguem ler esses arquivos. Mantenha a mesma conta do Windows e restaure os ajustes antes de voltar a uma versão anterior. Consulte o [guia de proteção e desempenho](docs/protecao-e-desempenho.md).
+
 ## 2.6.14 · Preview 1
 
 Abra **Otimização do PC → Avançado**. Os quatro painéis permitem revisar dez ajustes individuais. Cada alteração exige confirmação e salva o estado anterior antes da gravação.

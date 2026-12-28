@@ -13,13 +13,28 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.14](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.7.0](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Painéis avançados
 
-Abra **Otimização do PC → Avançado**. Os quatro painéis permitem revisar dez ajustes individuais. Cada alteração exige confirmação e salva o estado anterior antes da gravação.
+### Seleção por hardware · 2.7.0
 
-- **CPU** mostra núcleos, grupos de cache, estacionamento e os parâmetros de energia. Permite ativar o Modo de Jogo, permitir a detecção automática e comparar com o plano Equilibrado existente.
+Em **Otimização do PC → Avançado → Selecionar recomendados**, confira o hardware, o destino de cada ajuste e o tempo estimado. Desmarque o que deseja manter ou use **Selecionar todos** para marcar novamente as recomendações. **Salvar e aplicar** cria backups individuais. **Reiniciar o Windows agora** aparece após o lote ser verificado. Salve os documentos antes de reiniciar. Aplicativos abertos podem impedir o reinício.
+
+O tempo é uma estimativa local por tipo de operação, sem contar confirmações e inicialização. A seleção usa critérios conservadores, sem promessa de ganho de FPS.
+
+- **CPU** · Modo de Jogo e detecção em Windows 10 2004 ou superior. Em processadores híbridos e Ryzen 9 X3D com vários grupos de cache, o plano Equilibrado é candidato se o plano atual solicitar 100% dos processadores disponíveis na tomada. O plano Equilibrado local pode ter sido personalizado.
+- **GPU** · [Otimização em janela](https://support.microsoft.com/en-us/windows/hardware/display-graphics/optimizations-for-windowed-games-in-windows-11) para DX10/11 em Windows 11 22H2 ou superior com adaptador AMD, Intel ou NVIDIA reconhecido. Não grava perfis de driver globais.
+- **RAM** · Compactação acima de 8 até 16 GiB instalados, ou até 24 GiB quando há uma GPU com memória unificada. O limite inferior preserva a possibilidade de restaurar pelo app. Os painéis avançados só alteram MMAgent com o SysMain ativo e em modo automático, pois uma ativação pode mudar o serviço e outros recursos de memória.
+- **Armazenamento** · [Pré-busca de aplicativos](https://learn.microsoft.com/en-us/powershell/module/mmagent/enable-mmagent) só para HDD saudável identificado no volume do Windows, SysMain ativo, ao menos 8 GiB de RAM e 10 GiB livres. SSDs mantêm a manutenção atual. Não há exclusão de arquivos.
+
+O aplicativo preserva ajustes já ativos e backups anteriores. Se houver falha, o lote para e os ajustes já verificados permanecem aplicados. Para desfazer, abra o cartão correspondente em CPU, RAM, Registro ou PowerShell e use **Restaurar**. O lote não altera overclock, segurança ou gravação de jogos.
+
+### Controles individuais
+
+Abra **Otimização do PC → Avançado**. Os quatro painéis permitem revisar treze ajustes individuais, incluindo a otimização em janela na aba Registro. Cada alteração exige confirmação e salva o estado anterior antes da gravação.
+
+- **CPU** mostra núcleos, grupos de cache, estacionamento e os parâmetros de energia. Permite ativar o Modo de Jogo, permitir a detecção automática e comparar com o plano Equilibrado existente. Os controles individuais de limite máximo e boost atuam somente na tomada e ficam fora da seleção automática. Podem aumentar consumo e temperatura. Para restaurar, selecione o mesmo plano.
 - **RAM** acompanha memória disponível, comprometimento, picos e pools do kernel. Consulta módulos e paginação. Permite testar compactação e combinação de páginas separadamente.
 - **Registro** audita dez valores e permite desativar a captura de jogos ou reverter os valores 1 de DisablePagingExecutive e LargeSystemCache para 0. A auditoria sinaliza a combinação 3/3 das mitigações de CPU sem alterar proteções.
 - **PowerShell** consulta serviços, contadores, eventos WHEA e os seis processos com mais memória privada. Permite testar pré-busca e pré-inicialização de aplicativos.
@@ -41,9 +56,11 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 ## Como atualizar
 
-**Pacote de teste (preview)** · Execute sem elevação. A prévia é portátil, sem assinatura, instalação ou atualização automática. Ela usa o mesmo perfil de configurações do TR Tweaks. As instruções de instalação abaixo se aplicam à distribuição oficial assinada.
+**Versão estável para Windows x64** · Baixe o executável e o manifesto na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest). Confira o SHA-512 e a assinatura Authenticode conforme a [política de segurança](SECURITY.md). Se você usava uma prévia portátil, feche-a pela bandeja e execute a versão assinada sem elevação.
 
 **Primeira migração para TR Tweaks** · Feche o aplicativo anterior pela bandeja e abra [TRTweaks.exe](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe) uma vez. O nome do arquivo e o endereço do repositório mudaram. O instalador registra o novo atalho e a desinstalação no Painel de Controle, preservando a cópia anterior como backup.
+
+Consulte [proteção de dados e ajustes de desempenho](docs/protecao-e-desempenho.md) antes de alternar entre versões. As novas gravações de preferências e backups em arquivo usam a proteção da conta do Windows. Versões antigas não leem esse formato. Arquivos antigos são convertidos apenas na próxima gravação.
 
 O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo move o perfil antigo inteiro se o destino ainda não existir. Caso as duas pastas existam, ele usa a nova e preserva a anterior separadamente. Não apague os backups enquanto precisar reverter ajustes.
 

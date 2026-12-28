@@ -564,6 +564,12 @@ fn requires_unambiguous_sha512_manifest() {
 #[test]
 fn verifies_x64_and_digest() {
     let mut bytes = std::fs::read(std::env::current_exe().unwrap()).unwrap();
+    // Debug test binaries can exceed the installer limit. Check that they are
+    // rejected even with a matching digest, then use a small real x64 PE.
+    if cfg!(debug_assertions) && bytes.len() > MAX_EXE {
+        assert!(verify(&bytes, &crate::sha512_hex(&bytes)).is_err());
+        bytes = std::fs::read(crate::performance::system_file("where.exe").unwrap()).unwrap();
+    }
     let digest = crate::sha512_hex(&bytes);
     verify(&bytes, &digest).unwrap();
     verify(&bytes, &digest.to_uppercase()).unwrap();

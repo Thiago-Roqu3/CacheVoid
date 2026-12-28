@@ -495,7 +495,7 @@ impl Panel {
     }
     fn content(&mut self, ui: &mut egui::Ui) {
         if self.busy() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             return;
         }
         if ui

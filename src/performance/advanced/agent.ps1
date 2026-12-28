@@ -2,6 +2,8 @@
 $request = ConvertFrom-Json -InputObject $env:TRTWEAKS_INPUT
 $key = $request.key
 if ($key -notin @('MemoryCompression','PageCombining','ApplicationLaunchPrefetching','ApplicationPreLaunch')) { throw 'MMAgent' }
+$svc=Get-Service -Name SysMain
+if ($svc.Status -ne 'Running' -or $svc.StartType -ne 'Automatic') { throw 'SysMain fora do modo automático ativo. Operação cancelada para preservar os outros recursos.' }
 $current = (Get-MMAgent).$key
 if ($current -isnot [bool] -or $request.old -isnot [bool] -or $current -ne $request.old) { throw 'MMAgent mudou. Atualize os dados.' }
 if ($key -eq 'MemoryCompression') {

@@ -1,8 +1,8 @@
 use crate::{
-    DIM, RED, T, egui,
+    T, egui,
     l10n::t,
     localized, shell,
-    ui::{CARD, CYAN, bold, button, frame, motion},
+    ui::{bold, button, frame, motion},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -81,10 +81,17 @@ impl Entry {
     }
 
     fn row(&self, ui: &mut egui::Ui, unlocked: bool) -> bool {
+        let colors = crate::ui::palette(ui);
         let (color, state) = match self.state {
-            State::On => (CYAN, localized!("Ativo", "Enabled", "Activo")),
-            State::Off => (DIM, localized!("Desativado", "Disabled", "Desactivado")),
-            State::Unknown => (DIM, localized!("Indefinido", "Unknown", "Desconocido")),
+            State::On => (colors.accent, localized!("Ativo", "Enabled", "Activo")),
+            State::Off => (
+                colors.muted,
+                localized!("Desativado", "Disabled", "Desactivado"),
+            ),
+            State::Unknown => (
+                colors.muted,
+                localized!("Indefinido", "Unknown", "Desconocido"),
+            ),
         };
         let mut clicked = false;
         let bounds =
@@ -94,7 +101,7 @@ impl Entry {
             ui.next_auto_id().with("row-hover"),
             ui.rect_contains_pointer(bounds),
         );
-        let fill = motion::mix(CARD, egui::Color32::from_rgb(31, 39, 49), hover);
+        let fill = motion::mix(colors.card, colors.selected, hover);
         frame(fill, 10).corner_radius(14.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.spacing_mut().item_spacing.y = 2.;
@@ -115,7 +122,8 @@ impl Entry {
                         ui.add(egui::Label::new(T::new(&self.name).font(bold(15.))).truncate())
                             .on_hover_text(&self.name);
                         ui.add(
-                            egui::Label::new(T::new(self.origin()).size(13.).color(DIM)).truncate(),
+                            egui::Label::new(T::new(self.origin()).size(13.).color(colors.muted))
+                                .truncate(),
                         )
                         .on_hover_text(&self.detail);
                     },
@@ -126,7 +134,7 @@ impl Entry {
                             .add_enabled(
                                 unlocked,
                                 egui::Button::new(self.action())
-                                    .fill(egui::Color32::from_rgb(40, 44, 52))
+                                    .fill(colors.field)
                                     .min_size(egui::vec2(108., 30.))
                                     .corner_radius(14.),
                             )
@@ -137,7 +145,7 @@ impl Entry {
                             egui::Label::new(
                                 T::new(localized!("Só leitura", "Read only", "Solo lectura"))
                                     .size(13.)
-                                    .color(DIM),
+                                    .color(colors.muted),
                             ),
                         );
                     }
@@ -262,6 +270,7 @@ impl Panel {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.change.as_ref().is_some_and(JoinHandle::is_finished) {
             self.success = Some(matches!(self.change.take().unwrap().join(), Ok(Ok(()))));
             self.apps = Source::default();
@@ -307,7 +316,7 @@ impl Panel {
             .any(|s| s.data.as_ref().is_some_and(|d| d.partial))
         {
             ui.colored_label(
-                RED,
+                colors.danger,
                 localized!(
                     "O Windows não permitiu ler todas as fontes.",
                     "Windows could not read every source.",
@@ -318,13 +327,13 @@ impl Panel {
         match self.success {
             Some(true) => {
                 ui.colored_label(
-                    CYAN,
+                    colors.accent,
                     localized!("Alteração salva.", "Change saved.", "Cambio guardado."),
                 );
             }
             Some(false) => {
                 ui.colored_label(
-                    RED,
+                    colors.danger,
                     localized!(
                         "Falha ao alterar. Verifique as permissões e atualize a lista.",
                         "Change failed. Check permissions and refresh.",

@@ -53,25 +53,32 @@ impl Worker {
     }
 }
 fn render(ui: &mut egui::Ui, values: [Option<f32>; 3], logo: egui::TextureId) -> bool {
+    let colors = crate::ui::palette(ui);
     let mut closed = false;
     egui::CentralPanel::default()
-        .frame(frame(CARD, 10))
+        .frame(frame(colors.card, 10))
         .show(ui, |ui| {
             ui.horizontal_centered(|ui| {
-                let response =
-                    ui.add(egui::Image::new((logo, vec2(31., 31.))).sense(egui::Sense::drag()));
+                let response = ui.add(
+                    egui::Image::new((logo, vec2(31., 31.)))
+                        .corner_radius(16.)
+                        .sense(egui::Sense::drag()),
+                );
                 if response.drag_started() {
                     ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
-                for ((name, color), value) in
-                    [("CPU", CYAN), ("RAM", IRIS), ("3D", Color::LIGHT_GREEN)]
-                        .into_iter()
-                        .zip(values)
+                for ((name, color), value) in [
+                    ("CPU", colors.accent),
+                    ("RAM", colors.violet),
+                    ("3D", colors.mint),
+                ]
+                .into_iter()
+                .zip(values)
                 {
                     ui.vertical(|ui| {
                         ui.set_width(64.);
                         ui.spacing_mut().item_spacing.y = 1.;
-                        ui.label(RichText::new(name).size(11.).color(MUTED));
+                        ui.label(RichText::new(name).size(11.).color(colors.muted));
                         ui.label(
                             RichText::new(
                                 value.map_or("—".into(), |v| format!("{:.0}%", v * 100.)),

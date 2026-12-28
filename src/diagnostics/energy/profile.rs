@@ -9,6 +9,9 @@ use windows_sys::{
     core::GUID,
 };
 
+mod ac;
+pub(crate) use ac::AcSetting;
+
 const PROCESSOR: GUID = GUID::from_u128(0x54533251_82be_4824_96c1_47b60b740d00);
 const MAXIMUM: GUID = GUID::from_u128(0xbc5038f7_23e0_4960_96da_33abaf5935ec);
 const MINIMUM: GUID = GUID::from_u128(0x893dee8e_2bef_41e0_89c6_b55d0929964c);

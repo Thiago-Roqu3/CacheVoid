@@ -47,6 +47,13 @@ fn scan() -> Snapshot {
         cards: cards[..n as usize].to_vec(),
     }
 }
+pub(in crate::performance) fn adapters() -> Vec<(String, u32, bool)> {
+    scan()
+        .cards
+        .into_iter()
+        .map(|m| (m.label(), m.vendor, m.architecture == 1))
+        .collect()
+}
 impl Memory {
     fn label(&self) -> String {
         String::from_utf16_lossy(self.name.split(|&u| u == 0).next().unwrap_or_default())
@@ -128,7 +135,7 @@ impl Panel {
             self.snapshot = self.worker.take().unwrap().join().ok();
         }
         if self.worker.is_some() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             ui.ctx().request_repaint_after(Duration::from_millis(200));
         } else if ui
             .button(tr!(

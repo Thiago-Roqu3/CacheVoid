@@ -1,222 +1,279 @@
 use super::*;
 use crate::{l10n::t, localized as tr, tools::Page};
 
-#[derive(Default)]
 pub(crate) struct Navigation {
     expanded: bool,
     query: String,
     searching: bool,
 }
+impl Navigation {
+    pub(super) fn toggle(&mut self) {
+        self.expanded = !self.expanded;
+    }
+}
+enum Destination {
+    Page(Page),
+    Tab(usize),
+    Cleanup(Scope),
+}
+impl Default for Navigation {
+    fn default() -> Self {
+        Self {
+            expanded: true,
+            query: String::new(),
+            searching: false,
+        }
+    }
+}
+fn group(ui: &mut Ui, label: &str) {
+    let colors = crate::ui::palette(ui);
+    let small = ui.ctx().content_rect().height() < 710.;
+    ui.add_space(if small { 6. } else { 16. });
+    if ui.available_width() > 155. {
+        ui.horizontal(|ui| {
+            if small {
+                ui.spacing_mut().interact_size.y = 17.;
+            }
+            ui.add_space(12.);
+            ui.label(T::new(label).font(bold(12.)).color(colors.muted));
+        });
+        ui.add_space(3.);
+    } else {
+        ui.separator();
+    }
+}
 impl App {
     pub(super) fn sidebar(&mut self, root: &mut Ui, scope: &mut Scope, enabled: bool) {
+        let colors = crate::ui::palette(root);
         let expanded = self.navigation.expanded;
+        let target = if expanded { 216. } else { 78. };
+        let width = if self.prefs.reduced_motion {
+            target
+        } else {
+            motion::value(root, egui::Id::unique("rail.width"), target)
+        };
         egui::Panel::left("menu")
             .resizable(false)
-            .exact_size(if expanded { 223. } else { 88. })
-            .frame(frame(BASE, 9))
+            .exact_size(width)
+            .frame(frame(colors.card, 12))
             .show(root, |ui| {
                 if self.prefs.reduced_motion {
                     ui.style_mut().animation_time = 0.;
                 }
-                let logo = self.logo.as_ref().unwrap().id();
+                let small = ui.ctx().content_rect().height() < 710.;
+                ui.spacing_mut().item_spacing.y = if small { 3. } else { 5. };
                 let (r, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), 51.), Sense::hover());
-                if expanded {
-                    motion::emblem(ui, r.left_center() + vec2(24., 0.), 40., logo);
-                    ui.painter().text(
-                        r.left_center() + vec2(52., 0.),
-                        Align2::LEFT_CENTER,
-                        format!("v{}", env!("CARGO_PKG_VERSION")),
-                        bold(14.),
-                        DIM,
-                    );
+                    ui.allocate_exact_size(vec2(ui.available_width(), 54.), Sense::hover());
+                let logo = self.logo.as_ref().unwrap().id();
+                let full = r.width() > 160.;
+                let mark = if full {
+                    r.left_center() + vec2(23., 0.)
                 } else {
-                    motion::emblem(ui, r.center(), 45., logo);
+                    r.center()
+                };
+                motion::emblem(ui, mark, 39., logo);
+                let toggle = if full {
+                    ui.painter().text(
+                        mark + vec2(28., -1.),
+                        Align2::LEFT_CENTER,
+                        crate::APP_NAME,
+                        bold(19.),
+                        colors.text,
+                    );
+                    r.right_center() - vec2(15., 0.)
+                } else {
+                    let (toggle, _) = ui.allocate_exact_size(vec2(r.width(), 33.), Sense::hover());
+                    toggle.center()
+                };
+                let hit = ui.interact(
+                    Rect::from_center_size(toggle, vec2(30., 31.)),
+                    ui.scope_id().with("hamburger"),
+                    Sense::click(),
+                );
+                let label = if expanded {
+                    tr!("Recolher menu", "Collapse menu", "Contraer menú")
+                } else {
+                    tr!("Expandir menu", "Expand menu", "Ampliar menú")
+                };
+                ui.painter().text(
+                    toggle,
+                    Align2::CENTER_CENTER,
+                    "\u{e700}",
+                    icon(16.),
+                    if hit.hovered() {
+                        colors.accent
+                    } else {
+                        colors.muted
+                    },
+                );
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
+                if hit
+                    .on_hover_text(label)
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    self.navigation.toggle();
                 }
-                ui.add_space(6.);
-                frame(C::from_rgb(12, 16, 24), 5)
-                    .corner_radius(24.)
-                    .stroke(Stroke::new(1., LINE))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 5.;
-                        egui::ScrollArea::vertical()
-                            .id_salt("navigation")
-                            .auto_shrink([false, true])
-                            .max_height((ui.available_height() - 6.).max(80.))
-                            .show(ui, |ui| {
-                                let (r, h) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), 36.),
-                                    Sense::click(),
-                                );
-                                let text = if expanded {
-                                    tr!("Recolher menu", "Collapse menu", "Contraer menú")
-                                } else {
-                                    tr!("Expandir menu", "Expand menu", "Ampliar menú")
-                                };
-                                ui.painter().text(
-                                    r.center(),
-                                    Align2::CENTER_CENTER,
-                                    "\u{e700}",
-                                    icon(17.),
-                                    if h.hovered() { CYAN } else { DIM },
-                                );
-                                h.widget_info(|| {
-                                    egui::WidgetInfo::labeled(egui::Role::Button, true, &text)
-                                });
-                                if h.on_hover_text(text)
-                                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                                    .clicked()
-                                {
-                                    self.navigation.expanded = !expanded;
+                ui.add_space(if small { 8. } else { 14. });
+                let page = self.center.page;
+                ui.add_enabled_ui(enabled, |ui| {
+                    let bottom = ui.max_rect().bottom();
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, true])
+                        .id_salt("navigation")
+                        .max_height((ui.available_height() - 78.).max(60.))
+                        .show(ui, |ui| {
+                            let home = Page::None == page;
+                            if nav(
+                                ui,
+                                t("Início"),
+                                "\u{e80f}",
+                                home && *scope == Scope::Home,
+                                None,
+                                None,
+                            ) {
+                                self.open_page(Page::None);
+                                *scope = Scope::Home;
+                            }
+                            for (target, glyph, short) in [
+                                (
+                                    Page::Performance,
+                                    "\u{e9d9}",
+                                    tr!("Otimizar", "Optimize", "Optimizar"),
+                                ),
+                                (Page::Drivers, "\u{e895}", "Drivers".into()),
+                            ] {
+                                if nav(
+                                    ui,
+                                    target.label(),
+                                    glyph,
+                                    page == target,
+                                    None,
+                                    Some(&short),
+                                ) {
+                                    self.open_page(target);
                                 }
-                                ui.add_enabled_ui(enabled, |ui| {
-                                    let page = self.center.page;
-                                    if nav(
-                                        ui,
-                                        t("Início"),
-                                        "\u{e80f}",
-                                        page == Page::None && *scope == Scope::Home,
-                                        None,
-                                        None,
-                                    ) {
-                                        self.open_page(Page::None);
-                                        *scope = Scope::Home;
-                                    }
-                                    for (target, glyph, short) in [
-                                        (
-                                            Page::Performance,
-                                            "\u{e9d9}",
-                                            tr!("Otimizar", "Optimize", "Optimizar"),
-                                        ),
-                                        (Page::Drivers, "\u{e895}", "Drivers".into()),
-                                    ] {
-                                        if nav(
-                                            ui,
-                                            target.label(),
-                                            glyph,
-                                            page == target,
-                                            None,
-                                            Some(&short),
-                                        ) {
-                                            self.open_page(target);
-                                        }
-                                    }
-                                    ui.separator();
-                                    for (path, free) in self.disks.iter().zip(&self.free) {
-                                        let target = Scope::Disk(path.clone());
-                                        let short = path.display().to_string();
-                                        if nav(
-                                            ui,
-                                            &target.title(),
-                                            "\u{eda2}",
-                                            page == Page::None && *scope == target,
-                                            Some(free),
-                                            Some(short.trim_end_matches('\\')),
-                                        ) {
-                                            self.center.page = Page::None;
-                                            *scope = target;
-                                        }
-                                    }
-                                    ui.separator();
-                                    if nav(
-                                        ui,
-                                        Page::Settings.label(),
-                                        "\u{e713}",
-                                        page == Page::Settings,
-                                        None,
-                                        None,
-                                    ) {
-                                        self.open_page(Page::Settings);
-                                    }
-                                });
-                            });
-                    });
+                            }
+                            group(ui, t("Armazenamento"));
+                            for (path, free) in self.disks.iter().zip(&self.free) {
+                                let target = Scope::Disk(path.clone());
+                                let short = path.display().to_string();
+                                if nav(
+                                    ui,
+                                    &target.title(),
+                                    "\u{eda2}",
+                                    home && *scope == target,
+                                    Some(free),
+                                    Some(short.trim_end_matches('\\')),
+                                ) {
+                                    self.center.page = Page::None;
+                                    *scope = target;
+                                }
+                            }
+                        });
+                    ui.add_space((bottom - ui.cursor().min.y - 62.).max(2.));
+                    ui.separator();
+                    if nav(
+                        ui,
+                        Page::Settings.label(),
+                        "\u{e713}",
+                        page == Page::Settings,
+                        None,
+                        None,
+                    ) {
+                        self.open_page(Page::Settings);
+                    }
+                });
             });
     }
 
     pub(super) fn toolbar(&mut self, ui: &mut Ui, enabled: bool) {
+        let colors = crate::ui::palette(ui);
         if !enabled {
             self.navigation.searching = false;
             return;
         }
         let page = self.center.page;
-        let path = if page == Page::None {
+        let title = if page == Page::None {
             self.scope.title()
         } else {
             page.label().to_owned()
         };
-        let monitor = &mut self.center.performance;
-        monitor.refresh_usage();
+        self.center.performance.refresh_usage();
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_secs(1));
-        let compact = ui.available_width() < 730.;
         let mut focus = false;
+        let compact = ui.available_width() < 750.;
         ui.horizontal(|ui| {
-            ui.label(T::new(crate::APP_NAME).font(bold(15.)).color(FG));
-            ui.label(T::new("›").size(19.).color(DIM));
-            ui.add(egui::Label::new(T::new(path).color(CYAN).font(bold(14.))).truncate());
+            ui.set_height(46.);
+            ui.label(
+                T::new(title)
+                    .font(bold(if compact { 26. } else { 30. }))
+                    .color(colors.text),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let hint = tr!("Buscar menu", "Find menu", "Buscar menú");
+                if page == Page::Settings && ui.add(button(t("Salvar ajustes"), true)).clicked() {
+                    self.persist();
+                }
+                let label = tr!("Buscar menu", "Find menu", "Buscar menú");
+                let w = if compact { 151. } else { 230. };
+                let (r, hit) = ui.allocate_exact_size(vec2(w, 39.), Sense::click());
+                let p = ui.painter();
+                let hover =
+                    motion::ease(ui, hit.id.with("search"), hit.hovered() || hit.has_focus());
+                p.rect_filled(r, 20., motion::mix(colors.card, colors.selected, hover));
+                p.text(
+                    r.left_center() + vec2(21., 0.),
+                    Align2::CENTER_CENTER,
+                    "\u{e721}",
+                    icon(15.),
+                    colors.muted,
+                );
+                p.text(
+                    r.left_center() + vec2(38., 0.),
+                    Align2::LEFT_CENTER,
+                    &label,
+                    FontId::proportional(14.),
+                    colors.muted,
+                );
+                if !compact {
+                    let key = r.right_center() - vec2(34., 0.);
+                    p.rect_filled(Rect::from_center_size(key, vec2(47., 23.)), 8., colors.base);
+                    p.text(
+                        key,
+                        Align2::CENTER_CENTER,
+                        "Ctrl K",
+                        bold(11.5),
+                        colors.muted,
+                    );
+                }
+                hit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &label));
                 let hotkey = ui.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K));
-                let title = if compact {
-                    String::from("Ctrl K")
-                } else {
-                    format!("{hint}    Ctrl K")
-                };
-                if ui.add(button(&title, false)).on_hover_text(hint).clicked() || hotkey {
+                if hit
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                    || hotkey
+                {
                     focus = true;
                     self.navigation.query.clear();
                     self.navigation.searching = true;
                 }
-                frame(C::from_rgb(13, 19, 29), 6)
-                    .corner_radius(18.)
-                    .stroke(Stroke::new(1., LINE))
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.x = 8.;
-                        for (label, value, color) in [
-                            ("RAM", monitor.usage()[1], BLUE),
-                            ("CPU", monitor.usage()[0], CYAN),
-                        ] {
-                            let (r, _) = ui.allocate_exact_size(vec2(95., 19.), Sense::hover());
-                            let p = ui.painter();
-                            p.text(
-                                r.left_center() + vec2(4., 0.),
-                                Align2::LEFT_CENTER,
-                                label,
-                                bold(11.),
-                                DIM,
-                            );
-                            p.text(
-                                r.left_center() + vec2(62., 0.),
-                                Align2::RIGHT_CENTER,
-                                percent(value),
-                                bold(12.),
-                                FG,
-                            );
-                            let bar = Rect::from_center_size(
-                                r.right_center() - vec2(14., 0.),
-                                vec2(24., 4.),
-                            );
-                            p.rect_filled(bar, 2., LINE);
-                            if let Some(load) = value {
-                                p.rect_filled(
-                                    Rect::from_min_size(bar.min, vec2(load * bar.width(), 4.)),
-                                    2.,
-                                    color,
-                                );
-                            }
+                if page == Page::None {
+                    if self.job.is_some() {
+                        if ui.add(button(t("Cancelar análise"), false)).clicked() {
+                            self.stop.store(true, Ordering::Relaxed);
                         }
-                    });
+                    } else if ui.add(button(t("Analisar novamente"), false)).clicked() {
+                        self.start(vec![]);
+                    }
+                }
             });
         });
-        ui.add_space(4.);
-
+        ui.add_space(8.);
         if self.navigation.searching {
             self.menu_search(ui, focus);
         }
     }
-
     pub(super) fn go_to_tab(&mut self, tab: usize) {
         self.center.performance.go_to(tab);
         self.open_page(Page::Performance);
@@ -238,7 +295,7 @@ impl App {
             }
             let q = self.navigation.query.trim().to_lowercase();
             let mut first = true;
-            let mut row = |ui: &mut Ui, name: &str, page, tab| {
+            let mut row = |ui: &mut Ui, name: &str, destination| {
                 if !name.to_lowercase().contains(&q) {
                     return;
                 }
@@ -251,7 +308,7 @@ impl App {
                     .clicked()
                     || (first && enter)
                 {
-                    choice = Some((page, tab));
+                    choice = Some(destination);
                 }
                 first = false;
             };
@@ -262,16 +319,15 @@ impl App {
                         row(
                             ui,
                             &format!("{}   ›   {label}", Page::Performance.label()),
-                            Page::Performance,
-                            tab,
+                            Destination::Tab(tab),
                         );
                     }
                     for page in [Page::Drivers, Page::Settings] {
-                        row(ui, page.label(), page, 0);
+                        row(ui, page.label(), Destination::Page(page));
                     }
-                    row(ui, t("Início"), Page::None, 0);
-                    for (i, disk) in self.disks.iter().enumerate() {
-                        row(ui, &Scope::Disk(disk.clone()).title(), Page::None, i + 1);
+                    row(ui, &Scope::Home.title(), Destination::Cleanup(Scope::Home));
+                    for scope in self.disks.iter().cloned().map(Scope::Disk) {
+                        row(ui, &scope.title(), Destination::Cleanup(scope));
                     }
                 });
             if first {
@@ -282,22 +338,17 @@ impl App {
                 ));
             }
         });
-        if let Some((page, tab)) = choice {
-            if page == Page::Performance {
-                self.go_to_tab(tab);
-            } else {
-                self.open_page(page);
-                if page == Page::None {
-                    let target = match tab {
-                        0 => Scope::Home,
-                        i => Scope::Disk(self.disks[i - 1].clone()),
-                    };
-                    self.visit_scope(target, false);
-                }
-            }
-        }
         if response.should_close() || choice.is_some() {
             self.navigation.searching = false;
+        }
+        match choice {
+            Some(Destination::Tab(tab)) => self.go_to_tab(tab),
+            Some(Destination::Page(page)) => self.open_page(page),
+            Some(Destination::Cleanup(target)) => {
+                self.open_page(Page::None);
+                self.visit_scope(target, false);
+            }
+            None => {}
         }
     }
 }
@@ -314,44 +365,38 @@ fn nav(
     detail: Option<&str>,
     short: Option<&str>,
 ) -> bool {
-    let compact = ui.available_width() < 118.;
-    let (r, hit) = ui.allocate_exact_size(
-        vec2(
-            ui.available_width(),
-            if compact || detail.is_some() {
-                53.
-            } else {
-                44.
-            },
-        ),
-        Sense::click(),
-    );
+    let colors = crate::ui::palette(ui);
+    let compact = ui.available_width() < 157.;
+    let small = ui.ctx().content_rect().height() < 710.;
+    let height = if small && !compact && detail.is_none() {
+        41.
+    } else if detail.is_some() || compact {
+        51.
+    } else {
+        44.
+    };
+    let (r, hit) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
     hit.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), active, label));
-    let t = motion::ease(ui, hit.id.with("active"), active);
-    let hover = motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
+    let k = motion::ease(ui, hit.id.with("hover"), hit.hovered() || hit.has_focus());
+    let a = motion::ease(ui, hit.id.with("active"), active);
     let p = ui.painter();
-    if t + hover > 0. {
-        let fill = motion::mix(C::from_rgb(25, 36, 54), C::from_rgb(19, 98, 181), t);
-        p.rect_filled(r.shrink(1.), 15., fill.gamma_multiply(t.max(hover)));
-        p.rect_stroke(
-            r.shrink(1.),
-            15.,
-            Stroke::new(1., CYAN.gamma_multiply(t * 0.75 + hover * 0.18)),
-            egui::StrokeKind::Inside,
-        );
-    }
+    p.rect_filled(
+        r,
+        16.,
+        motion::mix(motion::mix(colors.card, colors.base, k), colors.selected, a),
+    );
+    let color = motion::mix(colors.text, colors.accent, a);
     let mark = if compact {
         r.center() - vec2(0., 9.)
     } else {
-        r.left_center() + vec2(23., 0.)
+        r.left_center() + vec2(23. + k * 1.5, 0.)
     };
-    let color = motion::mix(DIM, FG, t.max(hover));
     p.text(
         mark,
         Align2::CENTER_CENTER,
         glyph,
-        icon(18. + hover),
-        motion::mix(BLUE, FG, t),
+        icon(18.),
+        motion::mix(colors.muted, colors.accent, k.max(a)),
     );
     if compact {
         p.text(
@@ -362,20 +407,23 @@ fn nav(
             color,
         );
     } else {
-        p.text(
-            r.left_center() + vec2(43., if detail.is_some() { -9. } else { 0. }),
-            Align2::LEFT_CENTER,
-            label,
-            bold(14.),
+        let x = r.left_center() + vec2(45., 0.);
+        let text = p.layout_no_wrap(label.to_owned(), bold(14.), color);
+        p.with_clip_rect(p.clip_rect().intersect(r)).galley(
+            x - vec2(
+                0.,
+                text.size().y * 0.5 + if detail.is_some() { 9. } else { 0. },
+            ),
+            text,
             color,
         );
         if let Some(free) = detail {
             p.text(
-                r.left_center() + vec2(43., 10.),
+                x + vec2(0., 10.),
                 Align2::LEFT_CENTER,
                 tr!("{free} livres", "{free} free", "{free} libres"),
                 FontId::proportional(12.),
-                color,
+                colors.muted,
             );
         }
     }
@@ -449,7 +497,13 @@ mod tests {
                 "{menus:?}"
             );
         }
-        for removed in ["Todos os discos", "Histórico"] {
+        for removed in [
+            "Todos os discos",
+            "Histórico",
+            t("Navegadores"),
+            t("Temporários de apps"),
+            t("Desenvolvimento"),
+        ] {
             draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true);
             draw(vec![egui::Event::Text(removed.into())], true);
             let (_, _, labels) = draw(vec![], true);
@@ -501,7 +555,7 @@ mod tests {
         };
         let logo = ctx.load_texture(
             "mock",
-            egui::ColorImage::filled([1, 1], FG),
+            egui::ColorImage::filled([1, 1], C::WHITE),
             egui::TextureOptions::LINEAR,
         );
         app.logo = Some(logo);
@@ -517,7 +571,7 @@ mod tests {
                     |root| {
                         app.sidebar(root, &mut Scope::Home, true);
                         egui::CentralPanel::default()
-                            .frame(frame(BASE, 16))
+                            .frame(frame(palette(root).base, 16))
                             .show(root, |ui| {
                                 ui.style_mut().animation_time = 0.;
                                 app.toolbar(ui, true);
@@ -533,6 +587,9 @@ mod tests {
                             "{}",
                             text.galley.text()
                         );
+                        for hidden in [Scope::Temp, Scope::Browser, Scope::Dev] {
+                            assert_ne!(text.galley.text(), hidden.title());
+                        }
                         if text.galley.text() == "Internet" {
                             shortcuts += 1;
                         }

@@ -134,6 +134,7 @@ pub(super) struct Panel {
 }
 impl Panel {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             match self
                 .job
@@ -172,7 +173,7 @@ impl Panel {
             |ui| {
                 if let Some(s) = &self.running {
                     ui.colored_label(
-                        CYAN,
+                        colors.accent,
                         tr!(
                             "{} · Acima do normal",
                             "{} · Above normal",

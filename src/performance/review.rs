@@ -6,6 +6,7 @@ impl Monitor {
         self.mini.show(ctx, logo);
     }
     pub(super) fn review_ui(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if motion::toggle(
             ui,
             &mut self.mini.enabled,
@@ -33,7 +34,7 @@ impl Monitor {
                 "Revisar configuración de juegos"
             ))
             .font(bold(16.))
-            .color(CYAN),
+            .color(colors.accent),
         )
         .id_salt("game-checks")
         .show(ui, |ui| {
@@ -58,11 +59,14 @@ impl Monitor {
                             }
                             ui.label(&c.label);
                             let (color, text) = match c.applied {
-                                Some(true) => (CYAN, tr!("Aplicado", "Applied", "Aplicado")),
-                                Some(false) => {
-                                    (IRIS, tr!("Não aplicado", "Not applied", "Sin aplicar"))
+                                Some(true) => {
+                                    (colors.accent, tr!("Aplicado", "Applied", "Aplicado"))
                                 }
-                                None => (MUTED, String::new()),
+                                Some(false) => (
+                                    colors.violet,
+                                    tr!("Não aplicado", "Not applied", "Sin aplicar"),
+                                ),
+                                None => (colors.muted, String::new()),
                             };
                             ui.colored_label(
                                 color,

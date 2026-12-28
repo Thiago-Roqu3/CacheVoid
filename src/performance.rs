@@ -1,7 +1,7 @@
 use crate::{
     amount, cache, egui,
     l10n::t,
-    ui::{CARD, CYAN, IRIS, bold, frame, icon, motion},
+    ui::{bold, frame, icon, motion},
 };
 use egui::{Color32 as Color, RichText, Stroke, pos2, vec2};
 use std::{
@@ -50,7 +50,7 @@ fn usage(total: u64, idle: u64) -> Option<f32> {
     }
     Some((total - idle) as f32 / total as f32)
 }
-const MUTED: Color = Color::from_rgb(163, 169, 181);
+
 const WINDOW: usize = 60;
 fn chart(
     ui: &mut egui::Ui,
@@ -60,12 +60,13 @@ fn chart(
     channel: usize,
     color: Color,
 ) {
-    frame(CARD, 18).corner_radius(22.).show(ui, |ui| {
+    let colors = crate::ui::palette(ui);
+    frame(colors.card, 18).corner_radius(22.).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             ui.label(RichText::new(name).font(bold(16.)));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(RichText::new(detail).size(13.).color(MUTED));
+                ui.label(RichText::new(detail).size(13.).color(colors.muted));
             });
         });
         let value = history.back().and_then(|row| row[channel]);
@@ -79,7 +80,7 @@ fn chart(
         let p = ui.painter();
         for f in [0., 0.5, 1.] {
             let y = rect.top() + rect.height() * f;
-            p.hline(rect.x_range(), y, Stroke::new(1_f32, Color::from_gray(47)));
+            p.hline(rect.x_range(), y, Stroke::new(1_f32, colors.line));
         }
         let dx = rect.width() / history.len().saturating_sub(1).max(1) as f32;
         let mut previous: Option<egui::Pos2> = None;
@@ -112,7 +113,7 @@ fn chart(
             let offset = ((rect.right() - pointer.x) / dx).round() as usize;
             if let Some(Some(v)) = history.iter().rev().nth(offset).map(|row| row[channel]) {
                 let x = rect.right() - offset as f32 * dx;
-                p.vline(x, rect.y_range(), Stroke::new(1_f32, MUTED));
+                p.vline(x, rect.y_range(), Stroke::new(1_f32, colors.muted));
                 response.on_hover_text(format!("-{offset} s   ·   {:.1}%", v * 100.));
             }
         }
@@ -324,13 +325,14 @@ impl Monitor {
             });
     }
     fn content(&mut self, ui: &mut egui::Ui, disks: &[PathBuf]) {
+        let colors = crate::ui::palette(ui);
         match self.tab {
             2 => return self.energy.show(ui),
             3 => return self.diag.maintenance(ui),
             6 => return self.gpu.show(ui),
             _ => {}
         }
-        let progress = motion::reveal(ui, "overview-mode", self.lab.page);
+        motion::reveal(ui, "overview-mode", self.lab.page);
         if self.lab.page != 0 {
             if self.lab.page == 1 {
                 self.sample(disks);
@@ -347,48 +349,38 @@ impl Monitor {
             format!("{} / {}", amount(total.saturating_sub(free)), amount(total))
         });
         let n = self.history.len();
-        let with_case = ui.available_width() >= 800.;
-        frame(Color::from_rgb(8, 14, 24), 12)
-            .corner_radius(24.)
-            .stroke(Stroke::new(1., Color::from_rgb(37, 58, 81)))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.columns(if with_case { 3 } else { 2 }, |cols| {
-                    chart(
-                        &mut cols[0],
-                        "CPU",
-                        if self.cpu.is_none() {
-                            crate::localized!("Medindo…", "Measuring…", "Midiendo…")
-                        } else {
-                            crate::localized!("Últimos {n} s", "Last {n} s", "Últimos {n} s")
-                        },
-                        &self.history,
-                        0,
-                        CYAN,
-                    );
-                    if with_case {
-                        crate::ui::panel::monitor_case(&mut cols[1], progress);
-                    }
-                    chart(
-                        cols.last_mut().unwrap(),
-                        t("Memória"),
-                        memory,
-                        &self.history,
-                        1,
-                        IRIS,
-                    );
-                });
-            });
+        ui.columns(2, |cols| {
+            chart(
+                &mut cols[0],
+                "CPU",
+                if self.cpu.is_none() {
+                    crate::localized!("Medindo…", "Measuring…", "Midiendo…")
+                } else {
+                    crate::localized!("Últimos {n} s", "Last {n} s", "Últimos {n} s")
+                },
+                &self.history,
+                0,
+                colors.accent,
+            );
+            chart(
+                cols.last_mut().unwrap(),
+                t("Memória"),
+                memory,
+                &self.history,
+                1,
+                colors.violet,
+            );
+        });
         ui.add_space(4.);
         self.review_ui(ui);
         ui.add_space(6.);
-        frame(CARD,14).corner_radius(18.).show(ui,|ui|{
+        frame(colors.card,14).corner_radius(18.).show(ui,|ui|{
             ui.set_width(ui.available_width());
             if let Some((used,limit)) = self.committed {
                 let high = used >= limit - limit/10;
                 ui.horizontal_wrapped(|ui|{
                     ui.label(crate::localized!("Memória comprometida","Committed memory","Memoria comprometida"));
-                    ui.colored_label(if high {Color::from_rgb(255,192,105)}else{IRIS},format!("{} / {}",amount(used),amount(limit)));
+                    ui.colored_label(if high {colors.amber}else{colors.violet},format!("{} / {}",amount(used),amount(limit)));
                 });
                 if high {
                     ui.label(crate::localized!("Perto do limite. Revise os apps abertos e a configuração da memória virtual.","Near the limit. Check running apps and virtual memory settings.","Cerca del límite. Revisa las aplicaciones abiertas y la memoria virtual."));
@@ -399,7 +391,7 @@ impl Monitor {
             }
             ui.horizontal_wrapped(|ui|{
                 ui.label(crate::localized!("Tela principal","Primary display","Pantalla principal"));
-                if let Some(hz)=self.hz { ui.colored_label(CYAN,format!("{hz} Hz")); }
+                if let Some(hz)=self.hz { ui.colored_label(colors.accent,format!("{hz} Hz")); }
                 if ui.button(crate::localized!("Revisar taxa de atualização","Check refresh rate","Revisar frecuencia")).clicked(){
                     self.failed = !open_settings("ms-settings:display-advanced");
                 }
@@ -409,7 +401,7 @@ impl Monitor {
             ui,
             &crate::localized!("Armazenamento", "Storage", "Almacenamiento"),
         );
-        frame(CARD, 18).corner_radius(20.).show(ui, |ui| {
+        frame(colors.card, 18).corner_radius(20.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             if self.volumes.is_empty() {
                 ui.weak(crate::localized!(
@@ -424,9 +416,9 @@ impl Monitor {
                 }
                 let used = usage(*total, *free).unwrap_or_default();
                 let accent = if used >= 0.9 {
-                    Color::from_rgb(255, 182, 106)
+                    colors.amber
                 } else {
-                    CYAN
+                    colors.accent
                 };
                 ui.horizontal(|ui| {
                     ui.label(RichText::new("\u{eda2}").font(icon(18.)).color(accent));
@@ -435,7 +427,7 @@ impl Monitor {
                         let f = amount(*free);
                         let t = amount(*total);
                         ui.colored_label(
-                            MUTED,
+                            colors.muted,
                             crate::localized!(
                                 "{f} livres de {t}",
                                 "{f} free of {t}",
@@ -447,7 +439,7 @@ impl Monitor {
                 let (r, hit) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 7.), egui::Sense::hover());
                 let fill = crate::ui::motion::value(ui, hit.id.with("capacity"), used);
-                ui.painter().rect_filled(r, 4., Color::from_gray(56));
+                ui.painter().rect_filled(r, 4., colors.line);
                 ui.painter().rect_filled(
                     egui::Rect::from_min_size(r.min, vec2(fill * r.width(), r.height())),
                     4.,
@@ -473,12 +465,16 @@ impl Monitor {
                 ("\u{e945}", "Modo de energia", Shortcut::Power),
             ]) {
                 let mut job = egui::text::LayoutJob::default();
-                job.append(glyph, 0., egui::TextFormat::simple(icon(19.), CYAN));
-                job.append("\n", 0., egui::TextFormat::simple(bold(6.), CYAN));
+                job.append(
+                    glyph,
+                    0.,
+                    egui::TextFormat::simple(icon(19.), colors.accent),
+                );
+                job.append("\n", 0., egui::TextFormat::simple(bold(6.), colors.accent));
                 job.append(
                     t(label),
                     0.,
-                    egui::TextFormat::simple(bold(14.), Color::from_gray(235)),
+                    egui::TextFormat::simple(bold(14.), colors.text),
                 );
                 if col
                     .add(

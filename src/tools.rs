@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     library,
-    ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
+    ui::{bold, button, frame, motion},
 };
 use egui::{ScrollArea, Ui};
 
@@ -48,12 +48,13 @@ impl App {
         l10n::set(self.prefs.language);
         self.center.update.check();
     }
-    fn persist(&mut self) {
-        match library::save("settings.json", &self.prefs) {
+    pub(crate) fn persist(&mut self) {
+        match self.prefs.persist() {
             Ok(()) => {
                 self.protected_error = false;
                 self.center.message = crate::l10n::t("Configurações salvas").into();
-                self.rows.retain(|(e, _)| !self.prefs.protected(&e.path));
+                let exclusions = self.prefs.exclusions();
+                self.rows.retain(|(e, _)| !exclusions.protected(&e.path));
                 self.reindex();
                 self.overview.aggregate(&self.rows);
                 self.apply_profile();
@@ -78,12 +79,13 @@ impl App {
             .sum();
     }
     pub fn select_profile(&mut self) {
+        let exclusions = self.prefs.exclusions();
         for (_, on) in &mut self.rows {
             *on = false
         }
         for &i in &self.overview.candidates {
             if let Some((e, on)) = self.rows.get_mut(i) {
-                *on = !self.prefs.protected(&e.path)
+                *on = !exclusions.protected(&e.path)
             }
         }
         self.acknowledge = false;
@@ -95,10 +97,11 @@ impl App {
         }
     }
     pub fn select_visible(&mut self, visible: &[usize]) {
+        let exclusions = self.prefs.exclusions();
         for &i in visible {
             let (entry, on) = &mut self.rows[i];
             if entry.kind.bulk() || (self.include_manual && entry.kind != cache::Kind::Shaders) {
-                *on = !self.prefs.protected(&entry.path);
+                *on = !exclusions.protected(&entry.path);
             }
         }
         self.acknowledge = false;
@@ -110,22 +113,9 @@ impl App {
         self.center.message.clear();
     }
     pub fn page_ui(&mut self, ui: &mut Ui, progress: f32) {
-        ui.horizontal(|ui| {
-            ui.label(T::new(self.center.page.label()).font(bold(28.)));
-            if self.center.page == Page::Settings {
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .add(button(crate::l10n::t("Salvar ajustes"), true))
-                        .clicked()
-                    {
-                        self.persist();
-                    }
-                });
-            }
-        });
-        ui.add_space(10.);
+        let colors = crate::ui::palette(ui);
         if !self.center.message.is_empty() {
-            ui.colored_label(CYAN, &self.center.message);
+            ui.colored_label(colors.accent, &self.center.message);
         }
         if self.center.page == Page::Drivers {
             return self.center.drivers.show(ui);
@@ -154,14 +144,25 @@ impl App {
             .collect();
     }
     fn settings(&mut self, ui: &mut Ui, progress: f32) {
+        let colors = crate::ui::palette(ui);
         ui.spacing_mut().item_spacing.y = 9.;
-        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+        if self.protected_error {
+            ui.colored_label(colors.danger,crate::localized!(
+                "Não foi possível validar as exclusões. A limpeza está bloqueada. Confira a conta do Windows e o arquivo settings.json antes de tentar novamente.",
+                "Exclusions could not be verified. Cleanup is blocked. Check your Windows account and settings.json before retrying.",
+                "No se pudieron validar las exclusiones. Limpieza bloqueada. Revisa tu cuenta de Windows y settings.json antes de reintentar."
+            ));
+        }
+        ui::appearance::settings(ui, &mut self.prefs);
+        ui.add_space(4.);
+        frame(colors.card, 16).corner_radius(20.).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            motion::stagger(ui, progress, 1);
             ui.horizontal(|ui| {
-                ui.label(T::new("\u{ea18}").font(ui::icon(19.)).color(IRIS));
+                ui.label(T::new("\u{ea18}").font(ui::icon(19.)).color(colors.violet));
                 ui.label(T::new(crate::l10n::t("Exclusões")).font(bold(17.)));
             });
-            ui.label(crate::l10n::t(
+            ui.weak(crate::l10n::t(
                 "As proteções também impedem a exclusão de uma pasta que contém um item protegido.",
             ));
             ui.horizontal(|ui| {
@@ -205,40 +206,14 @@ impl App {
             });
         });
         ui.add_space(4.);
-        frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            motion::stagger(ui, progress, 1);
-            ui.horizontal(|ui| {
-                ui.label(T::new("\u{e774}").font(ui::icon(19.)).color(CYAN));
-                ui.label(
-                    T::new(crate::localized!(
-                        "Idioma e aparência",
-                        "Language and appearance",
-                        "Idioma y apariencia"
-                    ))
-                    .font(bold(17.)),
-                );
-            });
-            ui.horizontal(|ui| {
-                for (i, label) in ["Português", "English", "Español"].iter().enumerate() {
-                    motion::choice(ui, &mut self.prefs.language, i as u8, *label);
-                }
-            });
-            motion::toggle(
-                ui,
-                &mut self.prefs.reduced_motion,
-                &crate::localized!("Reduzir animações", "Reduce motion", "Reducir animaciones"),
-            );
-        });
-        ui.add_space(4.);
-        frame(CARD,16).corner_radius(20.).show(ui,|ui|{
+        frame(colors.card,16).corner_radius(20.).show(ui,|ui|{
             ui.set_width(ui.available_width());
             motion::stagger(ui,progress,2);
             ui.horizontal(|ui|{
-                ui.image((self.logo.as_ref().unwrap().id(),egui::vec2(40.,40.)));
+                ui.add(egui::Image::new((self.logo.as_ref().unwrap().id(),egui::vec2(44.,44.))).corner_radius(22.));
                 ui.vertical(|ui|{
                     ui.label(T::new("TR Tweaks").font(bold(17.)));
-                    ui.label(T::new(concat!("v",env!("CARGO_PKG_VERSION"))).color(crate::DIM));
+                    ui.label(T::new(concat!("v",env!("CARGO_PKG_VERSION"))).color(colors.muted));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
                     if ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked(){
@@ -250,7 +225,7 @@ impl App {
                 "O TR Tweaks instala atualizações ao abrir. A nova versão entra em uso na próxima inicialização.",
                 "TR Tweaks installs updates at startup. The new version runs on the next launch.",
                 "TR Tweaks instala actualizaciones al abrirse. La nueva versión se usa en el próximo inicio."
-            )).color(crate::DIM));
+            )).color(colors.muted));
             if !self.center.update.note.is_empty() {
                 ui.label(&self.center.update.note);
             }

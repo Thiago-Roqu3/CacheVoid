@@ -1,7 +1,7 @@
 //! Device inventory and explicit, one-package Windows Update operations.
 use crate::{
     amount, egui, library, localized as tr, shell,
-    ui::{CARD, CYAN, IRIS, bold, button, frame, motion},
+    ui::{bold, button, frame, motion},
 };
 use serde::{Deserialize, Serialize};
 use std::{io, thread::JoinHandle, time::Duration};

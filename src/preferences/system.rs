@@ -4,7 +4,7 @@ use super::{check, wide};
 pub(crate) mod protections;
 use crate::{
     egui, localized,
-    ui::{CARD, CYAN, bold, button, frame},
+    ui::{bold, button, frame},
 };
 use std::{io, ptr::null_mut};
 use windows_sys::Win32::{System::Registry::*, UI::Shell::IsUserAnAdmin};
@@ -292,6 +292,7 @@ impl Panel {
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, enter: bool) {
+        let colors = crate::ui::palette(ui);
         ui.horizontal(|ui| {
             if ui
                 .button(localized!("Atualizar", "Refresh", "Actualizar"))
@@ -305,7 +306,7 @@ impl Panel {
             }
             if !self.admin {
                 ui.colored_label(
-                    crate::ui::IRIS,
+                    colors.violet,
                     localized!(
                         "O Windows pedirá autorização por alteração.",
                         "Windows will ask permission for each change.",
@@ -314,7 +315,7 @@ impl Panel {
                 );
             } else {
                 ui.colored_label(
-                    CYAN,
+                    colors.accent,
                     localized!("Todas as contas", "All accounts", "Todas las cuentas"),
                 );
             }
@@ -329,13 +330,13 @@ egui::CollapsingHeader::new(localized!("Segurança avançada • Proteções do 
 .default_open(false).show(ui,|ui| self.protections.show(ui));
             crate::performance::section(ui,&localized!("Políticas do computador","Computer policies","Políticas del equipo"));
             for (i,(policy,status)) in POLICIES.iter().zip(&self.rows).enumerate(){
-                frame(CARD,14).corner_radius(16.).show(ui, |ui| {
+                frame(colors.card,14).corner_radius(16.).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(egui::RichText::new(tr(policy.title)).font(bold(15.)));
                         match status {
                             Ok(Status::External)=>{ui.weak(localized!("Política existente","Existing policy","Directiva existente"));}
-                            Err(err)=>{ui.colored_label(crate::RED,err.to_string());}
+                            Err(err)=>{ui.colored_label(colors.danger,err.to_string());}
                             Ok(s)=>{
                                 let label=action(*s);
                                 if ui.add(button(&label,*s==Status::Available)).clicked(){
@@ -359,7 +360,7 @@ egui::CollapsingHeader::new(localized!("Segurança avançada • Proteções do 
             ui.set_width(465.);
             ui.label(egui::RichText::new(tr(p.title)).font(bold(18.)));
             ui.colored_label(
-                CYAN,
+                colors.accent,
                 localized!(
                     "Afeta todas as contas deste computador.",
                     "Affects all accounts on this PC.",

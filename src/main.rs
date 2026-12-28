@@ -13,6 +13,7 @@ mod locks;
 mod overview;
 mod performance;
 mod preferences;
+mod protection;
 mod shell;
 mod startup;
 mod tools;
@@ -31,8 +32,6 @@ use std::{
     thread::{self, JoinHandle},
 };
 
-const RED: C = C::from_rgb(255, 116, 114);
-const DIM: C = C::from_rgb(158, 171, 196);
 #[derive(Default, Clone, PartialEq, Hash, Debug)]
 enum Scope {
     Temp,
@@ -133,6 +132,7 @@ impl App {
         .into();
         self.job = Some(thread::spawn(move || {
             if !entries.is_empty() {
+                let _settings = prefs.lock_current()?;
                 return cache::clean_with(&entries, &prefs);
             }
             match scope {
@@ -190,7 +190,8 @@ impl App {
                 }
             }
             Ok(mut r) => {
-                r.items.retain(|e| !self.prefs.protected(&e.path));
+                let exclusions = self.prefs.exclusions();
+                r.items.retain(|e| !exclusions.protected(&e.path));
                 self.status = crate::localized!(
                     "{} itens encontrados   ·   {} ignorados   ·   {:.1} s",
                     "{} items found   ·   {} skipped   ·   {:.1} s",
@@ -288,7 +289,7 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let mut app = App::default();
-    match library::load("settings.json") {
+    match library::Prefs::read_current() {
         Ok(p) => app.prefs = p,
         Err(_) => app.protected_error = true,
     }
@@ -314,6 +315,7 @@ fn main() -> eframe::Result {
         opts,
         Box::new(move |cc| {
             ui::theme(&cc.egui_ctx);
+            app.prefs.appearance.apply(&cc.egui_ctx);
             tray::install(cc);
             app.logo = Some(cc.egui_ctx.load_texture(
                 "TR Tweaks",

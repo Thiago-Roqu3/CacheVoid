@@ -549,6 +549,7 @@ impl Manager {
         !self.queue.is_empty()
     }
     pub(super) fn show(&mut self, ui: &mut egui::Ui, jobs: &mut [Job]) {
+        let colors = crate::ui::palette(ui);
         self.load(false);
         ui.strong(tr!("Perfis por GPU", "GPU profiles", "Perfiles por GPU"));
         ui.weak(tr!("Salve durante uma sessão confirmada. Ao entrar no Windows, autorize a revalidação por GPU. Mantenha o aplicativo aberto.","Save during a verified session. At sign-in, approve validation for each GPU. Keep the app open.","Guarda durante una sesión confirmada. Al iniciar sesión autoriza la validación por GPU. Mantén la aplicación abierta."));
@@ -633,7 +634,7 @@ impl Manager {
             } else if row.suspended && !jobs.iter().any(|j| j.replay.as_ref() == Some(&row.target))
             {
                 ui.colored_label(
-                    super::super::IRIS,
+                    colors.violet,
                     tr!(
                         "Reaplicação suspensa. Valide novamente.",
                         "Reapplication paused. Validate again.",

@@ -2,7 +2,7 @@
 use crate::{
     egui::{self, RichText, Ui},
     library, localized,
-    ui::{CARD, CYAN, bold, button, frame},
+    ui::{bold, button, frame},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -533,6 +533,7 @@ impl Panel {
         }
     }
     pub fn show(&mut self, ui: &mut Ui) {
+        let colors = crate::ui::palette(ui);
         if self.providers.is_empty() {
             self.providers = catalog();
             self.refresh();
@@ -541,7 +542,7 @@ impl Panel {
         let mut reset_scroll = false;
         ui.spacing_mut().button_padding = egui::vec2(12., 6.);
         ui.spacing_mut().item_spacing.y = 5.;
-        frame(CARD, 10).corner_radius(18.).show(ui, |ui| {
+        frame(colors.card, 10).corner_radius(18.).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_wrapped(|ui| {
                 ui.label(
@@ -590,8 +591,11 @@ impl Panel {
                         egui::vec2((ui.available_width() - 240.).max(150.), 22.),
                         egui::Layout::left_to_right(egui::Align::Center),
                         |ui| {
-                            ui.add(egui::Label::new(RichText::new(&text).color(CYAN)).truncate())
-                                .on_hover_text(text);
+                            ui.add(
+                                egui::Label::new(RichText::new(&text).color(colors.accent))
+                                    .truncate(),
+                            )
+                            .on_hover_text(text);
                         },
                     );
                     if let Some(b) = &self.backup {
@@ -711,7 +715,7 @@ impl Panel {
             {
                 let best = self.providers[i].name;
                 ui.colored_label(
-                    CYAN,
+                    colors.accent,
                     localized!(
                         "Melhor resultado visível • {best}",
                         "Top visible result • {best}",
@@ -789,6 +793,7 @@ impl Panel {
     }
 
     fn review(&mut self, ui: &mut Ui) {
+        let colors = crate::ui::palette(ui);
         let Some((dest, restore)) = self.confirm.as_ref() else {
             return;
         };
@@ -803,7 +808,7 @@ impl Panel {
             ui.label(RichText::new(localized!("Revisar alteração de DNS","Review DNS change","Revisar cambio de DNS")).font(bold(19.)));
             ui.weak(&a.label);
             ui.label(label(current));
-            ui.colored_label(CYAN,format!("→ {}",label(dest)));
+            ui.colored_label(colors.accent,format!("→ {}",label(dest)));
             ui.label(localized!(
                 "O provedor receberá suas consultas. A troca pode interromper o acesso à rede e exigir administrador.",
                 "The provider will receive your queries. This change may disrupt network access and require admin.",
@@ -838,6 +843,7 @@ impl Panel {
     }
 
     fn provider_list(&mut self, ui: &mut Ui, ids: Vec<usize>, busy: bool) {
+        let colors = crate::ui::palette(ui);
         let mut test = None;
         ui.add_space(4.);
         ui.weak(localized!(
@@ -868,7 +874,7 @@ impl Panel {
                 "Click Validate. Needs 9 of 10 replies per IP and no pending backup.",
                 "Pulsa Validar. Requiere 9 de 10 respuestas por IP y ninguna copia pendiente."
             );
-            frame(CARD, 14).corner_radius(16.).show(ui, |ui| {
+            frame(colors.card, 14).corner_radius(16.).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().interact_size.y = 20.;
                 ui.spacing_mut().item_spacing.y = 5.;
@@ -913,20 +919,20 @@ impl Panel {
                             ui.ctx().request_repaint();
                         }
                     });
-                }else{ui.colored_label(crate::ui::IRIS,localized!("Endereços não revalidados","Addresses not rechecked","Direcciones sin revalidar"));}
+                }else{ui.colored_label(colors.violet,localized!("Endereços não revalidados","Addresses not rechecked","Direcciones sin revalidar"));}
                 for (k, ip) in p.ips.iter().enumerate() {
                     ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(crate::DIM, if k == 0 { "01" } else { "02" });
+                        ui.colored_label(colors.muted, if k == 0 { "01" } else { "02" });
                         ui.monospace(ip.to_string());
                         if let Some(r) = self.results.get(ip) {
                             if let Some(ms) = r.median() {
                                 ui.colored_label(
-                                    CYAN,
+                                    colors.accent,
                                     format!("{ms:.1} ms   •   {}/{}", r.ms.len(), r.attempts),
                                 );
                             } else {
                                 ui.colored_label(
-                                    crate::RED,
+                                    colors.danger,
                                     localized!("Sem resposta", "No response", "Sin respuesta"),
                                 );
                             }

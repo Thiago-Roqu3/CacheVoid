@@ -648,6 +648,7 @@ impl Job {
         })
     }
     fn show(&self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         ui.label(&self.label);
         let phase = (BASE..ACTIVE).rev().find(|&i| self.signals.sent(i));
         if self.signals.sent(STOP) {
@@ -683,7 +684,7 @@ impl Job {
                         "Prueba de eficiencia"
                     )
                 };
-                ui.colored_label(super::CYAN, format!("{text} • {limit}"));
+                ui.colored_label(colors.accent, format!("{text} • {limit}"));
                 if self.mode == Mode::Combined {
                     if index == 0 {
                         ui.label(tr!(
@@ -707,7 +708,7 @@ impl Job {
                     }
                 }
             } else {
-                ui.spinner();
+                crate::ui::motion::busy(ui);
             }
         } else if self.label.starts_with("AMD ADLX") {
             ui.label(if self.signals.sent(ACTIVE) {
@@ -716,7 +717,7 @@ impl Job {
                 "ADLX • aguardando confirmação ou ajuste"
             });
         } else if self.mode == Mode::Fan && self.signals.sent(ACTIVE) {
-            ui.colored_label(super::CYAN, setting(self.mode, 0, self.intel, self.bytes));
+            ui.colored_label(colors.accent, setting(self.mode, 0, self.intel, self.bytes));
         } else if let Some(stage) = phase {
             let mhz = setting(
                 self.mode,
@@ -726,7 +727,7 @@ impl Job {
             );
             if self.signals.sent(ACTIVE) {
                 ui.colored_label(
-                    super::CYAN,
+                    colors.accent,
                     tr!(
                         "Ativo nesta sessão • {mhz}",
                         "Active this session • {mhz}",
@@ -734,7 +735,7 @@ impl Job {
                     ),
                 );
             } else {
-                ui.spinner();
+                crate::ui::motion::busy(ui);
                 ui.label(tr!(
                     "Teste em carga • {mhz}",
                     "Load test • {mhz}",
@@ -898,7 +899,7 @@ impl Panel {
         if self.query.is_some() || !self.jobs.is_empty() || self.profiles.waiting() {
             ui.ctx().request_repaint_after(Duration::from_millis(300));
             if self.query.is_some() {
-                ui.spinner();
+                crate::ui::motion::busy(ui);
             }
             for job in &self.jobs {
                 job.show(ui);

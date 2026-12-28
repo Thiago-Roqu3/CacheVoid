@@ -1,8 +1,4 @@
-use crate::{
-    egui, localized,
-    performance::system_file,
-    ui::{CYAN, button},
-};
+use crate::{egui, localized, performance::system_file, ui::button};
 use std::{io, os::windows::process::CommandExt, process::Command, thread::JoinHandle};
 
 type Trio = [&'static str; 3];
@@ -129,7 +125,8 @@ impl Diagnostics {
         }
     }
     fn result(&mut self, ui: &mut egui::Ui) {
-        ui.colored_label(CYAN, &self.title);
+        let colors = crate::ui::palette(ui);
+        ui.colored_label(colors.accent, &self.title);
         if self.job.is_some() {
             crate::ui::motion::loading(ui);
             ui.ctx()
@@ -270,6 +267,7 @@ const MAINTENANCE: &[Report] = &[
 ];
 impl Diagnostics {
     pub fn maintenance(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         self.poll(ui);
         crate::ui::motion::banner(
             ui,
@@ -284,7 +282,7 @@ impl Diagnostics {
                 "Use repairs for faults only. SFC and DISM require admin, may change protected files and take several minutes. DISM may download files. No undo in TR Tweaks. Wait for completion.",
                 "Repara solo ante fallos. SFC y DISM requieren administrador, pueden cambiar archivos protegidos y tardar varios minutos. DISM puede descargar archivos. Sin reversión en TR Tweaks. Espera al final."
             ),
-            CYAN,
+            colors.accent,
         );
         for (i, r) in MAINTENANCE.iter().enumerate() {
             match i {
@@ -316,76 +314,97 @@ impl Diagnostics {
                 ),
                 _ => {}
             }
+            let (glyph, accent) = match i {
+                0 => ("\u{ea18}", colors.mint),
+                1 => ("\u{e701}", colors.accent),
+                2 | 3 => ("\u{eda2}", colors.violet),
+                4 | 5 => ("\u{e9d9}", colors.mint),
+                6 | 7 => ("\u{e90f}", colors.amber),
+                _ => ("\u{e756}", colors.accent),
+            };
             if ui
-                .add_enabled(
-                    self.job.is_none(),
-                    button(tr(r.0), self.pending == Some(i))
-                        .min_size(egui::vec2(ui.available_width(), 44.)),
-                )
-                .clicked()
+                .add_enabled_ui(self.job.is_none(), |ui| {
+                    crate::ui::panel::action_row(ui, glyph, tr(r.0), accent).clicked()
+                })
+                .inner
             {
                 self.pending = Some(i)
             }
         }
         if let Some(index) = self.pending {
-            let r = &MAINTENANCE[index];
-            ui.label(tr(r.0));
-            if r.1 == POWERSHELL && !r.2.is_empty() {
-                ui.monospace(r.2[0]);
-                ui.weak(match index {
-                    8 => localized!(
-                        "Somente análise, sem otimizar.",
-                        "Analysis only.",
-                        "Solo análisis."
-                    ),
-                    9 => localized!(
-                        "Reenvia informações de espaço livre ao SSD. Não desfragmenta.",
-                        "Resends free-space information to the SSD. No defragmentation.",
-                        "Reenvía información de espacio libre al SSD. Sin desfragmentar."
-                    ),
-                    _ => localized!(
-                        "Preserva arquivos fixados. Pode exigir novos downloads.",
-                        "Keeps pinned files. May require downloading again.",
-                        "Conserva archivos fijados. Puede requerir nuevas descargas."
-                    ),
-                });
-            } else if r.1 == POWERSHELL {
-                ui.monospace("Checkpoint-Computer · MODIFY_SETTINGS");
-                ui.weak(localized!("Requer administrador e Proteção do Sistema ativa. O Windows pode limitar a criação a um ponto por dia.","Requires administrator and System Protection. Windows may allow only one checkpoint per day.","Requiere administrador y Protección del sistema. Windows puede limitar la creación a un punto por día."));
-            } else {
-                ui.monospace(format!("{} {}", r.1, r.2.join(" ")));
-            }
-            if ui
-                .add_enabled(
-                    self.job.is_none(),
-                    button(
-                        &localized!(
-                            "Confirmar execução",
-                            "Confirm execution",
-                            "Confirmar ejecución"
-                        ),
-                        true,
-                    ),
-                )
-                .clicked()
-            {
-                self.title = tr(r.0).into();
-                self.pending = None;
-                self.text.clear();
-                self.filter.clear();
-                self.job = Some(std::thread::spawn(move || {
-                    if crate::admin::elevated() {
-                        report(r)
-                    } else {
-                        crate::admin::request(crate::admin::Task::Maintenance(index))
-                    }
-                }));
-            }
-            if ui.button(crate::l10n::t("Cancelar")).clicked() {
+            let modal = egui::Modal::new(egui::Id::unique("maintenance-review"))
+                .show(ui.ctx(), |ui| self.review_task(ui, index));
+            if modal.should_close() {
                 self.pending = None;
             }
         }
         self.result(ui)
+    }
+    fn review_task(&mut self, ui: &mut egui::Ui, index: usize) {
+        let r = &MAINTENANCE[index];
+        ui.set_width(450.);
+        ui.label(egui::RichText::new(tr(r.0)).font(crate::ui::bold(19.)));
+        if (2..8).contains(&index) {
+            ui.weak(localized!(
+                    "SFC e DISM exigem administrador e podem levar vários minutos. Os reparos podem alterar arquivos protegidos e não podem ser desfeitos no TR Tweaks.",
+                    "SFC and DISM require administrator rights and may take several minutes. Repairs can change protected files and cannot be undone in TR Tweaks.",
+                    "SFC y DISM requieren administrador y pueden tardar varios minutos. Las reparaciones pueden cambiar archivos protegidos y no se pueden deshacer en TR Tweaks."
+                ));
+        }
+        if r.1 == POWERSHELL && !r.2.is_empty() {
+            ui.monospace(r.2[0]);
+            ui.weak(match index {
+                8 => localized!(
+                    "Somente análise, sem otimizar.",
+                    "Analysis only.",
+                    "Solo análisis."
+                ),
+                9 => localized!(
+                    "Reenvia informações de espaço livre ao SSD. Não desfragmenta.",
+                    "Resends free-space information to the SSD. No defragmentation.",
+                    "Reenvía información de espacio libre al SSD. Sin desfragmentar."
+                ),
+                _ => localized!(
+                    "Preserva arquivos fixados. Pode exigir novos downloads.",
+                    "Keeps pinned files. May require downloading again.",
+                    "Conserva archivos fijados. Puede requerir nuevas descargas."
+                ),
+            });
+        } else if r.1 == POWERSHELL {
+            ui.monospace("Checkpoint-Computer · MODIFY_SETTINGS");
+            ui.weak(localized!("Requer administrador e Proteção do Sistema ativa. O Windows pode limitar a criação a um ponto por dia.","Requires administrator and System Protection. Windows may allow only one checkpoint per day.","Requiere administrador y Protección del sistema. Windows puede limitar la creación a un punto por día."));
+        } else {
+            ui.monospace(format!("{} {}", r.1, r.2.join(" ")));
+        }
+        if ui
+            .add_enabled(
+                self.job.is_none(),
+                button(
+                    &localized!(
+                        "Confirmar execução",
+                        "Confirm execution",
+                        "Confirmar ejecución"
+                    ),
+                    true,
+                ),
+            )
+            .clicked()
+        {
+            self.title = tr(r.0).into();
+            self.pending = None;
+            self.text.clear();
+            self.filter.clear();
+            self.job = Some(std::thread::spawn(move || {
+                if crate::admin::elevated() {
+                    report(r)
+                } else {
+                    crate::admin::request(crate::admin::Task::Maintenance(index))
+                }
+            }));
+        }
+        if ui.button(crate::l10n::t("Cancelar")).clicked() {
+            self.pending = None;
+        }
     }
 }
 #[test]
@@ -445,4 +464,31 @@ function Delete-DeliveryOptimizationCache { param([switch]$IncludePinnedFiles,[s
             .unwrap()
             .contains("mock cleared")
     );
+}
+
+#[test]
+fn maintenance_review_is_cancelable_before_any_execution() {
+    let ctx = egui::Context::default();
+    crate::ui::theme(&ctx);
+    let mut panel = Diagnostics::default();
+    for index in 0..MAINTENANCE.len() {
+        panel.pending = Some(index);
+        for close in [false, false, true] {
+            let mut input = egui::RawInput::default();
+            if close {
+                input.events.push(egui::Event::Key {
+                    key: egui::Key::Escape,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            crate::ui::test_frame(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| panel.maintenance(ui));
+            });
+            assert!(panel.job.is_none());
+            assert_eq!(panel.pending, (!close).then_some(index));
+        }
+    }
 }

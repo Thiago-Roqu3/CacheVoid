@@ -182,6 +182,7 @@ pub(super) struct Compare {
 }
 impl Compare {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.run.as_ref().is_some_and(|r| r.job.is_finished()) {
             let r = self.run.take().unwrap();
             let sample = r.job.join().ok().flatten();
@@ -204,12 +205,10 @@ impl Compare {
                     ui.ctx().request_repaint_after(Duration::from_millis(150));
                     let elapsed = r.start.elapsed().as_secs_f32().min(SECONDS as f32);
                     ui.add(
-                        egui::ProgressBar::new(elapsed / SECONDS as f32)
-                            .fill(CYAN)
-                            .text(format!(
-                                "{}   ·   {elapsed:.0} / {SECONDS} s",
-                                if r.slot == 0 { "A" } else { "B" }
-                            )),
+                        egui::ProgressBar::new(elapsed / SECONDS as f32).text(format!(
+                            "{}   ·   {elapsed:.0} / {SECONDS} s",
+                            if r.slot == 0 { "A" } else { "B" }
+                        )),
                     );
                     if ui.button(tr!("Cancelar", "Cancel", "Cancelar")).clicked() {
                         r.cancel.store(true, Ordering::Relaxed);
@@ -321,7 +320,11 @@ impl Compare {
                     ];
                     for (i, label) in labels.iter().enumerate() {
                         if let Some(value) = current.pressure[i] {
-                            let color = if value >= 90. { IRIS } else { MUTED };
+                            let color = if value >= 90. {
+                                colors.violet
+                            } else {
+                                colors.muted
+                            };
                             ui.colored_label(color, format!("{label}   ·   {value:.1}%"));
                         }
                     }
@@ -367,7 +370,7 @@ impl Compare {
                     }
                     for (name, cpu, mem) in rows.into_iter().take(8) {
                         ui.horizontal(|ui| {
-                            ui.colored_label(CYAN, format!("{cpu:.1}%"));
+                            ui.colored_label(colors.accent, format!("{cpu:.1}%"));
                             ui.label(name);
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),

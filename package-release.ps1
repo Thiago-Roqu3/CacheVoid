@@ -48,7 +48,7 @@ try {
     $sig=Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint) { throw 'Wrong signer or timestamp' }
  }
- $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','vendor/amd-adlx/LICENSE','vendor/igcl/LICENSE','BUILD.txt')
+ $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','docs/protecao-e-desempenho.md','vendor/amd-adlx/LICENSE','vendor/igcl/LICENSE','BUILD.txt')
  Copy-Item $exe "$stage\TRTweaks.exe"
  foreach ($file in $files[1..($files.Count-2)]) {
     New-Item -ItemType Directory -Force -Path (Split-Path "$stage\$file") | Out-Null
@@ -79,7 +79,22 @@ try {
     $signer.DigestAlgorithm=[Security.Cryptography.Oid]::new('2.16.840.1.101.3.4.2.1')
     $cms.ComputeSignature($signer)
     $cms.CheckSignature($true)
-    [IO.File]::WriteAllBytes("$result\SHA512.p7s",$cms.Encode())
+    $signaturePath="$result\SHA512.p7s"
+    [IO.File]::WriteAllBytes($signaturePath,$cms.Encode())
+    # Apply the same detached signature and size requirements as the Windows client.
+    $signedBytes=[IO.File]::ReadAllBytes($signaturePath)
+    if ($signedBytes.Length -gt 16384) { throw 'Signature exceeds the update client limit' }
+    $check=[Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new($payload),$true)
+    $check.Decode($signedBytes)
+    if (!$check.Detached -or $check.SignerInfos.Count -ne 1 -or
+        $check.SignerInfos[0].Certificate.Thumbprint -ne $cert.Thumbprint -or
+        $check.SignerInfos[0].DigestAlgorithm.Value -ne '2.16.840.1.101.3.4.2.1') {
+        throw 'Unexpected release signer or signature format'
+    }
+    $check.CheckSignature($true)
+    if ((git rev-parse HEAD) -ne $commit -or $LASTEXITCODE) { throw 'Commit changed during signing' }
+    $pending=git status --porcelain
+    if ($LASTEXITCODE -or $pending) { throw 'Working tree changed during signing' }
  }
  if (Test-Path -LiteralPath $out) { $out+="-$([guid]::NewGuid())" }
  New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null

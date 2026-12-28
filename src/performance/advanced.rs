@@ -5,15 +5,19 @@ use crate::{
     amount,
     diagnostics::energy,
     egui, localized as tr, preferences,
-    ui::{CYAN, IRIS, button},
+    ui::{bold, button, frame, motion},
 };
+use energy::profile::AcSetting;
 use serde::Serialize;
 use std::{
     io,
     thread::JoinHandle,
     time::{Duration, Instant},
 };
+#[cfg(test)]
+mod live_ac;
 mod machine;
+mod recommended;
 pub(crate) use machine::{Machine, run_machine};
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -21,6 +25,8 @@ pub(crate) struct Review {
     before: String,
     after: String,
     undo: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    scope: Option<String>,
 }
 impl Review {
     pub(crate) fn new(before: String, after: String, undo: bool) -> Self {
@@ -28,7 +34,12 @@ impl Review {
             before,
             after,
             undo,
+            scope: None,
         }
+    }
+    pub(crate) fn scoped(mut self, scope: String) -> Self {
+        self.scope = Some(scope);
+        self
     }
     fn can_apply(&self) -> bool {
         self.undo || self.before != self.after
@@ -44,9 +55,10 @@ impl Review {
 enum Item {
     User(&'static str),
     Balanced,
+    Ac(AcSetting),
     Admin(Machine),
 }
-use Item::{Admin, Balanced, User};
+use Item::{Ac, Admin, Balanced, User};
 use Machine::*;
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 enum Page {
@@ -71,9 +83,16 @@ impl Page {
                 User("AutoGameModeEnabled"),
                 User("AllowAutoGameMode"),
                 Balanced,
+                Ac(AcSetting::Maximum),
+                Ac(AcSetting::Boost),
             ],
             Self::Ram => &[Admin(Compression), Admin(Combining)],
-            Self::Registry => &[User("AppCaptureEnabled"), Admin(Executive), Admin(Cache)],
+            Self::Registry => &[
+                User("DirectXUserGlobalSettings"),
+                User("AppCaptureEnabled"),
+                Admin(Executive),
+                Admin(Cache),
+            ],
             Self::Shell => &[Admin(Prefetch), Admin(Prelaunch)],
         }
     }
@@ -84,6 +103,7 @@ impl Item {
         match self {
             User(k) => k,
             Balanced => "SCHEME_BALANCED",
+            Ac(setting) => setting.key(),
             Admin(m) => m.key(),
         }
     }
@@ -113,6 +133,18 @@ impl Item {
                     "Permite a Windows reconocer juegos. Revisa Game Bar en CPU X3D."
                 ),
             ),
+            User("DirectXUserGlobalSettings") => (
+                tr!(
+                    "Otimizar jogos em janela",
+                    "Optimize windowed games",
+                    "Optimizar juegos en ventana"
+                ),
+                tr!(
+                    "Windows 11 · Jogos compatíveis com DirectX 10 e 11. Reabra o jogo.",
+                    "Windows 11 · Compatible DX10 and DX11 games. Restart the game.",
+                    "Windows 11 · Juegos compatibles con DX10 y DX11. Reinicia el juego."
+                ),
+            ),
             User(_) => (
                 tr!(
                     "Desativar captura de jogos",
@@ -123,6 +155,30 @@ impl Item {
                     "Afeta a gravação do Windows nesta conta.",
                     "Affects Windows recording for this account.",
                     "Afecta a las grabaciones de Windows en esta cuenta."
+                ),
+            ),
+            Ac(AcSetting::Maximum) => (
+                tr!(
+                    "Limite da CPU na tomada",
+                    "CPU limit when plugged in",
+                    "Límite de CPU conectado a la corriente"
+                ),
+                tr!(
+                    "Permite até 100% no plano ativo. Mantém o mínimo e a bateria. Pode elevar consumo e temperatura.",
+                    "Allows up to 100% on the active plan. Keeps minimum and battery settings. Power use and heat may rise.",
+                    "Permite hasta el 100% en el plan activo. Conserva el mínimo y la batería. Puede aumentar consumo y temperatura."
+                ),
+            ),
+            Ac(AcSetting::Boost) => (
+                tr!(
+                    "Boost da CPU na tomada",
+                    "CPU boost when plugged in",
+                    "Boost de CPU conectado a la corriente"
+                ),
+                tr!(
+                    "Só habilita o boost se estiver desativado. Depende da CPU e do firmware. Pode elevar consumo e temperatura.",
+                    "Only enables boost if disabled. Depends on CPU and firmware. Power use and heat may rise.",
+                    "Solo activa el boost si está desactivado. Depende de la CPU y el firmware. Puede aumentar consumo y temperatura."
                 ),
             ),
             Balanced => (
@@ -215,6 +271,7 @@ impl Item {
         match self {
             User(k) => preferences::advanced_user(k, None),
             Balanced => energy::balanced(None),
+            Ac(setting) => setting.review(None),
             Admin(m) => m.inspect(),
         }
     }
@@ -223,6 +280,7 @@ impl Item {
             Admin(m) => return m.execute(view),
             User(k) => preferences::advanced_user(k, Some(view))?,
             Balanced => energy::balanced(Some(view))?,
+            Ac(setting) => setting.review(Some(view))?,
         };
         Ok(tr!(
             "Estado verificado.",
@@ -240,18 +298,28 @@ struct Snapshot {
 }
 impl Snapshot {
     fn read(page: Page) -> Self {
+        let report = match page {
+            Page::Ram => Some(machine::AgentReport::read("Ram")),
+            Page::Shell => Some(machine::AgentReport::read("Shell")),
+            _ => None,
+        };
         let rows = page
             .items()
             .iter()
-            .map(|&item| (item, item.inspect()))
+            .map(|&item| {
+                let result = match (item, &report) {
+                    (Admin(m), Some(Ok(r))) if !m.registry() => m.preview(r),
+                    (Admin(m), Some(Err(e))) if !m.registry() => {
+                        Err(io::Error::new(e.kind(), e.to_string()))
+                    }
+                    _ => item.inspect(),
+                };
+                (item, result)
+            })
             .collect();
-        let details = match page {
-            Page::Ram | Page::Shell => crate::shell::with_input(
-                include_str!("advanced/report.ps1"),
-                if page == Page::Ram { "Ram" } else { "Shell" },
-            )
-            .unwrap_or_else(|e| e.to_string()),
-            Page::Registry => audit(),
+        let details = match report {
+            Some(Ok(r)) => r.details,
+            None if page == Page::Registry => audit(),
             _ => String::new(),
         };
         Self { rows, details }
@@ -300,10 +368,21 @@ fn audit() -> String {
     lines.join("\n")
 }
 
+fn commit_pressure(used: usize, limit: usize) -> bool {
+    limit > 0 && (used as u128) * 10 > (limit as u128) * 9
+}
+fn commit_advice() -> String {
+    tr!(
+        "Memória comprometida acima de 90% do limite. Revise os processos em PowerShell e confira o espaço no disco do arquivo de paginação.",
+        "Committed memory exceeds 90% of the limit. Check processes under PowerShell and free space on the paging file drive.",
+        "Memoria comprometida por encima del 90% del límite. Revisa los procesos en PowerShell y el espacio en el disco de paginación."
+    )
+}
 #[derive(Default)]
 struct Live {
     last: Option<Instant>,
     lines: Vec<String>,
+    power: Vec<String>,
     low: Option<usize>,
     high: usize,
 }
@@ -347,6 +426,9 @@ impl Live {
                 size(m.KernelNonpaged)
             ),
         ];
+        if commit_pressure(m.CommitTotal, m.CommitLimit) {
+            self.lines.push(commit_advice());
+        }
         Ok(())
     }
     fn cpu(&mut self) -> io::Result<()> {
@@ -367,10 +449,11 @@ impl Live {
         if s.caches > 1 {
             self.lines.push(tr!("Em X3D com dois chiplets, confira chipset e Game Bar antes de impedir o estacionamento.","On dual-chiplet X3D, check chipset drivers and Game Bar before disabling parking.","En X3D con dos chiplets revisa chipset y Game Bar antes de desactivar el estacionamiento."));
         }
+        self.power.clear();
         if let Ok(settings) = energy::profile::cpu_values() {
             for (source, row) in ["AC", "DC"].into_iter().zip(settings) {
                 let v = row.map(|n| n.map_or_else(|| "—".into(), |v| v.to_string()));
-                self.lines.push(format!(
+                self.power.push(format!(
                     "{source}   ·   min {}   max {}   CPMinCores {}   Boost {}   EPP {}",
                     v[0], v[1], v[2], v[3], v[4]
                 ));
@@ -379,6 +462,7 @@ impl Live {
         Ok(())
     }
     fn show(&mut self, ui: &mut egui::Ui, page: Page) {
+        let colors = crate::ui::palette(ui);
         if self
             .last
             .is_none_or(|t| t.elapsed() >= Duration::from_secs(1))
@@ -389,35 +473,68 @@ impl Live {
             } else {
                 self.ram()
             } {
+                self.power.clear();
                 self.lines = vec![e.to_string()];
             }
         }
         ui.ctx().request_repaint_after(Duration::from_secs(1));
-        card(
-            ui,
-            &tr!("Ao vivo · 1 s", "Live · 1 s", "En vivo · 1 s"),
-            |ui| {
-                for line in &self.lines {
-                    ui.label(line);
+        frame(colors.card, 16).corner_radius(20.).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    egui::RichText::new("\u{e9d9}")
+                        .font(crate::ui::icon(19.))
+                        .color(colors.mint),
+                );
+                ui.label(
+                    egui::RichText::new(tr!("Ao vivo · 1 s", "Live · 1 s", "En vivo · 1 s"))
+                        .font(bold(15.))
+                        .color(colors.mint),
+                );
+                if let Some(summary) = self.lines.first() {
+                    ui.add_space(8.);
+                    ui.label(
+                        egui::RichText::new(summary)
+                            .font(bold(15.))
+                            .color(colors.text),
+                    );
                 }
-                if page == Page::Ram
-                    && ui
-                        .button(tr!(
-                            "Zerar mínimos e máximos",
-                            "Reset session extremes",
-                            "Reiniciar mínimos y máximos"
-                        ))
-                        .clicked()
-                {
-                    *self = Self::default();
-                }
-            },
-        );
+            });
+            for note in self.lines.iter().skip(1) {
+                ui.weak(note);
+            }
+            if !self.power.is_empty() {
+                ui.collapsing(
+                    tr!(
+                        "Detalhes do plano de energia",
+                        "Power plan details",
+                        "Detalles del plan de energía"
+                    ),
+                    |ui| {
+                        for line in &self.power {
+                            ui.label(line);
+                        }
+                    },
+                );
+            }
+            if page == Page::Ram
+                && ui
+                    .button(tr!(
+                        "Zerar mínimos e máximos",
+                        "Reset session extremes",
+                        "Reiniciar mínimos y máximos"
+                    ))
+                    .clicked()
+            {
+                *self = Self::default();
+            }
+        });
     }
 }
 
 #[derive(Default)]
 pub(super) struct Panel {
+    recommended: recommended::Wizard,
     page: Page,
     snapshot: Option<Snapshot>,
     pending: Option<(Item, Review)>,
@@ -440,6 +557,14 @@ impl Panel {
         }));
     }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
+        if self.recommended.active() {
+            if self.recommended.show(ui) {
+                self.recommended = Default::default();
+                self.refresh(None);
+            }
+            return;
+        }
         if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
             let (data, msg) = self
                 .job
@@ -451,19 +576,32 @@ impl Panel {
             self.message = msg;
         }
         ui.horizontal_wrapped(|ui| {
-            for p in [Page::Cpu, Page::Ram, Page::Registry, Page::Shell] {
-                if ui
-                    .add_enabled(
-                        self.job.is_none(),
-                        egui::Button::selectable(self.page == p, p.label()),
-                    )
-                    .clicked()
-                    && self.page != p
-                {
-                    self.page = p;
-                    self.live = Live::default();
-                    self.refresh(None);
+            if ui
+                .add_enabled(
+                    self.job.is_none() && self.pending.is_none(),
+                    button(
+                        &tr!(
+                            "Selecionar recomendados",
+                            "Select recommended",
+                            "Seleccionar recomendados"
+                        ),
+                        true,
+                    ),
+                )
+                .clicked()
+            {
+                self.recommended.start();
+            }
+            let previous = self.page;
+            ui.add_enabled_ui(self.job.is_none(), |ui| {
+                ui.spacing_mut().button_padding.x = 11.;
+                for p in [Page::Cpu, Page::Ram, Page::Registry, Page::Shell] {
+                    motion::choice(ui, &mut self.page, p, p.label());
                 }
+            });
+            if self.page != previous {
+                self.live = Live::default();
+                self.refresh(None);
             }
             if ui
                 .add_enabled(
@@ -478,12 +616,13 @@ impl Panel {
         if self.job.is_none() && self.snapshot.is_none() {
             self.refresh(None);
         }
+        motion::reveal(ui, "advanced", (self.page as u8, self.pending.is_some()));
         if self.pending.is_none() && matches!(self.page, Page::Cpu | Page::Ram) {
             self.live.show(ui, self.page);
         }
         if self.job.is_some() {
             ui.horizontal(|ui| {
-                ui.spinner();
+                crate::ui::motion::busy(ui);
                 ui.label(tr!(
                     "Verificando o estado…",
                     "Checking state…",
@@ -494,13 +633,13 @@ impl Panel {
             return;
         }
         if !self.message.is_empty() {
-            ui.colored_label(IRIS, &self.message);
+            ui.colored_label(colors.violet, &self.message);
         }
         if let Some((item, view)) = self.pending.clone() {
             card(ui, &item.info().0, |ui| {
                 ui.label(item.info().1);
                 ui.colored_label(
-                    CYAN,
+                    colors.accent,
                     format!("{}   ·   {} → {}", item.key(), view.before, view.after),
                 );
                 ui.label(if view.undo {
@@ -568,7 +707,7 @@ impl Panel {
                         match result {
                             Err(e)=>{
                                 ui.label(format!("{}  ·  {e}",item.key()));
-                                if let Admin(m)=*item && !m.registry() && !crate::admin::elevated()
+                                if let Admin(m)=*item && !m.registry() && e.kind()!=io::ErrorKind::Unsupported && !crate::admin::elevated()
                                 && ui.button(tr!("Revisar como administrador","Review as administrator","Revisar como administrador")).clicked() {
                                     elevated=Some(m);
                                 }
@@ -618,21 +757,32 @@ impl Panel {
 }
 
 fn review_row(ui: &mut egui::Ui, item: Item, view: &Review) -> bool {
-    ui.label(format!("{}   ·   {}", item.key(), view.before));
-    if !view.can_apply() {
-        if view.before != "—" {
-            ui.colored_label(CYAN, tr!("Já configurado", "Already set", "Ya configurado"));
-        }
-        return false;
-    }
+    let colors = crate::ui::palette(ui);
     ui.horizontal_wrapped(|ui| {
+        ui.weak(format!("{}   ·   {}", item.key(), view.before));
+        if !view.can_apply() {
+            if view.before != "—" {
+                frame(colors.success, 5).corner_radius(12.).show(ui, |ui| {
+                    ui.label(
+                        egui::RichText::new(tr!(
+                            "  Já configurado  ",
+                            "  Already set  ",
+                            "  Ya configurado  "
+                        ))
+                        .font(bold(13.))
+                        .color(colors.mint),
+                    );
+                });
+            }
+            return false;
+        }
         let label = if view.undo {
             tr!("Restaurar", "Restore", "Restaurar")
         } else {
             tr!("Revisar", "Review", "Revisar")
         };
         let clicked = ui.add(button(&label, false)).clicked();
-        ui.colored_label(CYAN, format!("→ {}", view.after));
+        ui.colored_label(colors.accent, format!("→ {}", view.after));
         if matches!(item, Admin(_)) {
             ui.weak("Admin");
         }
@@ -650,8 +800,15 @@ mod tests {
         for page in [Page::Cpu, Page::Ram, Page::Registry, Page::Shell] {
             let snapshot = Snapshot::read(page);
             for (item, result) in snapshot.rows {
-                let view = result.unwrap();
-                println!("{}  {view:?}", item.key());
+                match result {
+                    Err(e)
+                        if matches!(item,Admin(m) if !m.registry())
+                            && e.kind() == io::ErrorKind::Unsupported =>
+                    {
+                        println!("{}  {e}", item.key())
+                    }
+                    other => println!("{}  {:?}", item.key(), other.unwrap()),
+                }
             }
             if page == Page::Ram {
                 assert!(snapshot.details.contains("DIMM"));
@@ -701,7 +858,14 @@ mod tests {
                 assert!(panel.job.is_none());
             }
         }
-        assert_eq!(keys.len(), 10);
+        assert_eq!(keys.len(), 13);
+    }
+    #[test]
+    fn pressure_requires_a_known_limit() {
+        assert!(!commit_pressure(1, 0));
+        assert!(!commit_pressure(90, 100));
+        assert!(commit_pressure(91, 100));
+        assert!(commit_pressure(usize::MAX, usize::MAX));
     }
     #[test]
     fn snapshots_are_read_only_and_support_missing_counters() {
@@ -712,7 +876,7 @@ mod tests {
         assert!(audit().contains("SystemResponsiveness"));
         assert!(preferences::advanced_user("unsupported", None).is_err());
         for (mode, required) in [("Ram", "pagefile.sys"), ("Shell", "PerfOS")] {
-            let text = crate::shell::with_input(include_str!("advanced/report.ps1"), mode).unwrap();
+            let text = machine::AgentReport::read(mode).unwrap().details;
             assert!(text.contains(required), "{text}");
             assert_eq!(text.contains("Private MiB"), mode == "Shell");
         }

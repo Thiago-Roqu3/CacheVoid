@@ -1,7 +1,7 @@
 use crate::{
     egui, library, localized,
     shell::run as shell,
-    ui::{CARD, CYAN, button, frame},
+    ui::{button, frame},
 };
 use std::{io, os::windows::fs::OpenOptionsExt, thread::JoinHandle, time::Duration};
 
@@ -158,6 +158,7 @@ pub struct Panel {
 }
 impl Panel {
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         ui.horizontal(|ui| {
             crate::ui::motion::choice(
                 ui,
@@ -227,16 +228,17 @@ impl Panel {
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if !self.error.is_empty() {
-                    ui.colored_label(crate::RED, &self.error);
+                    ui.colored_label(colors.danger, &self.error);
                 }
                 self.details(ui);
             });
     }
 
     fn details(&self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         ui.weak(localized!("Ajustes globais do Windows. A velocidade do link é local. A taxa da internet depende também do roteador e do provedor.","Windows-wide settings. Link speed is local. Internet throughput also depends on the router and ISP.","Ajustes globales de Windows. La velocidad del enlace es local y depende también del router y del proveedor."));
         if let Some(s) = &self.state {
-            ui.colored_label(CYAN, &s.links);
+            ui.colored_label(colors.accent, &s.links);
         }
         let labels = [
             localized!(
@@ -265,15 +267,20 @@ impl Panel {
             ),
         ];
         for (i, label) in labels.iter().enumerate() {
-            frame(CARD, 14).corner_radius(16.).show(ui, |ui| {
+            frame(colors.card, 14).corner_radius(16.).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal_wrapped(|ui| {
-                    ui.strong(label);
+                    ui.label(
+                        egui::RichText::new(["\u{e968}", "\u{e950}", "\u{e839}"][i])
+                            .font(crate::ui::icon(19.))
+                            .color([colors.accent, colors.mint, colors.violet][i]),
+                    );
+                    ui.label(egui::RichText::new(label).font(crate::ui::bold(16.)));
                     if let Some(s) = &self.state {
                         let dest = s.backup.as_ref().map_or(TARGET[i], |b| b[i].as_str());
                         let current = &s.values[i];
                         ui.colored_label(
-                            CYAN,
+                            colors.accent,
                             if dest == current {
                                 current.clone()
                             } else {
@@ -282,13 +289,14 @@ impl Panel {
                         );
                     }
                 });
-                ui.label(egui::RichText::new(&details[i]).color(crate::DIM));
+                ui.label(egui::RichText::new(&details[i]).color(colors.muted));
             });
             ui.add_space(5.);
         }
     }
 
     fn actions(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         let Some(s) = &self.state else { return };
         match changes(s) {
             Err(e) => {
@@ -297,7 +305,7 @@ impl Panel {
             }
             Ok(v) if v.is_empty() && s.backup.is_none() => {
                 ui.colored_label(
-                    CYAN,
+                    colors.accent,
                     localized!(
                         "Nenhum ajuste necessário.",
                         "No changes needed.",
@@ -334,7 +342,10 @@ impl Panel {
             for (i, label) in ["TCP", "RSS", "Task Offload"].iter().enumerate() {
                 let target = s.backup.as_ref().map_or(TARGET[i], |b| b[i].as_str());
                 if s.values[i] != target {
-                    ui.colored_label(CYAN, format!("{label}   {} → {target}", s.values[i]));
+                    ui.colored_label(
+                        colors.accent,
+                        format!("{label}   {} → {target}", s.values[i]),
+                    );
                 }
             }
             ui.label(localized!(

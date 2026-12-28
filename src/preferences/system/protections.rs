@@ -3,7 +3,7 @@
 use super::{Policy, Status};
 use crate::{
     egui, localized,
-    ui::{CARD, CYAN, bold, button, frame, motion},
+    ui::{bold, button, frame, motion},
 };
 use std::{io, thread::JoinHandle, time::Duration};
 use windows_sys::Win32::System::Registry::{HKEY, HKEY_LOCAL_MACHINE};
@@ -150,6 +150,7 @@ impl Panel {
     }
 
     pub fn warning(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.job.as_ref().is_some_and(JoinHandle::is_finished) {
             self.running = self.job.take().unwrap().join().ok().flatten();
         }
@@ -162,10 +163,11 @@ impl Panel {
                 .iter()
                 .any(|(_, r)| matches!(r, Ok(Status::Applied | Status::Missing)))
         {
-            ui.colored_label(crate::RED, localized!("Proteção reduzida ou alteração pendente. Confira VBS e CPU em Segurança avançada.","Reduced protection or pending change. Review VBS and CPU in Advanced security.","Protección reducida o cambio pendiente. Revisa VBS y CPU en Seguridad avanzada."));
+            ui.colored_label(colors.danger, localized!("Proteção reduzida ou alteração pendente. Confira VBS e CPU em Segurança avançada.","Reduced protection or pending change. Review VBS and CPU in Advanced security.","Protección reducida o cambio pendiente. Revisa VBS y CPU en Seguridad avanzada."));
         }
     }
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         crate::performance::section(
             ui,
             &localized!(
@@ -180,11 +182,11 @@ impl Panel {
             "Desactivar protecciones reduce la seguridad. El impacto en el rendimiento depende del procesador y de la tarea. Reinicia tras el cambio."
         ));
         if !self.note.is_empty() {
-            ui.colored_label(CYAN, &self.note);
+            ui.colored_label(colors.accent, &self.note);
         }
         for (feature, row) in &self.states {
             let p = &feature.entries()[0];
-            frame(CARD, 14).corner_radius(16.).show(ui, |ui| {
+            frame(colors.card, 14).corner_radius(16.).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(egui::RichText::new(super::tr(p.title)).font(bold(16.)));
                 ui.weak(super::tr(p.note));
@@ -208,7 +210,7 @@ impl Panel {
                             "Estado de VBS no disponible"
                         ),
                     };
-                    ui.colored_label(CYAN, status);
+                    ui.colored_label(colors.accent, status);
                 }
                 ui.horizontal_wrapped(|ui| {
                     let status = match row {
@@ -221,7 +223,7 @@ impl Panel {
                             return;
                         }
                         Err(e) => {
-                            ui.colored_label(crate::RED, e.to_string());
+                            ui.colored_label(colors.danger, e.to_string());
                             return;
                         }
                         Ok(s) => *s,
@@ -256,11 +258,11 @@ impl Panel {
                     if ui
                         .add(
                             egui::Button::new(egui::RichText::new(label).color(if disable {
-                                crate::RED
+                                colors.danger
                             } else {
-                                CYAN
+                                colors.accent
                             }))
-                            .fill(egui::Color32::from_gray(42)),
+                            .fill(colors.field),
                         )
                         .clicked()
                     {
@@ -278,6 +280,7 @@ impl Panel {
         })
     }
     pub fn confirm(&mut self, ui: &egui::Ui) {
+        let colors = crate::ui::palette(ui);
         let Some((feature, status)) = self.pending else {
             return;
         };
@@ -291,7 +294,7 @@ impl Panel {
             ui.set_width(470.);
             ui.label(egui::RichText::new(super::tr(p.title)).font(bold(18.)));
             if disable{
-                ui.colored_label(crate::RED,super::tr(p.note));
+                ui.colored_label(colors.danger,super::tr(p.note));
                 ui.label(localized!(
                     "Afeta todas as contas. Mantenha a proteção em computadores compartilhados ou de trabalho.",
                     "Affects all accounts. Keep protections on for work or shared PCs.",

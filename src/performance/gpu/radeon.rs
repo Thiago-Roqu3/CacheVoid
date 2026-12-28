@@ -461,7 +461,7 @@ impl Panel {
     fn content(&mut self, ui: &mut egui::Ui) {
         ui.weak(tr!("Valores experimentais. Podem afetar qualidade, consumo e estabilidade. O driver pode ignorá-los. Restaure antes de atualizar o driver.","Experimental values may affect quality, power and stability. Drivers may ignore them. Restore before updating the driver.","Valores experimentales. Pueden afectar la calidad, el consumo y la estabilidad. El controlador puede ignorarlos. Restaura antes de actualizarlo."));
         if self.busy() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             return;
         }
         if ui

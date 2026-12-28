@@ -128,6 +128,7 @@ pub(super) struct Frames {
 }
 impl Frames {
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             let result = self.job.take().unwrap().join().ok().flatten();
             self.error = true;
@@ -153,7 +154,10 @@ impl Frames {
                 );
                 if self.job.is_some() {
                     ui.ctx().request_repaint_after(Duration::from_millis(100));
-                    ui.colored_label(CYAN, tr!("Calculando…", "Calculating…", "Calculando…"));
+                    ui.colored_label(
+                        colors.accent,
+                        tr!("Calculando…", "Calculating…", "Calculando…"),
+                    );
                 } else {
                     if let Some(p) =
                         ui.input(|i| i.raw.dropped_files.first().map(|f| f.path().to_owned()))

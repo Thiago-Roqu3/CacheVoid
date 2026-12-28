@@ -92,7 +92,7 @@ impl Panel {
     fn content(&mut self, ui: &mut egui::Ui) {
         ui.weak(tr!("Perfil global da GPU selecionada. Feche jogos e outros editores de perfis. Os ajustes podem alterar qualidade, consumo e desempenho.","Global profile for the selected GPU. Close games and profile editors. Changes can affect quality, power and performance.","Perfil global de la GPU seleccionada. Cierra juegos y editores de perfiles. Los ajustes pueden cambiar calidad, consumo y rendimiento."));
         if self.busy() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             return;
         }
         if ui

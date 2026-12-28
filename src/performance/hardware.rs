@@ -142,6 +142,7 @@ pub(super) struct Hardware {
 }
 impl Hardware {
     pub(super) fn show(&mut self, ui: &mut egui::Ui, monitor: &mut Monitor) {
+        let colors = crate::ui::palette(ui);
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
             self.data = self.job.take().unwrap().join().ok().flatten();
         }
@@ -150,7 +151,10 @@ impl Hardware {
                 RichText::new(tr!("Seu computador", "Your computer", "Tu equipo")).font(bold(19.)),
             );
             if self.job.is_some() {
-                ui.colored_label(CYAN, tr!("Consultando…", "Reading…", "Consultando…"));
+                ui.colored_label(
+                    colors.accent,
+                    tr!("Consultando…", "Reading…", "Consultando…"),
+                );
                 ui.ctx().request_repaint_after(Duration::from_millis(150));
             } else if !self.attempted
                 || ui
@@ -180,11 +184,11 @@ impl Hardware {
             ui.label(&d.cpu);
             ui.horizontal_wrapped(|ui| {
                 if let Some(v) = monitor.cpu {
-                    ui.colored_label(CYAN, format!("CPU {:.0}%", 100. * v));
+                    ui.colored_label(colors.accent, format!("CPU {:.0}%", 100. * v));
                 }
                 if let Some((free, total)) = monitor.memory {
                     ui.colored_label(
-                        IRIS,
+                        colors.violet,
                         format!("RAM {} / {}", amount(total - free), amount(total)),
                     );
                 }
@@ -314,7 +318,7 @@ impl Hardware {
                 _ => "—".into(),
             };
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(CYAN, format!("HAGS   ·   {state}"));
+                ui.colored_label(colors.accent, format!("HAGS   ·   {state}"));
                 if ui
                     .button(tr!(
                         "Gráficos do Windows",

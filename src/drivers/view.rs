@@ -2,10 +2,11 @@ use super::*;
 use egui::{RichText as Text, Ui};
 
 fn card(ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
-    frame(CARD, 16).corner_radius(20.).show(ui, |ui| {
+    let colors = crate::ui::palette(ui);
+    frame(colors.card, 16).corner_radius(20.).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 8.;
-        ui.label(Text::new(title).font(bold(17.)).color(CYAN));
+        ui.label(Text::new(title).font(bold(17.)).color(colors.text));
         body(ui);
     });
     ui.add_space(5.);
@@ -14,7 +15,8 @@ fn link(ui: &mut Ui, label: &str, url: &'static str) {
     ui.hyperlink_to(label, url);
 }
 fn overview(ui: &mut Ui, d: &Info) {
-    frame(egui::Color32::from_rgb(18, 31, 42), 20)
+    let colors = crate::ui::palette(ui);
+    frame(colors.selected, 20)
         .corner_radius(22.)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -39,7 +41,7 @@ fn overview(ui: &mut Ui, d: &Info) {
             ));
         }
         for issue in &d.issues {
-            ui.colored_label(IRIS, issue);
+            ui.colored_label(colors.violet, issue);
         }
         ui.weak(tr!("Verifique ofertas compatíveis em Drivers. Pacotes opcionais podem ser mais antigos. Compare a versão antes de instalar.","Check Drivers for compatible offers. Optional packages may be older. Compare versions first.","Consulta Controladores. Los paquetes opcionales pueden ser anteriores. Compara las versiones."));
         if ui.button("Windows Update").clicked() {
@@ -125,6 +127,7 @@ fn hardware(
     check: &mut bool,
     action: &mut Option<Action>,
 ) {
+    let colors = crate::ui::palette(ui);
     card(ui, &format!("{}  ·  {}", d.vendor, d.board), |ui| {
         ui.label(format!("{}   ·   {}", d.system, d.revision));
         ui.label(format!("BIOS {}   ·   {}", d.bios, d.date));
@@ -197,7 +200,7 @@ fn hardware(
         }
         if let Some(old) = d.compression {
             ui.colored_label(
-                IRIS,
+                colors.violet,
                 if old {
                     tr!(
                         "Compactação ativada",
@@ -230,6 +233,7 @@ fn hardware(
     });
 }
 fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
+    let colors = crate::ui::palette(ui);
     let mut choice = None;
     card(ui, &a.title(), |ui| {
         match a {
@@ -264,7 +268,7 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
         let allowed = !a.admin() || admin();
         if !allowed {
             ui.colored_label(
-                IRIS,
+                colors.violet,
                 tr!(
                     "O Windows pedirá autorização para esta operação.",
                     "Windows will request permission for this operation.",
@@ -292,10 +296,11 @@ fn review(ui: &mut Ui, a: &Action, confirm: &mut bool) -> Option<bool> {
 
 impl Panel {
     pub(crate) fn show(&mut self, ui: &mut Ui) {
+        let colors = crate::ui::palette(ui);
         self.poll(ui);
         if self.rollback_failed {
             ui.colored_label(
-                crate::RED,
+                colors.danger,
                 tr!(
                     "Não foi possível ler os dados de reversão dos drivers. Alterações bloqueadas.",
                     "Cannot read driver rollback data. Changes are blocked.",
@@ -339,9 +344,16 @@ impl Panel {
             } else {
                 tr!("Consultando…", "Checking…", "Consultando…")
             };
-            ui.colored_label(CYAN, text);
+            ui.colored_label(colors.accent, text);
         } else if !self.message.is_empty() {
-            ui.colored_label(if self.fail { crate::RED } else { CYAN }, &self.message);
+            ui.colored_label(
+                if self.fail {
+                    colors.danger
+                } else {
+                    colors.accent
+                },
+                &self.message,
+            );
         }
         let mut check = false;
         let mut action = None;
@@ -510,7 +522,7 @@ impl Panel {
                                     ));
                                     if !g.signed {
                                         ui.colored_label(
-                                            IRIS,
+                                            colors.violet,
                                             tr!(
                                                 "Assinatura não confirmada",
                                                 "Signature not confirmed",

@@ -3,7 +3,7 @@ pub(crate) use geforce::{profiles::Replay, run as run_geforce};
 mod amd;
 mod intel3d;
 pub(crate) use intel3d::{Request as IntelRequest, run_intel3d};
-mod advanced;
+pub(super) mod advanced;
 mod nvidia;
 mod nvml;
 mod presets;
@@ -13,7 +13,7 @@ mod transaction;
 pub(crate) use amd::graphics::{Request as AmdGraphicsRequest, run_graphics};
 pub(crate) use nvidia::{Request as NvidiaRequest, run_nvidia};
 mod sensors;
-use super::{CARD, CYAN, Duration, IRIS, Instant, bold, chart, egui, frame, section};
+use super::{Duration, Instant, bold, chart, egui, frame, section};
 use crate::localized as tr;
 use amd::{Board, Mode};
 pub(crate) use radeon::{Selection as RadeonSelection, run_radeon};
@@ -162,6 +162,7 @@ impl Panel {
         }
     }
     fn metrics(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         if self.cards.is_empty() {
             ui.label(if self.updated.is_some() && self.sample.is_some() {
                 tr!("Lendo sensores…", "Reading sensors…", "Leyendo sensores…")
@@ -213,7 +214,7 @@ impl Panel {
                 r.values[0].map_or("—".into(), |t| format!("{t:.1} °C")),
                 &series,
                 0,
-                CYAN,
+                colors.accent,
             );
             chart(
                 &mut cols[1],
@@ -221,7 +222,7 @@ impl Panel {
                 r.values[6].map_or("—".into(), |x| format!("{x:.0} RPM")),
                 &series,
                 1,
-                IRIS,
+                colors.violet,
             );
         });
         let labels: [String; METRICS] = [
@@ -243,12 +244,16 @@ impl Panel {
                 for (col, &k) in cols.iter_mut().zip(group) {
                     let value =
                         |v: Option<f32>| v.map_or("—".into(), |n| format!("{n:.1} {}", UNITS[k]));
-                    frame(CARD, 10).corner_radius(12.).show(col, |ui| {
+                    frame(colors.card, 13).corner_radius(18.).show(col, |ui| {
                         ui.set_width(ui.available_width());
                         ui.weak(&labels[k]);
                         ui.label(egui::RichText::new(value(r.values[k])).font(bold(16.)));
                         let peak = value(self.history.iter().filter_map(|v| v[k]).reduce(f32::max));
-                        ui.small(tr!("Pico {peak}", "Peak {peak}", "Pico {peak}"));
+                        ui.label(
+                            egui::RichText::new(tr!("Pico {peak}", "Peak {peak}", "Pico {peak}"))
+                                .small()
+                                .color(colors.muted),
+                        );
                     });
                 }
             });
@@ -260,6 +265,7 @@ impl Panel {
         ));
     }
     fn comparison(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         let recent = averages(&self.history);
         let count = self.history.len().min(WINDOW);
         ui.horizontal_wrapped(|ui| {
@@ -301,18 +307,22 @@ impl Panel {
                     (8, "FPS"),
                 ] {
                     if let (Some(a), Some(b)) = (before[i], after[i]) {
-                        ui.colored_label(CYAN, format!("{label}  {:+.1} {}", b - a, UNITS[i]));
+                        ui.colored_label(
+                            colors.accent,
+                            format!("{label}  {:+.1} {}", b - a, UNITS[i]),
+                        );
                     }
                 }
             });
         }
     }
     fn automatic(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         section(
             ui,
             &tr!("Ajuste automático", "Automatic tuning", "Ajuste automático"),
         );
-        ui.colored_label(IRIS,tr!("Salve o trabalho e o perfil atual. Ajustes podem causar instabilidade, reiniciar o driver e afetar a garantia. Use uma ferramenta de ajuste por vez.","Save work and your current profile. Tuning can cause instability, driver resets and warranty issues. Use only one tuning tool at a time.","Guarda tu trabajo y perfil. Los ajustes pueden causar inestabilidad, reinicios del controlador y afectar la garantía. Usa una sola herramienta."));
+        ui.colored_label(colors.violet,tr!("Salve o trabalho e o perfil atual. Ajustes podem causar instabilidade, reiniciar o driver e afetar a garantia. Use uma ferramenta de ajuste por vez.","Save work and your current profile. Tuning can cause instability, driver resets and warranty issues. Use only one tuning tool at a time.","Guarda tu trabajo y perfil. Los ajustes pueden causar inestabilidad, reinicios del controlador y afectar la garantía. Usa una sola herramienta."));
         self.radeon.poll(ui);
         self.nvidia.poll(ui);
         self.intel3d.poll(ui);
@@ -370,7 +380,7 @@ impl Panel {
         }
         section(ui, "AMD Radeon • ADLX");
         if self.tuning.is_some() {
-            ui.spinner();
+            crate::ui::motion::busy(ui);
             ui.label(tr!(
                 "Aguardando a AMD. Mantenha o TR Tweaks aberto.",
                 "Waiting for AMD. Keep TR Tweaks open.",

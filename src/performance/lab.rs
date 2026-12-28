@@ -56,6 +56,7 @@ struct Mouse {
 }
 impl Mouse {
     fn show(&mut self, ui: &mut egui::Ui) {
+        let colors = crate::ui::palette(ui);
         card(
             ui,
             &tr!("Movimento do mouse", "Mouse motion", "Movimiento del ratón"),
@@ -76,7 +77,6 @@ impl Mouse {
                     self.count += events;
                     ui.add(
                         egui::ProgressBar::new((elapsed / 10.).min(1.))
-                            .fill(CYAN)
                             .text(format!("{:.1} s   ·   {}", elapsed, self.count)),
                     );
                     if !focused
@@ -128,7 +128,7 @@ impl Mouse {
                             "{rate:.0} eventos/s"
                         ))
                         .font(bold(28.))
-                        .color(CYAN),
+                        .color(colors.accent),
                     );
                     if let Some(old) = self.previous {
                         ui.weak(tr!(
@@ -145,29 +145,32 @@ impl Mouse {
 }
 
 pub(super) fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
-    frame(CARD, 18).corner_radius(20.).show(ui, |ui| {
+    let colors = crate::ui::palette(ui);
+    frame(colors.card, 18).corner_radius(20.).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.spacing_mut().item_spacing.y = 9.;
-        ui.label(RichText::new(title).font(bold(17.)).color(CYAN));
+        ui.label(RichText::new(title).font(bold(17.)).color(colors.text));
         body(ui);
     });
     ui.add_space(6.);
 }
 pub(super) fn tip(ui: &mut egui::Ui, message: String) {
-    ui.colored_label(IRIS, message);
+    let colors = crate::ui::palette(ui);
+    ui.colored_label(colors.violet, message);
 }
 pub(super) fn table(ui: &mut egui::Ui, rows: &[(&str, f32, Option<f32>)]) {
+    let colors = crate::ui::palette(ui);
     ui.separator();
     ui.columns(4, |cols| {
         for (col, heading) in cols.iter_mut().zip(["", "A", "B", "Δ  B − A"]) {
-            col.colored_label(MUTED, heading);
+            col.colored_label(colors.muted, heading);
         }
     });
     for &(name, a, b) in rows {
         ui.columns(4, |cols| {
             cols[0].label(name);
-            cols[1].colored_label(CYAN, format!("{a:.2}"));
-            cols[2].colored_label(IRIS, b.map_or("—".into(), |v| format!("{v:.2}")));
+            cols[1].colored_label(colors.accent, format!("{a:.2}"));
+            cols[2].colored_label(colors.violet, b.map_or("—".into(), |v| format!("{v:.2}")));
             cols[3].label(b.map_or("—".into(), |v| format!("{:+.2}", v - a)));
         });
     }
