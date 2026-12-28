@@ -2,7 +2,7 @@
 
 ## 2.7.0 · Windows x64
 
-**Versão estável portátil** · ZIP com manifesto SHA-512, sem assinatura digital e sem atualização automática. [Notas originais das 17 prévias](docs/historico-previas.md).
+**Versão estável portátil** · [Download direto do executável](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe) com manifesto SHA-512, sem assinatura digital e sem atualização automática. [Notas originais das 17 prévias](docs/historico-previas.md).
 
 - Interface renovada com tema do Windows, opções claro e escuro, transições leves e opção de reduzir animações.
 - Seleção de ajustes por processador, GPU, memória e disco. Exibe o que vai mudar, a estimativa de tempo e a opção de reiniciar após verificar o resultado.

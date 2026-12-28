@@ -10,13 +10,13 @@ As correções são destinadas à [versão estável mais recente](https://github
 
 ## Download e atualização
 
-A **2.7.0 estável portátil** é distribuída em ZIP para Windows x64, sem assinatura Authenticode, instalação ou atualização automática. A publicação contém o ZIP e `SHA512.txt`. Não há executável avulso para clientes antigos instalarem automaticamente.
+A **2.7.0 estável portátil** está disponível para [download direto em Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe). O aplicativo funciona sem instalação e não tem assinatura digital nem atualização automática.
 
-1. Baixe o ZIP e o manifesto na [página da 2.7.0](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/tag/v2.7.0).
-2. Antes de extrair, compare `Get-FileHash .\TRTweaks-2.7.0-Portable-x64.zip -Algorithm SHA512` com a linha correspondente no manifesto. Repita para o `TRTweaks.exe` extraído.
-3. Interrompa o uso se houver divergência. O manifesto é distribuído junto do ZIP e não possui assinatura. Ele permite comparar os arquivos, mas não autentica o publicador.
+1. Baixe o executável e o [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/SHA512.txt).
+2. Antes de abrir o aplicativo, compare `Get-FileHash .\TRTweaks-2.7.0-x64.exe -Algorithm SHA512` com a linha `TRTweaks.exe` no manifesto. O executável avulso é idêntico ao que acompanha a documentação no ZIP opcional.
+3. Interrompa o uso se houver divergência. O manifesto não possui assinatura. Ele permite comparar os arquivos, mas não autentica o publicador.
 
-Para gerar o pacote portátil, execute `.\package-release.ps1 -Portable` em uma revisão limpa. Publique somente o ZIP e o manifesto gerados juntos. A opção `-Preview` é reservada aos testes do CI.
+Para gerar o pacote portátil, execute `.\package-release.ps1 -Portable` em uma revisão limpa. Publique o executável com o número de versão no nome, para que clientes antigos não o instalem automaticamente. Inclua o manifesto e o pacote com a documentação e as licenças. A opção `-Preview` é reservada aos testes do CI.
 
 ## Canal separado de distribuição assinada
 

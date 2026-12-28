@@ -8,7 +8,7 @@
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-Portable-x64.zip">Baixar ZIP portátil 2.7.0</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe">Baixar TR Tweaks 2.7.0 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
@@ -58,9 +58,9 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 **TR Tweaks 2.7.0 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
 
-1. Baixe o [ZIP portátil](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-Portable-x64.zip) e o [SHA512.txt](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/SHA512.txt).
-2. Na pasta de download, execute `Get-FileHash .\TRTweaks-2.7.0-Portable-x64.zip -Algorithm SHA512` no PowerShell e compare com a linha do ZIP no manifesto. Se houver diferença, interrompa o uso. O hash permite conferir o arquivo baixado. A identidade do publicador não é verificada por esse arquivo.
-3. Feche a versão anterior pela bandeja. Extraia o ZIP em uma nova pasta, confira o hash do executável e abra `TRTweaks.exe` sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho de uma instalação anterior continua abrindo a versão anterior.
+1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
+2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.0-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/SHA512.txt). Em caso de divergência, interrompa o uso.
+3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.0-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
 
 Consulte as [notas das 17 prévias](docs/historico-previas.md) para conhecer o histórico anterior à versão estável.
 
@@ -72,7 +72,7 @@ O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo 
 
 ## Como começar
 
-A edição portátil funciona diretamente da pasta extraída. Para removê-la, feche o aplicativo pela bandeja e exclua apenas a pasta do programa. Preserve os arquivos do perfil enquanto precisar restaurar os ajustes.
+O executável funciona sozinho. Para removê-lo, feche o aplicativo pela bandeja e exclua apenas o arquivo que baixou. Preserve os arquivos do perfil enquanto precisar restaurar os ajustes.
 
 | Quero… | Onde começar |
 |---|---|
@@ -88,7 +88,7 @@ A edição portátil funciona diretamente da pasta extraída. Para removê-la, f
 
 ## Primeira limpeza
 
-1. Abra **TRTweaks.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
+1. Abra **TRTweaks-2.7.0-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
 2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Marcar visíveis** preserva os shaders. A opção **Manuais** vale para uma seleção em lote. A revisão exige confirmação separada para itens ocultos pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
@@ -373,6 +373,6 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. Use `./package-release.ps1 -Portable` em uma árvore limpa para empacotar o ZIP portátil. O pacote de teste do CI é separado. Consulte SECURITY.md para assinatura e publicação.
+Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. Use `./package-release.ps1 -Portable` em uma árvore limpa para gerar o executável portátil, o manifesto e o ZIP opcional com a documentação. O pacote de teste do CI é separado. Consulte SECURITY.md para assinatura e publicação.
 
 Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

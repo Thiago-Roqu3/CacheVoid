@@ -101,9 +101,14 @@ try {
     if ($LASTEXITCODE -or $pending) { throw 'Working tree changed during packaging' }
  }
  if ($Portable) {
-    # Keep only the ZIP and SHA-512 manifest in the release directory.
-    # Never offer a bare unsigned EXE to older automatic update clients.
-    Move-Item -LiteralPath $exe -Destination (Join-Path $work 'checked-TRTweaks.exe')
+    # Older update clients match TRTweaks.exe exactly. Use a versioned asset
+    # for manual downloads. The copy inside the ZIP keeps the original name.
+    $portableName="TRTweaks-$version-x64.exe"
+    $direct=Join-Path $result.FullName $portableName
+    Move-Item -LiteralPath $exe -Destination $direct
+    $hash=(Get-FileHash -LiteralPath $direct -Algorithm SHA512).Hash
+    if ((Get-Content -LiteralPath $manifest) -notcontains "$hash  TRTweaks.exe") {throw 'Portable hash mismatch'}
+    Add-Content -LiteralPath $manifest -Value "$hash  $portableName" -Encoding ascii
  }
  if (Test-Path -LiteralPath $out) { $out+="-$([guid]::NewGuid())" }
  New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null
