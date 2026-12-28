@@ -123,6 +123,14 @@ impl Panel {
         }
         let view = &self.views[self.selected];
         let restore = view.backup.is_some();
+        if !restore {
+            if let Some(p) = super::super::presets::buttons(ui) {
+                self.choices = view.preset(p);
+            }
+            if self.choices.iter().all(Option::is_none) {
+                ui.weak(tr!("Sem alterações selecionadas. O perfil ignora ajustes já aplicados ou incompatíveis.","No changes selected. Presets skip matching or unsupported settings.","Sin cambios seleccionados. Se omiten ajustes iguales o incompatibles."));
+            }
+        }
         if restore {
             ui.weak(tr!(
                 "Backup disponível. Restaure antes de atualizar o driver.",

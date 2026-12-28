@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.11](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.12](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -92,6 +92,18 @@ Em **Quadros**, uma piora superior a 5% no FPS médio, no 1% low ou no p99 gera 
 Abra **Otimização do PC → GPU**. A tela mantém até 120 leituras por placa e fonte enquanto está visível. **Pausar** congela a leitura. **Zerar picos** limpa o histórico. Selecione **Salvar referência** com 15 amostras e repita a mesma carga para comparar as próximas médias. Os números com sinal indicam a média recente menos a referência. Trocar de placa ou de fonte limpa a comparação. Tudo fica em memória.
 
 O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v2) em modo de leitura. O MSI fornece também FPS e tempo de quadro globais quando esses sensores estão disponíveis. Sem essa fonte, o app consulta NVIDIA SMI do sistema e, em Radeon, a biblioteca ADLX do driver. Um traço significa dado indisponível. Fontes diferentes podem medir memória ou potência de formas diferentes.
+
+#### Perfis de otimização
+
+Os botões **Desempenho**, **Equilibrado** e **Qualidade** substituem a seleção pendente no painel da fabricante. **Limpar seleção** descarta as escolhas pendentes. Confira os valores antes de salvar o backup e aplicar. Para trocar de perfil após aplicar, restaure primeiro o backup original.
+
+| GPU | Desempenho | Equilibrado | Qualidade |
+|---|---|---|---|
+| NVIDIA | Filtragem de alto desempenho e otimizações anisotrópicas | Filtragem de qualidade com otimizações desligadas | Alta qualidade e bloqueio de LOD negativo |
+| Intel | Filtragem de desempenho e ritmo competitivo | Filtragem equilibrada e ritmo sem suavização | Filtragem de qualidade, anisotrópico 16× e suavização máxima do ritmo |
+| AMD | Cache de shaders e otimização de texturas | Apenas cache de shaders | Cache de shaders e tesselação 32 |
+
+Na NVIDIA, os três perfis também selecionam o cache de shaders. NVIDIA e Intel pulam valores incompatíveis ou já aplicados. Os ajustes AMD são experimentais e o driver pode ignorá-los. Os perfis não alteram clocks, potência ou ventoinhas. O resultado varia conforme o jogo.
 
 #### Tweaks NVIDIA • Perfis 3D
 

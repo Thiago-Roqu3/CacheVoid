@@ -284,3 +284,25 @@ fn stale_selection_does_not_create_backup_or_write() -> Result<()> {
     assert!(key.get(&b.adapter.key())?.is_none());
     Ok(())
 }
+
+#[test]
+fn presets_skip_conflicts_and_noops_on_both_adapter_types() {
+    use super::super::presets::Preset::*;
+    for integrated in [true, false] {
+        let mut v = view(integrated);
+        for (p, n) in [(Performance, 0), (Balanced, 1), (Quality, 2)] {
+            let choices = v.preset(p);
+            assert_eq!(choices[0], (n != 1).then_some(Setting::on(n)));
+            assert!(
+                v.plan(Some(choices))
+                    .unwrap()
+                    .changes
+                    .iter()
+                    .all(|c| matches!(c.id, 0 | 3 | 5))
+            );
+        }
+        v.rows[1].as_mut().unwrap().cap.conflicts = 1 << 17;
+        assert_eq!(v.preset(Quality)[1], None);
+        assert_eq!(v.preset(Clear), [None; COUNT]);
+    }
+}

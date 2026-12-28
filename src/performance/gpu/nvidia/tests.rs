@@ -382,3 +382,49 @@ fn hardware_drs_persistent_roundtrip() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn preset_filters_driver_options_and_preserves_power() {
+    use super::super::presets::Preset::*;
+    let mut v = sample();
+    for (p, n) in [(Performance, 20), (Balanced, 0), (Quality, 0xfffffff6)] {
+        let choices = v.preset(p);
+        assert_eq!(choices[0], Some(n));
+        let plan = v.plan(Some(choices)).unwrap();
+        assert!(plan.entries.iter().all(|c| matches!(
+            c.id,
+            0x00ce2691 | 0x0084cd70 | 0x00e73211 | 0x0019bb68 | 0x00198fff
+        )));
+    }
+    v.rows[0] = None;
+    assert_eq!(v.preset(Performance)[0], None);
+    assert_eq!(v.preset(Clear), [None; COUNT]);
+}
+
+#[test]
+#[ignore = "Tests presets in disposable NVIDIA sessions without SaveSettings"]
+fn local_nv_presets() -> Result<()> {
+    use super::super::presets::Preset::*;
+    let mut tested = 0;
+    for index in 0..PROFILES.len() as u8 {
+        for p in [Performance, Balanced, Quality] {
+            let Ok(mut d) = Session::open(index) else {
+                continue;
+            };
+            let v = View::inspect(index, &d)?;
+            let choices = v.preset(p);
+            if v.backup.is_some() || choices.iter().all(Option::is_none) {
+                continue;
+            }
+            let plan = v.plan(Some(choices))?;
+            stage(&mut d, &plan, false)?;
+            stage(&mut d, &plan, true)?;
+            drop(d);
+            verify(&Session::open(index)?, &plan, true)?;
+            tested += 1;
+        }
+    }
+    println!("NVIDIA preset roundtrips: {tested}");
+    assert!(tested > 0);
+    Ok(())
+}

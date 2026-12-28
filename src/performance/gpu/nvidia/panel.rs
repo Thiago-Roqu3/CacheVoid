@@ -113,6 +113,14 @@ impl Panel {
             view.version % 100
         ));
         let restore = view.backup.is_some();
+        if !restore {
+            if let Some(p) = super::super::presets::buttons(ui) {
+                self.choices = view.preset(p);
+            }
+            if self.choices.iter().all(Option::is_none) {
+                ui.weak(tr!("Sem alterações selecionadas. O perfil ignora ajustes já aplicados ou incompatíveis.","No changes selected. Presets skip matching or unsupported settings.","Sin cambios seleccionados. Se omiten ajustes iguales o incompatibles."));
+            }
+        }
         if restore {
             ui.weak(tr!("Backup disponível. Restaure antes de escolher novos ajustes ou atualizar o driver.","Backup available. Restore before changing settings or updating the driver.","Respaldo disponible. Restaura antes de cambiar ajustes o actualizar el controlador."));
         } else {

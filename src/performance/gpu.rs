@@ -5,6 +5,7 @@ mod intel3d;
 pub(crate) use intel3d::{Request as IntelRequest, run_intel3d};
 mod nvidia;
 mod nvml;
+mod presets;
 mod radeon;
 mod registry;
 pub(crate) use nvidia::{Request as NvidiaRequest, run_nvidia};

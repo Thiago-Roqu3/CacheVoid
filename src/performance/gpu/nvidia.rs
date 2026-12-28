@@ -124,6 +124,21 @@ fn stored(name: &str) -> Result<Option<Value>> {
     }
 }
 impl View {
+    fn preset(&self, p: super::presets::Preset) -> Choices {
+        let catalog = items();
+        std::array::from_fn(|i| {
+            let row = self.rows[i].as_ref()?;
+            let target = p.pick(match catalog[i].id {
+                0x00ce2691 => [20, 0, 0xfffffff6],
+                0x0084cd70 | 0x00e73211 => [1, 0, 0],
+                0x0019bb68 => [0, 0, 1],
+                0x00198fff => [1, 1, 1],
+                _ => return None,
+            })?;
+            (row.options.contains(&target) && row.current.effective() != Some(target))
+                .then_some(target)
+        })
+    }
     fn inspect(index: u8, session: &Session) -> Result<Self> {
         let backup = stored(&backup_key(index, session.version)?)?
             .as_ref()

@@ -103,6 +103,24 @@ struct View {
     backup: Option<Backup>,
 }
 impl View {
+    fn preset(&self, p: super::presets::Preset) -> Choices {
+        let mut choices = [None; COUNT];
+        for (i, id) in IDS.into_iter().enumerate() {
+            let Some(target) = p.pick(match id {
+                5 => [0, 1, 2],
+                3 => [0, 0, 16],
+                0 => [3, 1, 2],
+                _ => continue,
+            }) else {
+                continue;
+            };
+            choices[i] = Some(Setting::on(target as i32));
+            if self.plan(Some(choices)).is_err() {
+                choices[i] = None;
+            }
+        }
+        choices
+    }
     fn inspect(d: &Session) -> Result<Self> {
         let adapter = d.adapter.clone();
         let saved = match Key::open(HKEY_LOCAL_MACHINE, STORE, KEY_QUERY_VALUE) {

@@ -1,5 +1,17 @@
 # Histórico de versões
 
+## 2.6.12 · Preview 1
+
+Os botões **Desempenho**, **Equilibrado** e **Qualidade** substituem a seleção pendente no painel da fabricante. **Limpar seleção** descarta as escolhas pendentes. Confira os valores antes de salvar o backup e aplicar. Para trocar de perfil após aplicar, restaure primeiro o backup original.
+
+| GPU | Desempenho | Equilibrado | Qualidade |
+|---|---|---|---|
+| NVIDIA | Filtragem de alto desempenho e otimizações anisotrópicas | Filtragem de qualidade com otimizações desligadas | Alta qualidade e bloqueio de LOD negativo |
+| Intel | Filtragem de desempenho e ritmo competitivo | Filtragem equilibrada e ritmo sem suavização | Filtragem de qualidade, anisotrópico 16× e suavização máxima do ritmo |
+| AMD | Cache de shaders e otimização de texturas | Apenas cache de shaders | Cache de shaders e tesselação 32 |
+
+Na NVIDIA, os três perfis também selecionam o cache de shaders. NVIDIA e Intel pulam valores incompatíveis ou já aplicados. Os ajustes AMD são experimentais e o driver pode ignorá-los. Os perfis não alteram clocks, potência ou ventoinhas. O resultado varia conforme o jogo.
+
 ## 2.6.11 · Preview 1
 
 - **Tweaks Intel • Perfil 3D** permite escolher uma GPU integrada ou dedicada compatível e consultar até sete ajustes globais na IGCL. As opções começam em **Manter**.

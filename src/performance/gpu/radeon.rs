@@ -81,6 +81,14 @@ impl Edit {
     }
 }
 impl Selection {
+    fn preset(p: super::presets::Preset) -> Self {
+        use super::presets::Preset::*;
+        let mut s = Self::default();
+        s.groups[3] = !matches!(p, Clear);
+        s.groups[2] = matches!(p, Performance);
+        s.groups[1] = matches!(p, Quality);
+        s
+    }
     fn edits(&self) -> Result<Vec<Edit>> {
         let mut edits = vec![];
         let mut add = |name, value| edits.push(Edit { name, value });
@@ -509,6 +517,9 @@ impl Panel {
         }
     }
     fn controls(&mut self, ui: &mut egui::Ui) -> bool {
+        if let Some(p) = super::presets::buttons(ui) {
+            self.choice = Selection::preset(p);
+        }
         let s = &mut self.choice;
         ui.strong(tr!("Gráficos • UMD", "Graphics • UMD", "Gráficos • UMD"));
         let labels = [
@@ -604,6 +615,17 @@ impl Panel {
         )
         .clicked()
     }
+}
+
+#[test]
+fn presets_only_select_graphics() {
+    use super::presets::Preset::*;
+    for (p, count) in [(Performance, 3), (Balanced, 1), (Quality, 4)] {
+        let edits = Selection::preset(p).edits().unwrap();
+        assert_eq!(edits.len(), count);
+        assert!(edits.iter().all(Edit::umd));
+    }
+    assert!(Selection::preset(Clear).edits().is_err());
 }
 
 #[cfg(test)]
