@@ -46,7 +46,9 @@ impl App {
     }
     pub fn init_tools(&mut self) {
         l10n::set(self.prefs.language);
-        self.center.update.check();
+        if updates::AUTOMATIC {
+            self.center.update.check();
+        }
     }
     pub(crate) fn persist(&mut self) {
         match self.prefs.persist() {
@@ -216,16 +218,21 @@ impl App {
                     ui.label(T::new(concat!("v",env!("CARGO_PKG_VERSION"))).color(colors.muted));
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-                    if ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked(){
+                    if updates::AUTOMATIC && ui.add_enabled(!self.center.update.busy(),button(crate::l10n::t("Verificar atualização"),false)).clicked(){
                         self.center.update.check();
                     }
                 });
             });
-            ui.label(T::new(crate::localized!(
+            let about=if updates::AUTOMATIC {crate::localized!(
                 "O TR Tweaks instala atualizações ao abrir. A nova versão entra em uso na próxima inicialização.",
                 "TR Tweaks installs updates at startup. The new version runs on the next launch.",
                 "TR Tweaks instala actualizaciones al abrirse. La nueva versión se usa en el próximo inicio."
-            )).color(colors.muted));
+            )} else {crate::localized!(
+                "Edição portátil sem assinatura digital. Baixe novas versões manualmente na página de versões do GitHub.",
+                "Unsigned portable edition. Download updates manually from GitHub Releases.",
+                "Edición portátil sin firma digital. Descarga las actualizaciones manualmente desde GitHub Releases."
+            )};
+            ui.label(T::new(about).color(colors.muted));
             if !self.center.update.note.is_empty() {
                 ui.label(&self.center.update.note);
             }

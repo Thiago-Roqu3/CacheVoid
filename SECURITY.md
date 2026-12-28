@@ -10,17 +10,17 @@ As correções são destinadas à [versão estável mais recente](https://github
 
 ## Download e atualização
 
-1. Obtenha o executável ou o ZIP na página de versões do repositório `Thiago-Roqu3/TR-Tweaks`.
-2. Compare o resultado de `Get-FileHash .\TRTweaks.exe -Algorithm SHA512` com a linha correspondente em `SHA512.txt`. Se baixou o ZIP, confira também o hash do ZIP antes de extrair.
-3. Se houver divergência, interrompa a instalação. Preserve a versão e os hashes para o relato privado.
+A **2.7.0 estável portátil** é distribuída em ZIP para Windows x64, sem assinatura Authenticode, instalação ou atualização automática. A publicação contém o ZIP e `SHA512.txt`. Não há executável avulso para clientes antigos instalarem automaticamente.
 
-A prévia é portátil e não assinada. O canal oficial da versão 2.7.0 exige Authenticode com carimbo de tempo e manifesto assinado. Antes de migrar de uma versão anterior, valide manualmente o certificado do novo EXE e compare a impressão SHA-256 desse certificado com a identidade do publicador obtida por um canal independente. Versões antigas não conhecem essa identidade.
+1. Baixe o ZIP e o manifesto na [página da 2.7.0](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/tag/v2.7.0).
+2. Antes de extrair, compare `Get-FileHash .\TRTweaks-2.7.0-Portable-x64.zip -Algorithm SHA512` com a linha correspondente no manifesto. Repita para o `TRTweaks.exe` extraído.
+3. Interrompa o uso se houver divergência. O manifesto é distribuído junto do ZIP e não possui assinatura. Ele permite comparar os arquivos, mas não autentica o publicador.
 
-As versões oficiais novas exigem SHA512.p7s, assinatura CMS destacada sobre o cabeçalho ASCII “TRTweaks Windows x64 X.Y.Z” seguido de LF e dos bytes exatos de SHA512.txt. O cliente exige um único signatário, certificado dentro da validade, SHA-256 e impressão autorizada no build. A verificação de CMS é local por impressão fixa, sem consulta de revogação online.
+Para gerar o pacote portátil, execute `.\package-release.ps1 -Portable` em uma revisão limpa. Publique somente o ZIP e o manifesto gerados juntos. A opção `-Preview` é reservada aos testes do CI.
 
-## Publicação assinada
+## Canal separado de distribuição assinada
 
-Use uma árvore Git limpa, conta de publicação protegida e certificado de assinatura de código confiável em CurrentUser\My, com chave privada protegida. Execute no PowerShell do Windows com o SDK instalado.
+Para distribuir uma versão com instalação e atualização automáticas, use uma árvore Git limpa, conta de publicação protegida e certificado de assinatura de código confiável em CurrentUser\My, com chave privada protegida. Execute no PowerShell do Windows com o SDK instalado.
 
 ~~~powershell
 .\package-release.ps1 -Thumbprint $cert.Thumbprint
@@ -30,9 +30,9 @@ O script incorpora a impressão SHA-256, compila, assina o EXE, valida a assinat
 
 Para rotacionar, inclua -NextSigner com os 64 dígitos hexadecimais do SHA-256 do certificado seguinte em uma versão de transição assinada pelo certificado atual. Distribua essa versão antes da troca. Clientes que pularem a transição precisarão instalar manualmente. Em caso de comprometimento, revogue o certificado, suspenda a publicação e redistribua o build com a nova identidade por um canal confiável.
 
-## Atualizações oficiais
+## Atualizações automáticas do canal assinado
 
-O TR Tweaks verifica e instala atualizações ao abrir. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64, o SHA-256 do GitHub para o manifesto e o executável e o SHA-512 do executável listado em `SHA512.txt`. Manifestos ausentes, entradas duplicadas ou tamanhos divergentes interrompem a atualização. A troca automática exige o repositório oficial configurado na compilação e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
+Somente a edição configurada para o canal assinado verifica e instala atualizações ao abrir. O cliente exige `SHA512.p7s`, uma assinatura CMS destacada que cobre o cabeçalho ASCII “TRTweaks Windows x64 X.Y.Z” seguido de LF e os bytes exatos de `SHA512.txt`. Ele confere a assinatura SHA-256, a validade do certificado e a impressão do signatário incorporada ao programa. O atualizador consulta a versão estável via HTTPS e valida os metadados do arquivo, o tamanho até 32 MiB, o cabeçalho PE x64, o SHA-256 do GitHub para o manifesto e o executável e o SHA-512 do executável listado em `SHA512.txt`. Manifestos ausentes, entradas duplicadas ou tamanhos divergentes interrompem a atualização. A troca automática exige o repositório oficial configurado na compilação e execução sem elevação. O aplicativo guarda um `.bak` na pasta do executável e não inicia o download como processo.
 
 Se a troca falhar, confira o aviso em Ajustes. Para recuperar a versão anterior, encerre todas as instâncias, preserve o arquivo atual e restaure a cópia `.bak` com o nome do executável. Confira o hash da versão correspondente antes de abrir.
 

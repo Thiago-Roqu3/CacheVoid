@@ -1,5 +1,6 @@
 [CmdletBinding(DefaultParameterSetName='Signed')]
 param(
+ [Parameter(Mandatory,ParameterSetName='Portable')][switch]$Portable,
  [Parameter(Mandatory,ParameterSetName='Preview')][switch]$Preview,
  [Parameter(Mandatory,ParameterSetName='Signed')][ValidatePattern('^[A-Fa-f0-9]{40}$')][string]$Thumbprint,
  [Parameter(ParameterSetName='Signed')][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$NextSigner
@@ -9,15 +10,16 @@ Push-Location $PSScriptRoot
 $oldPin=$env:TRTWEAKS_SIGNER_SHA256
 $oldRepo=$env:TRTWEAKS_RELEASE_REPO
 try {
- $env:TRTWEAKS_RELEASE_REPO='Thiago-Roqu3/TR-Tweaks'
+ $signed=$PSCmdlet.ParameterSetName -eq 'Signed'
+ $env:TRTWEAKS_RELEASE_REPO=$null
  $env:TRTWEAKS_SIGNER_SHA256=$null
  $commit=git rev-parse HEAD
  if ($LASTEXITCODE) { throw 'git rev-parse' }
  $dirty=git status --porcelain
- if ($LASTEXITCODE -or (!$Preview -and $dirty)) { throw 'Commit changes before signing' }
- $kind='preview'
- if ($Preview) { $env:TRTWEAKS_RELEASE_REPO=$null }
- if (!$Preview) {
+ if ($LASTEXITCODE -or (!$Preview -and $dirty)) { throw 'Commit changes before release packaging' }
+ $kind=if ($Portable) {'Portable'} else {'preview'}
+ if ($signed) {
+    $env:TRTWEAKS_RELEASE_REPO='Thiago-Roqu3/TR-Tweaks'
     $kind='Windows'
     $cert=Get-Item -LiteralPath "Cert:\CurrentUser\My\$Thumbprint"
     if (!$cert.HasPrivateKey -or !$cert.Verify()) { throw 'Trusted code signing certificate required' }
@@ -40,7 +42,7 @@ try {
  $exe="$result\TRTweaks.exe"
  Copy-Item "$($meta.target_directory)\release\trtweaks.exe" $exe
  if ((Get-Item $exe).VersionInfo.ProductVersion -ne $version) { throw 'Wrong version' }
- if (!$Preview) {
+ if ($signed) {
     & $tool.FullName sign /sha1 $Thumbprint /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $exe
     if ($LASTEXITCODE) { throw 'Signature failed' }
     & $tool.FullName verify /pa /all /v $exe
@@ -48,7 +50,7 @@ try {
     $sig=Get-AuthenticodeSignature $exe
     if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $Thumbprint) { throw 'Wrong signer or timestamp' }
  }
- $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','docs/protecao-e-desempenho.md','vendor/amd-adlx/LICENSE','vendor/igcl/LICENSE','BUILD.txt')
+ $files=@('TRTweaks.exe','README.md','CHANGELOG.md','COBERTURA.md','SECURITY.md','CONTRIBUTING.md','images/TR.png','docs/desempenho-jogos.md','docs/protecao-e-desempenho.md','docs/historico-previas.md','vendor/amd-adlx/LICENSE','vendor/igcl/LICENSE','BUILD.txt')
  Copy-Item $exe "$stage\TRTweaks.exe"
  foreach ($file in $files[1..($files.Count-2)]) {
     New-Item -ItemType Directory -Force -Path (Split-Path "$stage\$file") | Out-Null
@@ -70,7 +72,7 @@ try {
  } finally { $archive.Dispose() }
  $manifest="$result\SHA512.txt"
  Get-FileHash -Algorithm SHA512 -LiteralPath $exe,$zip | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content $manifest -Encoding ascii
- if (!$Preview) {
+ if ($signed) {
     Add-Type -AssemblyName System.Security
     $payload=[byte[]]([Text.Encoding]::ASCII.GetBytes("TRTweaks Windows x64 $version"+[char]10)+[IO.File]::ReadAllBytes($manifest))
     $cms=[Security.Cryptography.Pkcs.SignedCms]::new([Security.Cryptography.Pkcs.ContentInfo]::new($payload),$true)
@@ -92,9 +94,16 @@ try {
         throw 'Unexpected release signer or signature format'
     }
     $check.CheckSignature($true)
-    if ((git rev-parse HEAD) -ne $commit -or $LASTEXITCODE) { throw 'Commit changed during signing' }
+ }
+ if (!$Preview) {
+    if ((git rev-parse HEAD) -ne $commit -or $LASTEXITCODE) { throw 'Commit changed during packaging' }
     $pending=git status --porcelain
-    if ($LASTEXITCODE -or $pending) { throw 'Working tree changed during signing' }
+    if ($LASTEXITCODE -or $pending) { throw 'Working tree changed during packaging' }
+ }
+ if ($Portable) {
+    # Keep only the ZIP and SHA-512 manifest in the release directory.
+    # Never offer a bare unsigned EXE to older automatic update clients.
+    Move-Item -LiteralPath $exe -Destination (Join-Path $work 'checked-TRTweaks.exe')
  }
  if (Test-Path -LiteralPath $out) { $out+="-$([guid]::NewGuid())" }
  New-Item -ItemType Directory -Path (Split-Path $out) -Force | Out-Null

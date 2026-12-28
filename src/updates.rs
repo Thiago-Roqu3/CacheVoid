@@ -133,6 +133,8 @@ fn version(tag: &str) -> Option<[u32; 3]> {
         .ok()?;
     numbers.try_into().ok()
 }
+pub(crate) const AUTOMATIC: bool = option_env!("TRTWEAKS_RELEASE_REPO").is_some()
+    && option_env!("TRTWEAKS_SIGNER_SHA256").is_some();
 const MAX_EXE: usize = 32 * 1024 * 1024;
 const EXE: &str = "TRTweaks.exe";
 const CHECKSUMS: &str = "SHA512.txt";
@@ -488,7 +490,7 @@ impl Updater {
         self.job.is_some()
     }
     pub fn check(&mut self) {
-        if !self.busy() {
+        if AUTOMATIC && !self.busy() {
             self.note = crate::localized!("Verificando…", "Checking…", "Verificando…");
             let closing = self.closing.clone();
             self.job = Some(thread::spawn(move || update(&closing)))
@@ -672,4 +674,14 @@ fn stage_replaces_only_completed_downloads() {
     assert_eq!(std::fs::read(partial).unwrap(), b"busy");
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
     assert_eq!(std::fs::read(path).unwrap(), b"new");
+}
+
+#[test]
+fn portable_build_never_starts_an_update_job() {
+    if option_env!("TRTWEAKS_RELEASE_REPO").is_none() {
+        let mut updater = Updater::default();
+        updater.check();
+        assert!(!updater.busy());
+        assert!(updater.note.is_empty());
+    }
 }

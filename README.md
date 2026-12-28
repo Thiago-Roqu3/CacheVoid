@@ -1,14 +1,14 @@
 <div align="center">
   <img src="images/TR.png" width="104" alt="Logo do TR Tweaks">
   <h1>TR Tweaks</h1>
-  <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo com instalação automática.</p>
+  <p>Limpeza de caches, inicialização e ajustes do Windows em um aplicativo portátil para Windows x64.</p>
   <p>
     <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest"><img alt="Versão" src="https://img.shields.io/github/v/release/Thiago-Roqu3/TR-Tweaks?style=flat-square&color=63e1f3&label=vers%C3%A3o"></a>
     <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/actions/workflows/windows.yml"><img alt="Testes no Windows" src="https://github.com/Thiago-Roqu3/TR-Tweaks/actions/workflows/windows.yml/badge.svg"></a>
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe">Baixar TRTweaks.exe</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-Portable-x64.zip">Baixar ZIP portátil 2.7.0</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
@@ -56,23 +56,23 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 ## Como atualizar
 
-**Versão estável para Windows x64** · Baixe o executável e o manifesto na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest). Confira o SHA-512 e a assinatura Authenticode conforme a [política de segurança](SECURITY.md). Se você usava uma prévia portátil, feche-a pela bandeja e execute a versão assinada sem elevação.
+**TR Tweaks 2.7.0 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
 
-**Primeira migração para TR Tweaks** · Feche o aplicativo anterior pela bandeja e abra [TRTweaks.exe](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest/download/TRTweaks.exe) uma vez. O nome do arquivo e o endereço do repositório mudaram. O instalador registra o novo atalho e a desinstalação no Painel de Controle, preservando a cópia anterior como backup.
+1. Baixe o [ZIP portátil](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/TRTweaks-2.7.0-Portable-x64.zip) e o [SHA512.txt](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.0/SHA512.txt).
+2. Na pasta de download, execute `Get-FileHash .\TRTweaks-2.7.0-Portable-x64.zip -Algorithm SHA512` no PowerShell e compare com a linha do ZIP no manifesto. Se houver diferença, interrompa o uso. O hash permite conferir o arquivo baixado. A identidade do publicador não é verificada por esse arquivo.
+3. Feche a versão anterior pela bandeja. Extraia o ZIP em uma nova pasta, confira o hash do executável e abra `TRTweaks.exe` sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho de uma instalação anterior continua abrindo a versão anterior.
+
+Consulte as [notas das 17 prévias](docs/historico-previas.md) para conhecer o histórico anterior à versão estável.
 
 Consulte [proteção de dados e ajustes de desempenho](docs/protecao-e-desempenho.md) antes de alternar entre versões. As novas gravações de preferências e backups em arquivo usam a proteção da conta do Windows. Versões antigas não leem esse formato. Arquivos antigos são convertidos apenas na próxima gravação.
 
 O perfil fica em `%LOCALAPPDATA%\TR Tweaks`. Na primeira abertura, o aplicativo move o perfil antigo inteiro se o destino ainda não existir. Caso as duas pastas existam, ele usa a nova e preserva a anterior separadamente. Não apague os backups enquanto precisar reverter ajustes.
 
-**Atualizações seguintes** · Ao abrir sem elevação, o aplicativo verifica o GitHub, confere os arquivos e instala novas versões automaticamente. A versão instalada entra em uso na próxima abertura. O parâmetro `--tray` continua disponível.
-
 **Atualizando da v1?** [Veja o que mudou na v2.0.0](CHANGELOG.md) e confira a orientação sobre preferências de GPU antes de atualizar. Para diminuir o movimento da interface, abra **Ajustes → Reduzir animações → Salvar ajustes**.
 
 ## Como começar
 
-Abra o executável para instalar o TR Tweaks automaticamente no seu perfil. O app cria um atalho no menu Iniciar. Para remover, saia pela bandeja e abra **Painel de Controle → Programas e Recursos → TR Tweaks → Desinstalar**. As configurações, os backups e o arquivo baixado são preservados. Use sua conta normal para a limpeza. Os recursos que dependem de administrador são identificados na interface.
-
-Para conferir o download no PowerShell, abra a pasta do arquivo e execute `Get-FileHash .\TRTweaks.exe -Algorithm SHA512`. Compare o resultado com a linha de `TRTweaks.exe` no arquivo `SHA512.txt` da mesma versão. Na distribuição oficial confira também o publicador e o status válido com Get-AuthenticodeSignature .\TRTweaks.exe. Consulte [Segurança](SECURITY.md) antes da primeira instalação.
+A edição portátil funciona diretamente da pasta extraída. Para removê-la, feche o aplicativo pela bandeja e exclua apenas a pasta do programa. Preserve os arquivos do perfil enquanto precisar restaurar os ajustes.
 
 | Quero… | Onde começar |
 |---|---|
@@ -97,7 +97,7 @@ A análise ignora pastas de código chamadas `src`. Uma pasta com cache no nome 
 
 ## Central de atualizações
 
-Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, placa-mãe, processador, memória, BIOS e dispositivos presentes. **Reler PC** refaz o inventário. A atualização do próprio TR Tweaks continua em **Ajustes**.
+Abra **Atualizações** no menu lateral. A consulta inicial identifica sistema, placa-mãe, processador, memória, BIOS e dispositivos presentes. **Reler PC** refaz o inventário. As novas versões do TR Tweaks ficam na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases).
 
 | Área | Como usar |
 | --- | --- |
@@ -357,9 +357,9 @@ Minimize para a bandeja. Clique com o botão esquerdo para o menu compacto e com
 
 Preferências e dados de reversão ficam em `%LOCALAPPDATA%\TR Tweaks` e podem incluir caminhos locais. Não há telemetria. A análise funciona offline. Os testes opcionais de DNS, as atualizações e alguns reparos do Windows podem acessar a rede.
 
-### Atualização automática
+### Atualização manual
 
-Ao abrir sem elevação, o TR Tweaks verifica a versão estável no GitHub e instala a atualização após validar o arquivo. A nova versão entra em uso na próxima inicialização. Se a pasta estiver bloqueada ou a rede indisponível, o app tenta novamente ao iniciar. Em **Ajustes**, você pode antecipar a verificação.
+O pacote portátil 2.7.0 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
 
 ## Compilação no Windows
 
@@ -373,6 +373,6 @@ cargo test --release --locked
 cargo build --release --locked
 ```
 
-Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. O CI executa ./package-release.ps1 -Preview. Consulte SECURITY.md para assinatura e publicação.
+Para gerar o executável de distribuição, use `./build-release.ps1` no PowerShell com a política de execução permitida pelo administrador. O script verifica as proteções do PE e a substituição de caminhos locais. Use `./package-release.ps1 -Portable` em uma árvore limpa para empacotar o ZIP portátil. O pacote de teste do CI é separado. Consulte SECURITY.md para assinatura e publicação.
 
 Para incluir as verificações locais de discos e rede, execute `cargo test --release --locked -- --include-ignored`. Os testes de exclusão usam arquivos temporários próprios. O fluxo do GitHub Actions gera um artefato para revisão sem publicar releases. Veja as [instruções para contribuir e auditar as dependências](CONTRIBUTING.md).

@@ -2,6 +2,8 @@
 
 ## 2.7.0 · Windows x64
 
+**Versão estável portátil** · ZIP com manifesto SHA-512, sem assinatura digital e sem atualização automática. [Notas originais das 17 prévias](docs/historico-previas.md).
+
 - Interface renovada com tema do Windows, opções claro e escuro, transições leves e opção de reduzir animações.
 - Seleção de ajustes por processador, GPU, memória e disco. Exibe o que vai mudar, a estimativa de tempo e a opção de reiniciar após verificar o resultado.
 - Dois controles individuais de CPU na tomada em **Otimização do PC → Avançado → CPU**. O usuário pode liberar o limite máximo e habilitar o boost desativado. Cada controle confere o backup, o plano e o estado da bateria. O perfil automático preserva esses controles. O overclock permanece inalterado.
