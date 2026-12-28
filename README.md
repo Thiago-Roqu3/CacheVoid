@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.7](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.8](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -97,10 +97,12 @@ O TR Tweaks usa a interface pública de monitoramento do MSI Afterburner (MAHM v
 
 1. Em **Otimização do PC → GPU**, execute **Automático combinado** ou **Eficiência automática**. Aguarde a confirmação da melhor etapa. Enquanto o perfil estiver ativo, clique em **Salvar melhor perfil**. Cada placa tem um perfil. Salvar de novo substitui o anterior.
 2. Para iniciar o TR Tweaks ao entrar na sua conta, marque **Reaplicar ao entrar no Windows** no perfil desejado. A opção vem desativada. Na versão portátil, deixe o executável em uma pasta local fixa. Se mudar o arquivo de lugar, desmarque e marque a opção novamente no novo local.
-3. Ao entrar no Windows, autorize a operação pelo UAC e confirme a medição. O app verifica a identidade da GPU, a versão do driver, a faixa de potência e os controles necessários. Mede a referência e testa os passos até a etapa salva. Só mantém essa etapa se o ganho for confirmado novamente. Em computadores com várias GPUs, os testes ocorrem em sequência.
+3. Ao entrar no Windows, o TR Tweaks aguarda 15 segundos antes de pedir autorização. Use **Pular nesta entrada** para cancelar a fila sem desligar a opção. Para prosseguir, autorize a operação pelo UAC e confirme a medição. O app verifica a identidade da GPU, a versão do driver, a faixa de potência e os controles necessários. Mede a referência e testa os passos até a etapa salva. Só mantém essa etapa se o ganho for confirmado novamente. Em computadores com várias GPUs, os testes ocorrem em sequência.
 4. Use **Parar e restaurar** para encerrar a sessão. Desmarque a opção para desativar o início automático ou use **Excluir perfil** para remover o perfil depois da sessão. Se uma tentativa for interrompida ou falhar, a reaplicação fica suspensa. Use **Revalidar e aplicar** para tentar novamente. Após troca de driver, execute uma nova varredura e salve o novo resultado.
 
 Os perfis ficam em `%LOCALAPPDATA%\TR Tweaks\gpu-profiles.json`. O app grava a etapa confirmada e os limites para comparação. O processo elevado calcula os ajustes a partir do driver. A opção registra a entrada **TR Tweaks GPU** na inicialização da conta atual. A autorização do Windows continua obrigatória. O programa precisa permanecer aberto para monitorar a sessão.
+
+O diagnóstico da última fila de inicialização fica em `%LOCALAPPDATA%\TR Tweaks\gpu-login.json`. Ele contém versão, horário, tempo desde a inicialização do sistema e etapas da reaplicação. Em placas NVIDIA compatíveis inclui os offsets, os limites de potência, a temperatura e os alvos das ventoinhas lidos do driver. O estado `active` indica a ativação após a confirmação. Use **Parar e restaurar** e mantenha o app aberto até a confirmação para registrar `restored`. O registro é local e serve apenas para diagnóstico.
 
 #### Automático combinado
 

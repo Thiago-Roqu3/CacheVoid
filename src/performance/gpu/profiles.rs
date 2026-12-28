@@ -4,6 +4,8 @@ use super::*;
 use serde::{Deserialize, Serialize};
 const FILE: &str = "gpu-profiles.json";
 const MAX: usize = 16;
+const REPORT: &str = "gpu-login.json";
+const SETTLE: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -237,14 +239,85 @@ fn register(enabled: bool) -> Result<()> {
     Ok(())
 }
 
+// Only the normal UI writes this bounded diagnostic. Do not treat its
+// contents as authorization or input to a later tuning session.
+#[derive(Serialize)]
+struct Event {
+    unix_seconds: u64,
+    uptime_ms: u64,
+    pid: u32,
+    version: &'static str,
+    state: &'static str,
+    profile: Option<String>,
+    device: Option<String>,
+    nvml: Option<Reading>,
+}
+#[derive(Serialize)]
+struct Reading {
+    core_offset_mhz: i32,
+    vram_offset_mhz: i32,
+    requested_mw: u32,
+    enforced_mw: u32,
+    temperature_c: u32,
+    fans_auto_and_target: Vec<(bool, u32)>,
+}
+fn readback(device: &Device) -> Result<Reading> {
+    let driver = Driver::open()?;
+    let card = driver
+        .cards()?
+        .into_iter()
+        .find(|c| Device::read(&c.board).as_ref().ok() == Some(device))
+        .ok_or(io::ErrorKind::NotFound)?;
+    let n = card.count()?;
+    if n > 8 {
+        return Err(changed());
+    }
+    Ok(Reading {
+        core_offset_mhz: card.clock()?.value,
+        vram_offset_mhz: card.offset(true)?.value,
+        requested_mw: card.requested()?,
+        enforced_mw: card.enforced()?,
+        temperature_c: card.temperature()?,
+        fans_auto_and_target: (0..n).map(|i| card.state(i)).collect::<Result<_>>()?,
+    })
+}
+impl Event {
+    fn new(state: &'static str, p: Option<&Replay>) -> Self {
+        let nvml = p
+            .filter(|s| s.device.key.starts_with("GPU-"))
+            .and_then(|s| readback(&s.device).ok());
+        Self {
+            unix_seconds: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs(),
+            uptime_ms: unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() },
+            pid: std::process::id(),
+            version: env!("CARGO_PKG_VERSION"),
+            state,
+            profile: p.map(Replay::summary),
+            device: p.map(|s| s.device.key.chars().take(16).collect()),
+            nvml,
+        }
+    }
+}
 #[derive(Default)]
 pub(super) struct Manager {
     rows: Vec<Saved>,
     loaded: bool,
     message: String,
     queue: std::collections::VecDeque<Saved>,
+    login_after: Option<Instant>,
+    login_lock: Option<OwnedHandle>,
+    events: Vec<Event>,
 }
 impl Manager {
+    fn record(&mut self, state: &'static str, target: Option<&Replay>) {
+        self.events.push(Event::new(state, target));
+        if let Err(e) = crate::library::save(REPORT, &self.events) {
+            self.message = format!("GPU • falha no registro de inicialização • {e}");
+        }
+    }
     pub(super) fn load(&mut self, login: bool) {
         if self.loaded {
             return;
@@ -253,7 +326,23 @@ impl Manager {
         match read() {
             Ok(rows) => {
                 if login {
-                    self.queue = login_queue(&rows);
+                    match named_lock(r"Local\TRTweaks-GPU-Login") {
+                        Ok(lock) => {
+                            self.login_lock = Some(lock);
+                            self.queue = login_queue(&rows);
+                            if !self.queue.is_empty() {
+                                self.login_after = Some(Instant::now() + SETTLE);
+                                self.record("queued", None);
+                            } else {
+                                self.message = tr!(
+                                    "Nenhum perfil habilitado para iniciar.",
+                                    "No profiles enabled at sign-in.",
+                                    "No hay perfiles activos para iniciar."
+                                );
+                            }
+                        }
+                        Err(e) => self.message = format!("GPU • inicialização indisponível • {e}"),
+                    }
                 }
                 self.rows = rows;
             }
@@ -295,6 +384,16 @@ impl Manager {
         self.commit(rows, false)
     }
     pub(super) fn status(&mut self, job: &Job, failed: bool) {
+        if job.login {
+            let state = if failed {
+                "unconfirmed"
+            } else if job.task.is_some() {
+                "active"
+            } else {
+                "restored"
+            };
+            self.record(state, job.replay.as_ref());
+        }
         if let Some(target) = job.replay.as_ref().or(job.saved.as_ref())
             && let Err(e) = self.suspend(target, failed)
         {
@@ -302,9 +401,19 @@ impl Manager {
         }
     }
     pub(super) fn launch_next(&mut self) -> Result<Option<Job>> {
+        let login = self.login_after.is_some();
+        if self.login_after.is_some_and(|time| Instant::now() < time) {
+            return Ok(None);
+        }
         let Some(row) = self.queue.pop_front() else {
             return Ok(None);
         };
+        if self.queue.is_empty() {
+            self.login_after = None;
+        }
+        if login {
+            self.record("requested", Some(&row.target));
+        }
         // Persist the interruption marker BEFORE asking for elevation.
         self.suspend(&row.target, true)?;
         let p = row.target;
@@ -318,7 +427,10 @@ impl Manager {
             Some(p.device.clone()),
             Some(p),
         )
-        .map(Some)
+        .map(|mut job| {
+            job.login = login;
+            Some(job)
+        })
     }
     pub(super) fn waiting(&self) -> bool {
         !self.queue.is_empty()
@@ -327,6 +439,28 @@ impl Manager {
         self.load(false);
         ui.strong(tr!("Perfis por GPU", "GPU profiles", "Perfiles por GPU"));
         ui.weak(tr!("Salve durante uma sessão confirmada. Ao entrar no Windows, autorize a revalidação por GPU. Mantenha o aplicativo aberto.","Save during a verified session. At sign-in, approve validation for each GPU. Keep the app open.","Guarda durante una sesión confirmada. Al iniciar sesión autoriza la validación por GPU. Mantén la aplicación abierta."));
+        if let Some(time) = self.login_after {
+            let seconds = time.saturating_duration_since(Instant::now()).as_secs() + 1;
+            if time > Instant::now() {
+                ui.label(tr!(
+                    "Aguardando o início do Windows • {seconds} s",
+                    "Waiting for Windows startup • {seconds} s",
+                    "Esperando el inicio de Windows • {seconds} s"
+                ));
+            }
+            if ui
+                .button(tr!(
+                    "Pular nesta entrada",
+                    "Skip this sign-in",
+                    "Omitir este inicio"
+                ))
+                .clicked()
+            {
+                self.queue.clear();
+                self.login_after = None;
+                self.record("skipped", None);
+            }
+        }
         for job in jobs.iter_mut() {
             if job.replay.is_some()
                 || !matches!(job.mode, Mode::Combined | Mode::Efficiency)
@@ -440,6 +574,9 @@ impl Manager {
                 Ok(()) => {
                     self.message.clear();
                     self.queue.retain(|q| self.rows.contains(q));
+                    if self.queue.is_empty() {
+                        self.login_after = None;
+                    }
                 }
                 Err(e) => self.message = e.to_string(),
             }
@@ -448,6 +585,21 @@ impl Manager {
             ui.label(&self.message);
         }
     }
+}
+
+#[cfg(test)]
+pub(super) fn print_verified_profile(board: &Board, target: &Replay) -> Result<()> {
+    if std::env::var_os("TR_TEST_SHOW_CONFIRMED_PROFILE").is_some() {
+        let rows = [Saved {
+            name: board.label(),
+            target: target.clone(),
+            startup: false,
+            suspended: false,
+        }];
+        validate(&rows)?;
+        println!("confirmed={}", serde_json::to_string(&rows)?);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -563,6 +715,41 @@ mod tests {
         let eff = Replay::chosen(gpu("ADLX-"), Mode::Efficiency, false, &[100, 95], 1).unwrap();
         assert_eq!(eff.mode(), Mode::Efficiency);
         assert!(eff.summary().contains("95%"));
+    }
+    #[test]
+    fn login_waits_once_and_a_second_instance_cannot_launch_the_same_queue() -> Result<()> {
+        let mut saved = row("IGCL-");
+        saved.startup = true;
+        crate::library::save(FILE, &[&saved])?;
+        let mut login = Manager::default();
+        login.load(true);
+        assert!(login.waiting());
+        assert!(login.launch_next()?.is_none());
+        assert_eq!(read()?, [saved.clone()]);
+        let mut other = Manager::default();
+        other.load(true);
+        assert!(!other.waiting());
+        let events = crate::library::load::<Vec<serde_json::Value>>(REPORT)?;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["state"], "queued");
+        assert!(events[0]["nvml"].is_null());
+        login.suspend(&saved.target, true)?;
+        assert!(login_queue(&read()?).is_empty());
+        login.suspend(&saved.target, false)?;
+        assert_eq!(login_queue(&read()?).len(), 1);
+        Ok(())
+    }
+    #[test]
+    fn an_ordinary_launch_never_queues_a_profile() -> Result<()> {
+        let mut saved = row("ADLX-");
+        saved.startup = true;
+        crate::library::save(FILE, &[saved])?;
+        let mut manual = Manager::default();
+        manual.load(false);
+        assert!(!manual.waiting());
+        assert!(manual.events.is_empty());
+        assert!(!crate::library::data(REPORT)?.exists());
+        Ok(())
     }
     #[test]
     fn login_command_uses_literal_data_and_only_its_own_entry() {

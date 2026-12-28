@@ -278,8 +278,11 @@ fn hardware_session(saved: bool) -> Result<()> {
     assert_eq!(setup.plan()?, plan);
     result?;
     assert!(signals.sent(BASE + last));
-    if saved && signals.sent(ACTIVE) {
+    if saved {
+        assert!(signals.sent(ACTIVE), "saved stage did not qualify twice");
         assert!(signals.sent(CHOSEN + last));
+        let target = worker.replay.as_ref().unwrap();
+        profiles::print_verified_profile(&card.board, target)?;
     }
     assert!(!signals.sent(STOP) || signals.sent(ACTIVE));
     Ok(())

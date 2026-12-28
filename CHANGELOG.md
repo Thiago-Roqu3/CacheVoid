@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.8 · Candidata a prévia
+
+- A reaplicação aguarda 15 segundos ao entrar no Windows. É possível pular a fila naquela entrada. Uma segunda instância não inicia a mesma fila em paralelo.
+- O app confere a entrada de inicialização após gravar ou remover a configuração.
+- O diagnóstico local registra cada etapa da última fila, com leituras do driver em placas NVIDIA compatíveis.
+
 ## 2.6.7 · Preview 1
 
 - Agora é possível salvar a melhor etapa confirmada do modo combinado ou da eficiência automática para cada GPU.

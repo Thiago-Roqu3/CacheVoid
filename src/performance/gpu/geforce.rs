@@ -555,6 +555,7 @@ fn discover() -> Result<Vec<Offer>> {
     Ok(list)
 }
 struct Job {
+    login: bool,
     saved: Option<Replay>,
     replay: Option<Replay>,
     device: Option<Device>,
@@ -594,6 +595,7 @@ impl Job {
         Ok(Self {
             device,
             replay,
+            login: false,
             saved: None,
             acknowledged: false,
             label,

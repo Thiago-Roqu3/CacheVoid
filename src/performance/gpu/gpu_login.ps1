@@ -17,3 +17,8 @@ if ($enabled) {
 } elseif ($current) {
     Remove-ItemProperty -LiteralPath $key -Name $name
 }
+
+$actual = (Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue).$name
+if (($enabled -and $actual -ne $command) -or (!$enabled -and $actual)) {
+    throw 'Não foi possível confirmar a entrada de inicialização do TR Tweaks.'
+}
