@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 2.6.11 · Preview 1
+
+- **Tweaks Intel • Perfil 3D** permite escolher uma GPU integrada ou dedicada compatível e consultar até sete ajustes globais na IGCL. As opções começam em **Manter**.
+- A aplicação exige confirmação e salva um backup por GPU e versão do driver. O app relê os valores, tenta reverter falhas parciais e permite retomar uma restauração interrompida.
+- Os testes incluíram adaptadores Intel simulados, chaves temporárias do Registro e a detecção em um PC sem GPU Intel. A gravação em hardware Intel físico ainda não foi validada.
+- O overclock automático permanece desativado.
+
 ## 2.6.10 · Preview 1
 
 - O painel **Tweaks NVIDIA • Perfis 3D** confere o backup novamente após gravar no driver. Se o registro desaparecer durante a aplicação, o app tenta recriá-lo e desfazer os ajustes. Se outro programa substituir o backup, o app preserva o novo registro e informa o conflito.

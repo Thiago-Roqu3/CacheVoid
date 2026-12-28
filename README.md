@@ -13,7 +13,7 @@
 
 O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
 
-**Novidades da [versão 2.6.10](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.6.11](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
 
 ## Como atualizar
 
@@ -104,6 +104,17 @@ Em **Otimização do PC → GPU → Tweaks NVIDIA • Perfis 3D**, selecione o p
 - Use **Restaurar perfil original** antes de atualizar o driver ou aplicar outra seleção no mesmo perfil. O backup em `HKLM\SOFTWARE\TR Tweaks\NVIDIA\DRS` guarda apenas as entradas modificadas pelo TR Tweaks e é separado por perfil e versão do driver. Valores personalizados voltam ao valor anterior. Ajustes herdados voltam a seguir o perfil pai. Em caso de divergência externa, o processo para e o backup é mantido. Não há restauração de valores alterados antes do primeiro backup.
 
 O catálogo usa uma lista fixa de valores DWORD do [SDK NVIDIA](https://github.com/NVIDIA/nvapi/blob/main/NvApiDriverSettings.h). Não há importação automática de arquivos de terceiros nem ajuste de clocks.
+
+#### Tweaks Intel • Perfil 3D
+
+Em **Otimização do PC → GPU → Tweaks Intel • Perfil 3D**, clique em **Ler GPUs Intel**. Escolha a GPU integrada ou dedicada pelo nome e endereço PCI. O perfil é global para o adaptador escolhido e pode afetar vários aplicativos. A leitura não altera configurações.
+
+- O painel usa a [Intel Graphics Control Library](https://intel.github.io/drivers.gpu.control-library/Control/api.html) fornecida pelo [driver gráfico Intel](https://github.com/intel/drivers.gpu.control-library). Requer identificação PCI, versão do driver e opções 3D legíveis. A lista varia por modelo e driver. Se nenhuma GPU for elegível, o app não oferece a aplicação.
+- Há até sete ajustes. Filtragem de texturas, filtro anisotrópico, CMAA e MSAA podem alterar a qualidade e o custo de renderização. Ritmo de quadros, baixa latência e limite de FPS podem afetar a fluidez, a resposta aos comandos e o consumo. O resultado varia por jogo. Teste uma mudança por vez no mesmo cenário.
+- Feche jogos e editores de perfis. Deixe as demais opções em **Manter**. Se houver conflito, desfaça a seleção em conflito e releia a GPU. Clique em **Salvar backup e aplicar** e confira a GPU e os valores antes de confirmar. O app grava os originais em `HKLM\SOFTWARE\TR Tweaks\Intel\3D` antes da primeira alteração e confere o resultado em nova sessão.
+- Use **Restaurar perfil original** antes de atualizar o driver, mover a placa de slot ou aplicar outro conjunto de ajustes. O backup cobre apenas os valores alterados pelo app, inclusive o estado do limitador de FPS. Cada GPU e versão do driver tem seu próprio backup. Se uma gravação falhar, o app tenta desfazer as mudanças. Se outro programa alterar um dos valores para uma terceira opção, o app interrompe a restauração e mantém o backup. Confira os valores no driver e releia a GPU antes de tentar de novo.
+
+Na prévia 2.6.11, as gravações Intel foram testadas com adaptadores simulados. A validação em GPUs Intel físicas continua pendente.
 
 #### Tweaks AMD Radeon no Registro
 
