@@ -5,7 +5,15 @@ use serde::{Deserialize, Serialize};
 const FILE: &str = "gpu-profiles.json";
 const MAX: usize = 16;
 const REPORT: &str = "gpu-login.json";
-const SETTLE: Duration = Duration::from_secs(15);
+// Keep the skip window even when sign-in occurs long after boot.
+fn login_delay(uptime: Duration) -> Duration {
+    Duration::from_secs(90)
+        .saturating_sub(uptime)
+        .max(Duration::from_secs(15))
+}
+fn uptime_ms() -> u64 {
+    unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -337,7 +345,7 @@ impl Event {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_secs(),
-            uptime_ms: unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() },
+            uptime_ms: uptime_ms(),
             pid: std::process::id(),
             version: env!("CARGO_PKG_VERSION"),
             state,
@@ -358,7 +366,7 @@ pub(super) struct Manager {
     events: Vec<Event>,
 }
 impl Manager {
-    fn record(&mut self, state: &'static str, target: Option<&Replay>) {
+    pub(super) fn record(&mut self, state: &'static str, target: Option<&Replay>) {
         self.events.push(Event::new(state, target));
         if let Err(e) = crate::library::save(REPORT, &self.events) {
             self.message = format!("GPU • falha no registro de inicialização • {e}");
@@ -386,7 +394,10 @@ impl Manager {
                             self.login_lock = Some(lock);
                             self.queue = login_queue(&rows);
                             if !self.queue.is_empty() {
-                                self.login_after = Some(Instant::now() + SETTLE);
+                                self.login_after = Some(
+                                    Instant::now()
+                                        + login_delay(Duration::from_millis(uptime_ms())),
+                                );
                                 self.record("queued", None);
                             } else {
                                 self.message = tr!(
@@ -438,14 +449,23 @@ impl Manager {
         row.suspended = value;
         self.commit(rows, false)
     }
-    pub(super) fn status(&mut self, job: &Job, failed: bool) {
+    pub(super) fn status(&mut self, job: &Job, worker_failed: bool) {
+        let failed = worker_failed || !job.signals.sent(ACTIVE);
         if job.login {
-            let state = if failed {
-                "unconfirmed"
-            } else if job.task.is_some() {
-                "active"
+            let state = if worker_failed {
+                "worker_failed"
+            } else if !failed {
+                if job.task.is_some() {
+                    "active"
+                } else {
+                    "restored"
+                }
+            } else if job.signals.sent(STOP) {
+                "stopped_before_activation"
             } else {
-                "restored"
+                job.signals
+                    .rejection()
+                    .map_or("unconfirmed", |(reason, _)| reason)
             };
             self.record(state, job.replay.as_ref());
         }
@@ -845,6 +865,15 @@ mod tests {
         let eff = Replay::chosen(gpu("ADLX-"), Mode::Efficiency, false, &[100, 95], 1).unwrap();
         assert_eq!(eff.mode(), Mode::Efficiency);
         assert!(eff.summary().contains("95%"));
+    }
+    #[test]
+    fn sign_in_avoids_early_boot_and_keeps_the_skip_window() {
+        for (uptime, expected) in [(0, 90), (27, 63), (75, 15), (90, 15), (3600, 15)] {
+            assert_eq!(
+                login_delay(Duration::from_secs(uptime)),
+                Duration::from_secs(expected)
+            );
+        }
     }
     #[test]
     fn login_waits_once_and_a_second_instance_cannot_launch_the_same_queue() -> Result<()> {

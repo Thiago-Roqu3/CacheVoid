@@ -102,7 +102,7 @@ fn owned(raw: *mut std::ffi::c_void) -> Result<OwnedHandle> {
 impl Signals {
     fn connect(key: u64, create: bool) -> Result<Self> {
         let mut list = Vec::new();
-        for i in 0..=efficiency::CHOSEN + STEPS {
+        for i in 0..=efficiency::LOW_EFFICIENCY {
             let name: Vec<u16> = format!("Local\\TRTweaks-OC-{key:016x}-{i}\0")
                 .encode_utf16()
                 .collect();
@@ -131,6 +131,38 @@ impl Signals {
             return Err(Error::last_os_error());
         }
         Ok(())
+    }
+    fn rejection(&self) -> Option<(&'static str, String)> {
+        if self.sent(efficiency::LOW_RATE) {
+            Some((
+                "low_performance",
+                tr!(
+                    "Desempenho abaixo de 95% da referência.",
+                    "Performance below 95% of baseline.",
+                    "Rendimiento inferior al 95% de la referencia."
+                ),
+            ))
+        } else if self.sent(efficiency::HIGH_DRAW) {
+            Some((
+                "insufficient_savings",
+                tr!(
+                    "O consumo caiu menos de 2% ou aumentou.",
+                    "Power consumption fell by less than 2% or increased.",
+                    "El consumo bajó menos del 2% o aumentó."
+                ),
+            ))
+        } else if self.sent(efficiency::LOW_EFFICIENCY) {
+            Some((
+                "insufficient_efficiency",
+                tr!(
+                    "Ganho de eficiência abaixo de 2%.",
+                    "Efficiency gain below 2%.",
+                    "Mejora de eficiencia inferior al 2%."
+                ),
+            ))
+        } else {
+            None
+        }
     }
     fn sent(&self, index: usize) -> bool {
         unsafe { WaitForSingleObject(self.0[index].as_raw_handle(), 0) != WAIT_TIMEOUT }
@@ -560,6 +592,7 @@ struct Job {
     replay: Option<Replay>,
     device: Option<Device>,
     acknowledged: bool,
+    target_seen: bool,
     levels: Vec<u32>,
     bytes: bool,
     mode: Mode,
@@ -598,6 +631,7 @@ impl Job {
             login: false,
             saved: None,
             acknowledged: false,
+            target_seen: false,
             label,
             levels,
             bytes,
@@ -757,11 +791,21 @@ impl Panel {
     pub fn busy(&self) -> bool {
         !self.jobs.is_empty() || self.profiles.waiting() || self.pending.is_some()
     }
-    pub(in crate::performance) fn login(&mut self) {
+    pub(super) fn login(&mut self) {
         self.profiles.load(true);
     }
     pub(in crate::performance) fn tick(&mut self, ctx: &egui::Context) {
         for job in &mut self.jobs {
+            if job.login
+                && !job.target_seen
+                && !job.signals.sent(ACTIVE)
+                && job.signals.sent(BASE + job.levels.len() - 1)
+                && !job.signals.sent(STOP)
+                && job.task.as_ref().is_some_and(|task| !task.is_finished())
+            {
+                job.target_seen = true;
+                self.profiles.record("testing_target", job.replay.as_ref());
+            }
             if !job.acknowledged && job.signals.sent(ACTIVE) {
                 job.acknowledged = true;
                 self.profiles.status(job, false);
@@ -774,18 +818,28 @@ impl Panel {
         {
             let mut job = self.jobs.remove(i);
             let result = job.task.take().unwrap().join();
-            let failed = !matches!(result, Ok(Ok(_))) || !job.signals.sent(ACTIVE);
-            self.profiles.status(&job, failed);
+            self.profiles.status(&job, !matches!(result, Ok(Ok(_))));
             self.message = match result {
                 Ok(Ok(_))
                     if matches!(job.mode, Mode::Efficiency | Mode::Combined)
                         && !job.signals.sent(ACTIVE)
                         && !job.signals.sent(STOP) =>
                 {
+                    let reason = job
+                        .signals
+                        .rejection()
+                        .map(|(_, reason)| reason)
+                        .unwrap_or_else(|| {
+                            tr!(
+                                "Sem ganho confirmado.",
+                                "No confirmed gain.",
+                                "Sin mejora confirmada."
+                            )
+                        });
                     tr!(
-                        "Sem ganho confirmado. Ajustes originais restaurados.",
-                        "No confirmed gain. Original settings restored.",
-                        "Sin mejora confirmada. Ajustes originales restaurados."
+                        "{reason} Ajustes originais restaurados.",
+                        "{reason} Original settings restored.",
+                        "{reason} Ajustes originales restaurados."
                     )
                 }
                 Ok(Ok(_)) => tr!(
@@ -985,6 +1039,22 @@ mod tests {
             scan_lock: Default::default(),
         };
         (worker, ui)
+    }
+    #[test]
+    fn rejection_signals_never_activate_a_profile() {
+        for (signal, reason) in [
+            (efficiency::LOW_RATE, "low_performance"),
+            (efficiency::HIGH_DRAW, "insufficient_savings"),
+            (efficiency::LOW_EFFICIENCY, "insufficient_efficiency"),
+        ] {
+            let (worker, ui) = pair();
+            worker.signals.send(efficiency::CHOSEN + STEPS).unwrap();
+            assert!(ui.rejection().is_none());
+            worker.signals.send(signal).unwrap();
+            assert_eq!(ui.rejection().unwrap().0, reason);
+            assert!(!ui.sent(ACTIVE));
+            assert!(!ui.sent(STOP));
+        }
     }
     #[test]
     fn driver_range_and_external_offsets() {

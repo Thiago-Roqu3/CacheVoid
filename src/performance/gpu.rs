@@ -13,6 +13,7 @@ type Tuning = Result<Vec<Board>, String>;
 #[derive(Default)]
 pub(super) struct Panel {
     pub(super) geforce: geforce::Panel,
+    opened_at_login: bool,
     sample: Option<JoinHandle<Vec<Reading>>>,
     updated: Option<Instant>,
     cards: Vec<Reading>,
@@ -405,13 +406,24 @@ impl Panel {
             }
         }
     }
+    pub(super) fn login(&mut self) {
+        self.opened_at_login = true;
+        self.geforce.login();
+    }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         self.poll(ui);
+        // Keep the countdown, stop button and final result above the charts
+        // throughout a sign-in session, including after a rejected profile.
+        if self.opened_at_login {
+            self.automatic(ui);
+        }
         self.metrics(ui);
         if !self.cards.is_empty() {
             self.comparison(ui);
         }
-        self.automatic(ui);
+        if !self.opened_at_login {
+            self.automatic(ui);
+        }
     }
 }
 #[test]

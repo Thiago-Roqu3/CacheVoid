@@ -5,6 +5,10 @@ use super::*;
 use combined::Boost;
 const LEVELS: usize = STEPS;
 pub(super) const CHOSEN: usize = ACTIVE + 1;
+// Diagnostic events only. None can select a stage or signal activation.
+pub(super) const LOW_RATE: usize = CHOSEN + STEPS + 1;
+pub(super) const HIGH_DRAW: usize = LOW_RATE + 1;
+pub(super) const LOW_EFFICIENCY: usize = HIGH_DRAW + 1;
 
 fn target(stock: u32, stage: usize) -> u32 {
     if stage == 0 {
@@ -249,10 +253,16 @@ impl Sample {
     fn score(self) -> f64 {
         self.rate / self.watts
     }
-    fn qualifies(self, reference: Self) -> bool {
-        self.rate >= reference.rate * 0.95
-            && self.watts <= reference.watts * 0.98
-            && self.score() >= reference.score() * 1.02
+    fn rejection(self, reference: Self) -> Option<usize> {
+        if !self.rate.is_finite() || self.rate < reference.rate * 0.95 {
+            Some(LOW_RATE)
+        } else if !self.watts.is_finite() || self.watts > reference.watts * 0.98 {
+            Some(HIGH_DRAW)
+        } else if self.score() < reference.score() * 1.02 {
+            Some(LOW_EFFICIENCY)
+        } else {
+            None
+        }
     }
 }
 fn check_scan_temperature(card: &dyn Adapter) -> Result<u32> {
@@ -406,8 +416,14 @@ fn scan(
         };
         // Replay can only select the saved stage. Lower steps still undergo
         // full load, memory and thermal checks before increasing the clocks.
-        if (w.replay.is_none() || i == end) && sample.qualifies(reference) && sample.score() > score
-        {
+        if w.replay.is_some() && i != end {
+            continue;
+        }
+        if let Some(reason) = sample.rejection(reference) {
+            if w.replay.is_some() {
+                w.signals.send(reason)?;
+            }
+        } else if sample.score() > score {
             best = Some(i);
             score = sample.score();
         }
@@ -420,7 +436,8 @@ fn scan(
     let Some(recheck) = measure(w, card, g, &mut load, boost.as_deref_mut())? else {
         return Ok(());
     };
-    if !recheck.qualifies(reference) {
+    if let Some(reason) = recheck.rejection(reference) {
+        w.signals.send(reason)?;
         return Ok(());
     }
     drop(load);
@@ -567,33 +584,53 @@ mod tests {
             rate: 100.,
             watts: 100.,
         };
-        assert!(
+        assert_eq!(
             Sample {
                 rate: 96.,
                 watts: 90.
             }
-            .qualifies(a)
+            .rejection(a),
+            None
         );
-        assert!(
-            !Sample {
+        assert_eq!(
+            Sample {
                 rate: 94.,
                 watts: 80.
             }
-            .qualifies(a)
+            .rejection(a),
+            Some(LOW_RATE)
         );
-        assert!(
-            !Sample {
+        assert_eq!(
+            Sample {
                 rate: 100.,
                 watts: 99.
             }
-            .qualifies(a)
+            .rejection(a),
+            Some(HIGH_DRAW)
         );
-        assert!(
-            !Sample {
+        assert_eq!(
+            Sample {
                 rate: 95.,
                 watts: 96.
             }
-            .qualifies(a)
+            .rejection(a),
+            Some(LOW_EFFICIENCY)
+        );
+        assert_eq!(
+            Sample {
+                rate: 95.,
+                watts: 90.
+            }
+            .rejection(a),
+            None
+        );
+        assert_eq!(
+            Sample {
+                rate: 100.,
+                watts: 98.
+            }
+            .rejection(a),
+            None
         );
     }
     #[test]

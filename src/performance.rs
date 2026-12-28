@@ -185,7 +185,7 @@ impl Monitor {
     }
     pub(crate) fn gpu_login(&mut self) {
         self.go_to(6);
-        self.gpu.geforce.login();
+        self.gpu.login();
     }
     pub(crate) fn gpu_tick(&mut self, ctx: &egui::Context) {
         self.gpu.geforce.tick(ctx);
