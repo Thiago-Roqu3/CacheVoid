@@ -249,3 +249,136 @@ fn catalog_is_unique_and_does_not_offer_unknown_nip_values() {
         assert!(!item.options.is_empty());
     }
 }
+
+#[test]
+fn interrupted_restore_resumes_from_original_backup() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    let name = backup_key(b.profile, b.version)?;
+    run(&d, &k, &b, false)?;
+    d.borrow_mut().fail_after_first = true;
+    assert!(run(&d, &k, &b, true).is_err());
+    let saved = Backup::decode(&k.get(&name)?.unwrap(), b.profile, b.version)?;
+    assert_eq!(saved, b);
+    run(&d, &k, &saved, true)?;
+    verify(&Fake::open(&d), &b, true)?;
+    assert!(k.get(&name)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn missing_backup_after_save_causes_rollback() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    let name = backup_key(b.profile, b.version)?;
+    let mut first = true;
+    let result = transact(&mut Fake::open(&d), &k, &b, false, || {
+        if std::mem::take(&mut first) {
+            k.replace(&name, Some(&b.encode()?), None)?;
+        }
+        Ok(Fake::open(&d))
+    });
+    assert!(result.is_err());
+    assert_eq!(d.borrow().saves, 2);
+    verify(&Fake::open(&d), &b, true)?;
+    assert!(k.get(&name)?.is_none());
+    Ok(())
+}
+
+#[test]
+fn replaced_backup_after_save_is_not_overwritten() -> Result<()> {
+    let (_tmp, k) = sandbox()?;
+    let (b, d) = fixture();
+    let name = backup_key(b.profile, b.version)?;
+    let mut other = b.clone();
+    other.entries.pop();
+    let replacement = other.encode()?;
+    let result = transact(&mut Fake::open(&d), &k, &b, false, || {
+        k.replace(&name, Some(&b.encode()?), Some(&replacement))?;
+        Ok(Fake::open(&d))
+    });
+    assert!(result.is_err());
+    assert_eq!(d.borrow().saves, 1);
+    assert_eq!(k.get(&name)?, Some(replacement));
+    Ok(())
+}
+
+#[test]
+#[ignore = "Writes the real NVIDIA Rocket League profile. Requires explicit opt-in, admin and game closed."]
+fn hardware_drs_persistent_roundtrip() -> Result<()> {
+    const INDEX: u8 = 3;
+    if !admin::elevated()
+        || profile(INDEX)? != "Rocket League"
+        || std::env::var("TR_TEST_DRS_PROFILE").as_deref() != Ok("Rocket League")
+    {
+        return Err(ErrorKind::PermissionDenied.into());
+    }
+    let _lock = super::super::geforce::tuning_lock()?;
+    let inspect = || View::inspect(INDEX, &Session::open(INDEX)?);
+    let before = inspect()?;
+    println!(
+        "Device {:?}, driver {}, existing backup {}",
+        before.gpu,
+        before.version,
+        before.backup.is_some()
+    );
+    if before.backup.is_some() || std::env::var("TR_TEST_DRS_GPU").as_ref() != Ok(&before.gpu) {
+        return Err(conflict());
+    }
+    let choices = items().map(|item| match item.id {
+        0x00738e8f => Some(0),
+        0x1074c972 => Some(1),
+        _ => None,
+    });
+    let request = |v: &View, choices| -> Result<Request> {
+        Ok(Request {
+            index: INDEX,
+            choices,
+            stamp: admin::fingerprint(v)?,
+        })
+    };
+    let plan = before.plan(Some(choices))?;
+    if plan.entries.len() != 2 {
+        return Err(Error::other(
+            "Both LOD and FXAA must differ from test targets",
+        ));
+    }
+    let original = admin::fingerprint(&before)?;
+    let applied = execute_confirmed(&request(&before, Some(choices))?, &plan);
+    // Defer errors until we have attempted cleanup via a freshly read backup.
+    let checked = (|| -> Result<()> {
+        let saved = inspect()?.plan(None)?;
+        if saved != plan {
+            return Err(conflict());
+        }
+        verify(&Session::open(INDEX)?, &saved, false)
+    })();
+    let restore = || -> Result<()> {
+        let current = inspect()?;
+        if current.backup.is_none() && admin::fingerprint(&current)? == original {
+            return Ok(());
+        }
+        let saved = current.plan(None)?;
+        if saved != plan {
+            return Err(conflict());
+        }
+        execute_confirmed(&request(&current, None)?, &saved)
+    };
+    let restored = restore();
+    if restored.is_err() {
+        restore()?;
+    }
+    let final_view = inspect()?;
+    assert_eq!(original, admin::fingerprint(&final_view)?);
+    assert!(final_view.backup.is_none());
+    println!("Apply {applied:?}, backup read {checked:?}, restore {restored:?}");
+    applied?;
+    checked?;
+    restored?;
+    println!(
+        "{} • {} • saved, checked backup, restored and cleared {plan:?}",
+        before.gpu,
+        profile(INDEX)?
+    );
+    Ok(())
+}

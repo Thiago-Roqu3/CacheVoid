@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## 2.6.10 · Preview 1
+
+- O painel **Tweaks NVIDIA • Perfis 3D** confere o backup novamente após gravar no driver. Se o registro desaparecer durante a aplicação, o app tenta recriá-lo e desfazer os ajustes. Se outro programa substituir o backup, o app preserva o novo registro e informa o conflito.
+- Se o Windows falhar ao gravar o backup em disco, o app interrompe a operação antes de salvar o perfil e tenta remover o registro não utilizado.
+- Na RTX 4060 com driver 621.47, o teste gravou LOD e FXAA no perfil do Rocket League, releu o backup e restaurou o valor personalizado e a herança. O perfil global e o overclock automático permaneceram inalterados.
+
 ## 2.6.9 · Preview 1
 
 - O painel **Tweaks NVIDIA • Perfis 3D** oferece até 15 ajustes no perfil global e 16 por aplicativo. O driver informa quais opções estão disponíveis.

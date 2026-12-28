@@ -250,13 +250,21 @@ fn transact<D: Driver>(
     let dirty = stage(driver, b, restore)?;
     if !restore {
         store.replace(name, None, Some(&raw))?;
-        check(unsafe { RegFlushKey(store.0) })?;
+        if let Err(err) = check(unsafe { RegFlushKey(store.0) }) {
+            // SaveSettings has not run. Only discard our own unused record.
+            store.replace(name, Some(&raw), None)?;
+            return Err(err);
+        }
     }
     let result = (|| {
         if dirty {
             driver.save()?;
         }
-        verify(&reload()?, b, restore)
+        verify(&reload()?, b, restore)?;
+        if store.get(name)?.as_ref() != Some(&raw) {
+            return Err(conflict());
+        }
+        Ok(())
     })();
     if result.is_ok() && restore {
         store.replace(name, Some(&raw), None)?;
@@ -265,8 +273,15 @@ fn transact<D: Driver>(
         // SaveSettings can fail after changing a subset. Never overwrite
         // unrelated settings or a value changed by another controller.
         let recovery = (|| -> Result<()> {
-            if store.get(name)?.as_ref() != Some(&raw) {
-                return Err(conflict());
+            match store.get(name)? {
+                None => {
+                    // Reinstate a lost recovery record before retrying, but
+                    // never overwrite another controller's replacement.
+                    store.replace(name, None, Some(&raw))?;
+                    check(unsafe { RegFlushKey(store.0) })?;
+                }
+                Some(saved) if saved != raw => return Err(conflict()),
+                Some(_) => {}
             }
             let mut fresh = reload()?;
             if stage(&mut fresh, b, true)? {
@@ -276,9 +291,11 @@ fn transact<D: Driver>(
             store.replace(name, Some(&raw), None)
         })();
         if recovery.is_err() {
-            return Err(Error::other(
-                "NVAPI • reversão incompleta. Backup preservado. Confira o perfil no driver.",
-            ));
+            return Err(Error::other(tr!(
+                "NVAPI • Não foi possível confirmar a reversão. Confira o perfil e o backup antes de tentar novamente.",
+                "NVAPI • Rollback could not be verified. Check the profile and backup before retrying.",
+                "NVAPI • No se pudo verificar la reversión. Comprueba el perfil y el respaldo antes de reintentar."
+            )));
         }
     }
     result
@@ -315,6 +332,11 @@ pub(crate) fn run_nvidia(req: Request) -> Result<()> {
         "{action} • NVIDIA • {name}\n{}\n{summary}\n\nO perfil base afeta todos os aplicativos que herdam esses ajustes. As mudanças persistem e podem afetar qualidade, consumo e espaço em disco. Feche jogos e outros editores de perfis.",
         view.gpu
     ))?;
+    execute_confirmed(&req, &plan)
+}
+
+fn execute_confirmed(req: &Request, plan: &Backup) -> Result<()> {
+    let restore = req.choices.is_none();
     // Enumeration alone cannot guarantee writability. Prove both directions
     // in a disposable session before creating any persistent backup.
     if !restore {
@@ -322,15 +344,15 @@ pub(crate) fn run_nvidia(req: Request) -> Result<()> {
         if trial.version != plan.version {
             return Err(conflict());
         }
-        stage(&mut trial, &plan, false)?;
-        stage(&mut trial, &plan, true)?;
+        stage(&mut trial, plan, false)?;
+        stage(&mut trial, plan, true)?;
     }
     let mut session = Session::open(req.index)?;
     if req.stamp != admin::fingerprint(&View::inspect(req.index, &session)?)? {
         return Err(conflict());
     }
     let store = Key::create(HKEY_LOCAL_MACHINE, STORE, REG_OPTION_NON_VOLATILE)?;
-    transact(&mut session, &store, &plan, restore, || {
+    transact(&mut session, &store, plan, restore, || {
         let fresh = Session::open(req.index)?;
         if fresh.version != plan.version {
             return Err(conflict());
