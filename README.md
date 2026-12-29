@@ -8,12 +8,31 @@
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe">Baixar TR Tweaks 2.7.1 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe">Baixar TR Tweaks 2.7.2 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
-O TR Tweaks analisa os discos locais, estima quanto espaço os caches ocupam e mostra os arquivos selecionados antes da exclusão. Feito em Rust para Windows x64, é instalado no perfil do usuário e permite limpar arquivos offline.
+O TR Tweaks é um aplicativo portátil para Windows x64 feito em Rust. Analise o espaço ocupado pelos caches, revise arquivos antes de excluir e ajuste o desempenho e a privacidade dos seus apps.
 
-**Novidades da [versão 2.7.1](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.7.2](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+
+## Apps · Desempenho e privacidade
+
+Abra **Apps → Otimizar tudo** para aplicar os ajustes compatíveis nos aplicativos detectados. A busca e os filtros só mudam os guias exibidos. O botão sempre considera todos os apps.
+
+![Aba Apps em tema escuro com os ajustes de memória, segundo plano e privacidade do Brave](images/apps.png)
+
+- **Incluído** identifica uma ação automática. O Windows pode pedir autorização para gravar políticas. Desativar a inicialização de apps pode atrasar chamadas e notificações.
+- **Manual** abre instruções para escolhas de conta ou recursos que dependem de como você usa o aplicativo.
+- **Restaurar** aparece quando há backup. O TR Tweaks confere os valores gravados e preserva alterações externas.
+
+<details>
+<summary>Ver o guia de privacidade do Discord no tema claro</summary>
+
+![Guia de uso de dados do Discord com o filtro Privacidade ativo](images/apps-privacidade.png)
+
+</details>
+
+Consulte o [guia dos oito aplicativos](docs/apps-privacidade.md) para conferir as ações, os efeitos e os limites da redução de telemetria.
 
 ## Painéis avançados
 
@@ -75,11 +94,11 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 ## Como atualizar
 
-**TR Tweaks 2.7.1 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
+**TR Tweaks 2.7.2 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
 
-1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
-2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.1-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks-2.7.1-x64.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/SHA512.txt). Em caso de divergência, interrompa o uso.
-3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.1-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
+1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
+2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.2-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks-2.7.2-x64.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/SHA512.txt). Em caso de divergência, interrompa o uso.
+3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.2-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
 
 Consulte as [notas das 17 prévias](docs/historico-previas.md) para conhecer o histórico anterior à versão estável.
 
@@ -95,6 +114,7 @@ O executável funciona sozinho. Para removê-lo, feche o aplicativo pela bandeja
 
 | Quero… | Onde começar |
 |---|---|
+| Otimizar os aplicativos instalados | **Apps** → **Otimizar tudo** |
 | Limpar caches de navegadores e IDEs | **Início** → **Revisar e limpar** |
 | Proteger arquivos ou pastas | **Ajustes** → **Exclusões** |
 | Consultar a saúde de um SSD | Selecione a letra da unidade na barra lateral |
@@ -107,7 +127,7 @@ O executável funciona sozinho. Para removê-lo, feche o aplicativo pela bandeja
 
 ## Primeira limpeza
 
-1. Abra **TRTweaks-2.7.1-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
+1. Abra **TRTweaks-2.7.2-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
 2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Marcar visíveis** preserva os shaders. A opção **Manuais** vale para uma seleção em lote. A revisão exige confirmação separada para itens ocultos pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
@@ -378,7 +398,7 @@ Preferências e dados de reversão ficam em `%LOCALAPPDATA%\TR Tweaks` e podem i
 
 ### Atualização manual
 
-O pacote portátil 2.7.1 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
+O pacote portátil 2.7.2 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
 
 ## Compilação no Windows
 

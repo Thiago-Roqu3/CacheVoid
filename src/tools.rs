@@ -12,6 +12,7 @@ pub enum Page {
     Performance,
     Drivers,
     Settings,
+    Apps,
 }
 impl Page {
     pub fn label(self) -> &'static str {
@@ -20,6 +21,7 @@ impl Page {
             Self::Drivers => crate::l10n::t("Atualizações"),
             Self::Performance => crate::l10n::t("Otimização do PC"),
             Self::Settings => crate::l10n::t("Ajustes"),
+            Self::Apps => "Apps",
         }
     }
 }
@@ -27,6 +29,7 @@ impl Page {
 pub struct Center {
     pub page: Page,
     pub(crate) performance: crate::performance::Monitor,
+    pub(crate) apps: crate::ui::apps::Panel,
     drivers: crate::drivers::Panel,
     pub message: String,
     excluded: String,
@@ -125,11 +128,14 @@ impl App {
         if self.center.page == Page::Performance {
             return self.center.performance.show(ui, &self.disks);
         }
+        if self.center.page == Page::Apps {
+            return self.center.apps.page(ui, progress, self.protected_error);
+        }
         ScrollArea::vertical()
             .id_salt(self.center.page as u8)
             .auto_shrink([false, false])
             .show(ui, |ui| match self.center.page {
-                Page::Performance | Page::Drivers => unreachable!(),
+                Page::Performance | Page::Drivers | Page::Apps => unreachable!(),
 
                 Page::Settings => self.settings(ui, progress),
 

@@ -63,6 +63,7 @@ pub(crate) fn button(label: &str, primary: bool) -> egui::Button<'_> {
 }
 mod navigation;
 pub(crate) use navigation::Navigation;
+pub(crate) mod apps;
 mod art;
 pub(crate) mod panel;
 impl Scope {

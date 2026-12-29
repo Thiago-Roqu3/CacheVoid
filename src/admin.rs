@@ -13,6 +13,7 @@ pub(crate) enum Task {
     Maintenance(usize),
     Advanced(crate::performance::advanced::Machine, Option<String>),
     Policy(usize, u8),
+    Apps(bool, String),
     Protection(bool, u8),
     Energy(String, bool),
     Tcp(String),
@@ -182,6 +183,7 @@ fn dispatch() -> io::Result<String> {
             crate::performance::advanced::run_machine(item, hash.as_deref())?
         }
         Task::Policy(i, s) => crate::preferences::system::run_policy(i, s)?,
+        Task::Apps(undo, hash) => crate::ui::apps::elevated(undo, &hash)?,
         Task::Protection(vbs, s) => {
             crate::preferences::system::protections::run_protection(vbs, s)?
         }

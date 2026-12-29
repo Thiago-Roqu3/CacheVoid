@@ -1,4 +1,4 @@
-# Cobertura do TR Tweaks 2.7.1
+# Cobertura do TR Tweaks 2.7.2
 
 **Perfis CPU + iGPU** agrupa quatro modos de energia e gráficos, com detecção de processadores Intel e AMD, políticas de CPU por fonte, leitura dos módulos de RAM e amostra de uso 3D por PID. Os perfis 3D utilizam os mesmos controles, confirmações e backups dos painéis Intel IGCL e AMD ADLX. O comparador aceita tempos opcionais de trabalho e espera do PresentMon.
 
@@ -34,7 +34,7 @@ A validação dos ajustes confere o valor gravado. Para comparar o desempenho, u
 | Memória | Percentual e uso de memória | Sem esvaziar memória em espera ou encerrar apps |
 | Rede | Adaptadores, TCP, RSS, Task Offload e DNS por conexão com restauração | Sem alterar rotas de jogo |
 | Jogos | Modo de jogo e capturas | Sem editar arquivos de jogos ou trocar prioridade durante partidas |
-| Apps | Caches por app e lista de inicialização com ações para entradas compatíveis | Sem ajustes específicos de cada programa |
+| Apps | [Desempenho e privacidade para oito aplicativos](docs/apps-privacidade.md), backup e restauração | As preferências de conta, as políticas gerenciadas e os dados essenciais dependem de cada serviço |
 | Discos | Espaço livre e saúde do SSD por unidade | Temperatura e desgaste dependem dos dados que o Windows expõe |
 | Reparo | Reparos SFC e DISM, análise e limpeza do repositório de componentes | Reparos dependem de privilégios e não têm desfazer |
 | Registro | Leitura, revisão e backup das preferências suportadas | Sem remoção genérica de entradas |

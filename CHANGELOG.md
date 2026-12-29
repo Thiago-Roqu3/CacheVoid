@@ -1,5 +1,36 @@
 # Histórico de versões
 
+## 2.7.2 · Windows x64
+
+**[Baixar TR Tweaks 2.7.2 para Windows x64 (.exe)](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe)** · [SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/SHA512.txt)
+
+A nova aba **Apps** reúne ajustes de desempenho e privacidade para Brave, Discord, Spotify, Microsoft Edge, Teams, OneDrive, Microsoft 365 e VS Code.
+
+### Um botão para os apps instalados
+
+Clique em **Otimizar tudo** para aplicar os ajustes compatíveis em todos os apps detectados, mesmo que a busca esteja filtrada. O TR Tweaks salva um backup protegido pela conta do Windows, confere cada gravação e mostra o resultado por aplicativo.
+
+![Aba Apps no tema escuro com o botão Otimizar tudo e os ajustes do Brave](https://raw.githubusercontent.com/Thiago-Roqu3/TR-Tweaks/v2.7.2/images/apps.png)
+
+### O que muda
+
+- **Brave e Edge** ganham controles de diagnóstico, uso de memória e atividade em segundo plano.
+- **Discord, Spotify e Teams** podem deixar de abrir com o Windows. Abra o app para receber chamadas e notificações.
+- **OneDrive** mantém a pausa automática em conexões limitadas e na economia de bateria. A sincronização pode atrasar.
+- **Microsoft 365 e VS Code** recebem políticas de diagnóstico ou telemetria nas versões compatíveis.
+
+### O que depende de você
+
+Use **Ctrl + K** e digite o nome do app. A marca **Incluído** identifica os ajustes que o botão tenta aplicar. **Manual** indica que você precisa conferir a preferência no próprio app ou na conta. Alguns serviços continuam enviando dados essenciais, e a organização pode controlar certas opções.
+
+![Tema claro com o guia de privacidade do Discord aberto na seção Uso de dados](https://raw.githubusercontent.com/Thiago-Roqu3/TR-Tweaks/v2.7.2/images/apps-privacidade.png)
+
+Para desfazer, abra **Apps → Restaurar**. Se outro programa mudou um valor depois da aplicação, o TR Tweaks preserva a alteração e informa a pendência. [Consulte as ações e limitações por aplicativo](https://github.com/Thiago-Roqu3/TR-Tweaks/blob/v2.7.2/docs/apps-privacidade.md).
+
+### Download e verificação
+
+Versão estável portátil, sem assinatura Authenticode e sem atualização automática. Compare o SHA-512 do executável com a linha de mesmo nome no manifesto. O ZIP opcional inclui o mesmo executável, as imagens, os guias e as licenças.
+
 ## 2.7.1 · Windows x64
 
 **[Baixar TR Tweaks 2.7.1 para Windows x64 (.exe)](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe)**

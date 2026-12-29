@@ -13,6 +13,7 @@ impl Navigation {
 }
 enum Destination {
     Page(Page),
+    App(apps::Product),
     Tab(usize),
     Cleanup(Scope),
 }
@@ -141,6 +142,7 @@ impl App {
                                     "\u{e9d9}",
                                     tr!("Otimizar", "Optimize", "Optimizar"),
                                 ),
+                                (Page::Apps, "\u{eca5}", "Apps".into()),
                                 (Page::Drivers, "\u{e895}", "Drivers".into()),
                             ] {
                                 if nav(
@@ -199,9 +201,11 @@ impl App {
         } else {
             page.label().to_owned()
         };
-        self.center.performance.refresh_usage();
-        ui.ctx()
-            .request_repaint_after(std::time::Duration::from_secs(1));
+        if page != Page::Apps {
+            self.center.performance.refresh_usage();
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs(1));
+        }
         let mut focus = false;
         let compact = ui.available_width() < 750.;
         ui.horizontal(|ui| {
@@ -322,8 +326,17 @@ impl App {
                             Destination::Tab(tab),
                         );
                     }
-                    for page in [Page::Drivers, Page::Settings] {
+                    for page in [Page::Apps, Page::Drivers, Page::Settings] {
                         row(ui, page.label(), Destination::Page(page));
+                    }
+                    if !q.is_empty() {
+                        for app in apps::Product::LIST {
+                            row(
+                                ui,
+                                &format!("Apps   ›   {}", app.name()),
+                                Destination::App(app),
+                            );
+                        }
                     }
                     row(ui, &Scope::Home.title(), Destination::Cleanup(Scope::Home));
                     for scope in self.disks.iter().cloned().map(Scope::Disk) {
@@ -343,6 +356,10 @@ impl App {
         }
         match choice {
             Some(Destination::Tab(tab)) => self.go_to_tab(tab),
+            Some(Destination::App(product)) => {
+                self.center.apps.open(product);
+                self.open_page(Page::Apps);
+            }
             Some(Destination::Page(page)) => self.open_page(page),
             Some(Destination::Cleanup(target)) => {
                 self.open_page(Page::None);
@@ -514,6 +531,10 @@ mod tests {
                 "{labels:?}"
             );
         }
+        draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true);
+        draw(vec![egui::Event::Text("discord".into())], true);
+        let (open, page, _) = draw(vec![key(egui::Key::Enter, egui::Modifiers::NONE)], true);
+        assert!(!open && page == Page::Apps);
         draw(vec![key(egui::Key::K, egui::Modifiers::CTRL)], true);
         draw(vec![egui::Event::Text("inter".into())], true);
         let (_, _, labels) = draw(vec![], true);

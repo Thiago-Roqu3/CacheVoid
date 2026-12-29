@@ -10,10 +10,10 @@ As correções são destinadas à [versão estável mais recente](https://github
 
 ## Download e atualização
 
-A **2.7.1 estável portátil** está disponível para [download direto em Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/TRTweaks-2.7.1-x64.exe). O aplicativo funciona sem instalação e não tem assinatura digital nem atualização automática.
+A **2.7.2 estável portátil** está disponível para [download direto em Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe). O aplicativo funciona sem instalação e não tem assinatura digital nem atualização automática.
 
-1. Baixe o executável e o [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.1/SHA512.txt).
-2. Antes de abrir o aplicativo, compare `Get-FileHash .\TRTweaks-2.7.1-x64.exe -Algorithm SHA512` com a linha `TRTweaks-2.7.1-x64.exe` no manifesto. O executável avulso é idêntico ao que acompanha a documentação no ZIP opcional.
+1. Baixe o executável e o [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/SHA512.txt).
+2. Antes de abrir o aplicativo, compare `Get-FileHash .\TRTweaks-2.7.2-x64.exe -Algorithm SHA512` com a linha `TRTweaks-2.7.2-x64.exe` no manifesto. O executável avulso é idêntico ao que acompanha a documentação no ZIP opcional.
 3. Interrompa o uso se houver divergência. O manifesto não possui assinatura. Ele permite comparar os arquivos, mas não autentica o publicador.
 
 Para gerar o pacote portátil, execute `.\package-release.ps1 -Portable` em uma revisão limpa. Publique o executável com o número de versão no nome, para que clientes antigos não o instalem automaticamente. Inclua o manifesto e o pacote com a documentação e as licenças. A opção `-Preview` é reservada aos testes do CI.
