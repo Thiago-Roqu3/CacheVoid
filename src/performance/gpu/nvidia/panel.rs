@@ -117,6 +117,20 @@ impl Panel {
             if let Some(p) = super::super::presets::buttons(ui) {
                 self.choices = view.preset(p);
             }
+            let cache = view.shader_cache();
+            if cache.iter().any(Option::is_some) {
+                if ui
+                    .button(tr!(
+                        "Selecionar cache de shaders",
+                        "Select shader cache",
+                        "Seleccionar caché de sombreadores"
+                    ))
+                    .clicked()
+                {
+                    self.choices = cache;
+                }
+                ui.weak(tr!("Ativa o cache desativado. No perfil global, troca o tamanho ilimitado pelo padrão do SDK. Preserva limites personalizados e não apaga arquivos.","Enables a disabled cache. In the global profile, replaces unlimited size with the SDK default. Keeps custom limits and files.","Activa la caché desactivada. En el perfil global, sustituye el tamaño ilimitado por el predeterminado del SDK. Conserva límites personalizados y archivos."));
+            }
             if view.index != 0 {
                 if ui
                     .button(tr!(

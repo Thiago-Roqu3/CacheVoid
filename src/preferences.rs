@@ -13,6 +13,7 @@ fn check(code: u32) -> io::Result<()> {
     }
 }
 mod catalog;
+pub(crate) mod game;
 pub(crate) mod system;
 use catalog::{Group, SETTINGS};
 
@@ -22,6 +23,7 @@ enum Target {
     Text(&'static str),
     Shortcut,
     Windowed,
+    GameGpu,
 }
 
 struct Setting<'a> {
@@ -71,7 +73,7 @@ fn windowed(value: &str) -> io::Result<String> {
     Ok(result)
 }
 
-fn windows_11() -> bool {
+pub(crate) fn windows_build() -> Option<u32> {
     let mut build = [0u16; 16];
     let mut len = std::mem::size_of_val(&build) as u32;
     let code = unsafe {
@@ -85,11 +87,16 @@ fn windows_11() -> bool {
             &mut len,
         )
     };
-    code == 0
-        && String::from_utf16_lossy(&build)
-            .trim_matches('\0')
-            .parse::<u32>()
-            .is_ok_and(|n| n >= 22000)
+    if code != 0 {
+        return None;
+    }
+    String::from_utf16_lossy(&build)
+        .trim_matches('\0')
+        .parse::<u32>()
+        .ok()
+}
+fn windows_11() -> bool {
+    windows_build().is_some_and(|n| n >= 22000)
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -121,6 +128,8 @@ impl Setting<'_> {
             }
             (Target::Windowed, None) => windowed("").map(Value::Text),
             (Target::Windowed, Some(Value::Text(s))) => windowed(s).map(Value::Text),
+            (Target::GameGpu, None) => game::prefer("").map(Value::Text),
+            (Target::GameGpu, Some(Value::Text(s))) => game::prefer(s).map(Value::Text),
             _ => Err(incompatible()),
         }
     }
@@ -131,16 +140,18 @@ impl Setting<'_> {
             || self.group.label().to_lowercase().contains(q)
     }
     fn manual(&self) -> bool {
-        matches!(self.target, Target::Shortcut | Target::Windowed)
-            || matches!(
-                self.name,
-                "FolderType"
-                    | "AppsUseLightTheme"
-                    | "SystemUsesLightTheme"
-                    | "WindowArrangementActive"
-                    | "DynamicScrollbars"
-                    | "Hidden"
-            )
+        matches!(
+            self.target,
+            Target::Shortcut | Target::Windowed | Target::GameGpu
+        ) || matches!(
+            self.name,
+            "FolderType"
+                | "AppsUseLightTheme"
+                | "SystemUsesLightTheme"
+                | "WindowArrangementActive"
+                | "DynamicScrollbars"
+                | "Hidden"
+        )
     }
     fn read(&self) -> io::Result<State> {
         let mut buf = [0u16; MAX_UNITS];
@@ -247,7 +258,12 @@ struct Row {
 }
 fn read_row(s: &Setting) -> io::Result<Row> {
     let current = s.read()?;
-    let restore = match library::load_optional::<Backup>(&s.file(), 32768)? {
+    let saved = if matches!(s.target, Target::GameGpu) {
+        library::load_protected_optional::<Backup>(&s.file(), 32768)?
+    } else {
+        library::load_optional::<Backup>(&s.file(), 32768)?
+    };
+    let restore = match saved {
         Some(b) => {
             b.validate(s, &current)?;
             Some(b.old)

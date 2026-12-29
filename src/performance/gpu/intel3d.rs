@@ -19,6 +19,15 @@ pub(super) fn integrated(mode: Mode, ac: bool) -> Result<Vec<Profile>> {
         .collect()
 }
 impl View {
+    fn low_latency(&self) -> Option<Choices> {
+        let mut choices = [None; COUNT];
+        let i = IDS.iter().position(|&id| id == 16)?;
+        if self.rows[i]?.current.number != 0 {
+            return None;
+        }
+        choices[i] = Some(Setting::on(1));
+        self.plan(Some(choices)).ok().map(|_| choices)
+    }
     fn automatic(&self, mode: Mode, ac: bool) -> Result<Profile> {
         if !self.adapter.integrated {
             return Err(conflict());
@@ -166,6 +175,8 @@ impl Backup {
 #[derive(Serialize)]
 struct View {
     adapter: Adapter,
+    #[serde(skip)]
+    rebar: Option<bool>,
     rows: Rows,
     backup: Option<Backup>,
 }
@@ -221,6 +232,7 @@ impl View {
             .transpose()?;
         Ok(Self {
             adapter,
+            rebar: (!d.adapter.integrated).then(|| d.rebar()).flatten(),
             rows: d.rows(),
             backup,
         })

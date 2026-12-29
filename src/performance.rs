@@ -183,6 +183,10 @@ pub(crate) fn tabs() -> [(usize, &'static str, String); 8] {
     ]
 }
 impl Monitor {
+    #[cfg(test)]
+    pub(crate) fn preview_frames(&mut self) {
+        self.lab.preview_frames();
+    }
     pub fn offer_energy_plan(&mut self, ui: &egui::Ui) -> bool {
         if self.energy.first_open(ui) {
             self.tab = 2;

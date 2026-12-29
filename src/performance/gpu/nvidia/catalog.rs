@@ -14,7 +14,9 @@ pub(super) struct Item {
     pub label: String,
     pub options: &'static [u32],
 }
-const CACHE: u32 = 0x00ac8497;
+pub(super) const CACHE: u32 = 0x00ac8497;
+// PS_SHADERDISKCACHE_MAX_SIZE_DEFAULT, NvApiDriverSettings.h
+pub(super) const CACHE_DEFAULT: u32 = 0x4000;
 const LOD: u32 = 0x00738e8f;
 const FPS: u32 = 0x10835002;
 const POWER: u32 = 0x1057eb71;
@@ -99,10 +101,10 @@ pub(super) fn items() -> [Item; COUNT] {
         ),
         item!(
             CACHE,
-            &[u32::MAX],
-            "Cache de shaders sem limite de espaço",
-            "Unlimited shader cache size",
-            "Caché de sombreadores sin límite de espacio"
+            &[CACHE_DEFAULT, u32::MAX],
+            "Tamanho do cache de shaders",
+            "Shader cache size",
+            "Tamaño de la caché de sombreadores"
         ),
         item!(
             POWER,
@@ -160,6 +162,7 @@ impl Item {
             return false;
         }
         match self.id {
+            CACHE => values.contains(&n) || (values.contains(&0) && values.contains(&u32::MAX)),
             FPS => values.contains(&0) && values.contains(&1023) && n <= 1023,
             LOD => values.contains(&0xffffff80) && values.contains(&128) && n <= 128,
             _ => values.contains(&n),
@@ -174,6 +177,11 @@ impl Item {
             (QUALITY, 0) => tr!("Qualidade", "Quality", "Calidad"),
             (QUALITY, 0xfffffff6) => tr!("Alta qualidade", "High quality", "Alta calidad"),
             (CACHE, u32::MAX) => tr!("Ilimitado", "Unlimited", "Ilimitado"),
+            (CACHE, CACHE_DEFAULT) => tr!(
+                "Padrão do SDK NVIDIA",
+                "NVIDIA SDK default",
+                "Predeterminado del SDK NVIDIA"
+            ),
             (POWER, 0) => tr!("Adaptativo", "Adaptive", "Adaptativo"),
             (POWER, 1) => tr!(
                 "Desempenho máximo",

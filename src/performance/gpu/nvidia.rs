@@ -124,6 +124,20 @@ fn stored(name: &str) -> Result<Option<Value>> {
     }
 }
 impl View {
+    fn shader_cache(&self) -> Choices {
+        let catalog = items();
+        std::array::from_fn(|i| {
+            let row = self.rows[i].as_ref()?;
+            let current = row.current.effective()?;
+            let target = match (catalog[i].id, current) {
+                (0x00198fff, 0) => 1,
+                // Preserve custom finite limits and inherited per-game settings.
+                (catalog::CACHE, u32::MAX) if self.index == 0 => catalog::CACHE_DEFAULT,
+                _ => return None,
+            };
+            row.options.contains(&target).then_some(target)
+        })
+    }
     fn reduce_filters(&self) -> Choices {
         let catalog = items();
         std::array::from_fn(|i| {

@@ -1,4 +1,6 @@
-# Cobertura do TR Tweaks 2.7.2
+# Cobertura do TR Tweaks 2.7.3
+
+**GPU e Quadros** reúne preferência de alto desempenho por executável, atalhos de seleção nas três marcas, leitura de Resizable BAR via IGCL nas dedicadas compatíveis, requisitos de shaders e memória por processo 3D. O comparador identifica quadros gerados nos formatos reconhecidos e aceita dados opcionais de exibição e clique. Veja [limites e restauração](docs/gpu-jogos.md).
 
 **Perfis CPU + iGPU** agrupa quatro modos de energia e gráficos, com detecção de processadores Intel e AMD, políticas de CPU por fonte, leitura dos módulos de RAM e amostra de uso 3D por PID. Os perfis 3D utilizam os mesmos controles, confirmações e backups dos painéis Intel IGCL e AMD ADLX. O comparador aceita tempos opcionais de trabalho e espera do PresentMon.
 

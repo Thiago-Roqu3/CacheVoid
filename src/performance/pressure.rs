@@ -176,6 +176,7 @@ pub(super) struct Usage {
     pub gpu: String,
     pub busy: f64,
     pub shared: Option<u64>,
+    pub dedicated: Option<u64>,
 }
 /// Match at the adapter and physical-node level. Never add memory from
 /// different processes or combine utilization from multiple 3D engines.
@@ -185,15 +186,15 @@ pub(super) fn processes(cards: &[super::gpu::advanced::Device]) -> Option<Vec<Us
     if engine.is_null() {
         return None;
     }
-    let mut shared = null_mut();
-    let memory = unsafe {
-        PdhAddEnglishCounterW(
-            q.query,
-            windows_sys::w!("\\GPU Process Memory(*)\\Shared Usage"),
-            0,
-            &mut shared,
-        )
-    } == 0;
+    let handles = [
+        windows_sys::w!("\\GPU Process Memory(*)\\Shared Usage"),
+        windows_sys::w!("\\GPU Process Memory(*)\\Dedicated Usage"),
+    ]
+    .map(|path| {
+        let mut h = null_mut();
+        (unsafe { PdhAddEnglishCounterW(q.query, path, 0, &mut h) } == 0 && !h.is_null())
+            .then_some(h)
+    });
     std::thread::sleep(std::time::Duration::from_millis(500));
     if unsafe { PdhCollectQueryData(q.query) } != 0 {
         return None;
@@ -208,20 +209,17 @@ pub(super) fn processes(cards: &[super::gpu::advanced::Device]) -> Option<Vec<Us
             *v = v.max(value.min(100.));
         }
     })?;
-    let mut bytes = std::collections::BTreeMap::new();
-    if memory
-        && !shared.is_null()
-        && visit(shared, |name, value| {
+    let [shared, dedicated] = handles.map(|counter| {
+        let mut bytes = std::collections::BTreeMap::new();
+        visit(counter?, |name, value| {
             if let Some((id, "")) = stream(name)
                 && value >= 0.
             {
                 bytes.insert(id, value as u64);
             }
-        })
-        .is_none()
-    {
-        bytes.clear();
-    }
+        })?;
+        Some(bytes)
+    });
     let mut result = usage
         .into_iter()
         .filter_map(|(id, busy)| {
@@ -230,13 +228,54 @@ pub(super) fn processes(cards: &[super::gpu::advanced::Device]) -> Option<Vec<Us
                 pid: id.pid,
                 gpu: card.label.clone(),
                 busy,
-                shared: bytes.get(&id).copied(),
+                shared: shared.as_ref().and_then(|m| m.get(&id).copied()),
+                dedicated: dedicated.as_ref().and_then(|m| m.get(&id).copied()),
             })
         })
         .collect::<Vec<_>>();
     result.sort_by(|a, b| b.busy.total_cmp(&a.busy));
     result.truncate(5);
     Some(result)
+}
+
+pub(super) fn show(ui: &mut crate::egui::Ui, usage: Option<&[Usage]>) {
+    use crate::{amount, localized as tr};
+    ui.strong(tr!(
+        "Processos 3D • amostra",
+        "3D processes • sample",
+        "Procesos 3D • muestra"
+    ));
+    match usage {
+        None => {
+            ui.weak(tr!(
+                "Contadores indisponíveis.",
+                "Counters unavailable.",
+                "Contadores no disponibles."
+            ));
+        }
+        Some([]) => {
+            ui.weak(tr!(
+                "Sem atividade 3D identificada.",
+                "No 3D activity identified.",
+                "Sin actividad 3D identificada."
+            ));
+        }
+        Some(rows) => {
+            for r in rows {
+                let shared = r.shared.map_or_else(|| "—".into(), amount);
+                let dedicated = r.dedicated.map_or_else(|| "—".into(), amount);
+                ui.label(tr!(
+                        "PID {}   ·   {}   ·   {:.1}%   ·   dedicada {dedicated}   ·   compartilhada {shared}",
+                        "PID {}   ·   {}   ·   {:.1}%   ·   dedicated {dedicated}   ·   shared {shared}",
+                        "PID {}   ·   {}   ·   {:.1}%   ·   dedicada {dedicated}   ·   compartida {shared}",
+                        r.pid,
+                        r.gpu,
+                        r.busy
+                    ));
+            }
+        }
+    }
+    ui.weak(tr!("Atualize com o jogo aberto. Compare o PID com o Gerenciador de Tarefas e o p99 em Quadros.","Refresh with the game open. Match the PID in Task Manager and compare p99 in Frames.","Actualiza con el juego abierto. Comprueba el PID en el Administrador de tareas y el p99 en Cuadros."));
 }
 
 #[test]

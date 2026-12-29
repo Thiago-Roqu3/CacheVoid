@@ -1,6 +1,7 @@
 use super::*;
 use crate::localized as tr;
 use std::{io::Read, path::Path, thread::JoinHandle};
+mod display;
 
 struct Stats {
     name: String,
@@ -10,6 +11,7 @@ struct Stats {
     low: f32,
     p99: f32,
     workload: [Option<f32>; 3],
+    samples: display::Samples,
 }
 fn regression(a: &Stats, b: &Stats) -> bool {
     b.p99 > a.p99 * 1.05 || b.low < a.low * 0.95 || b.fps < a.fps * 0.95
@@ -24,27 +26,28 @@ fn parse(csv: &str) -> Option<Stats> {
         s.trim().trim_matches('"')
     }
     let names: Vec<_> = header.split(',').map(field).collect();
-    let col = |name: &str| names.iter().position(|s| s.eq_ignore_ascii_case(name));
-    let metrics = ["MsCPUBusy", "MsCPUWait", "MsGPUBusy"];
-    for key in [
-        "Application",
-        "ProcessID",
-        "SwapChainAddress",
-        "MsBetweenPresents",
-        "FrameTime",
-    ]
-    .into_iter()
-    .chain(metrics)
-    {
-        if names.iter().filter(|s| s.eq_ignore_ascii_case(key)).count() > 1 {
-            return None;
-        }
-    }
-    let time = col("MsBetweenPresents").or_else(|| col("FrameTime"))?;
-    let app = col("Application")?;
-    let pid = col("ProcessID");
-    let chain = col("SwapChainAddress");
-    let columns = metrics.map(col);
+    // Multiple aliases for the same field are ambiguous. Never combine time bases.
+    let col = |aliases: &[&str]| {
+        let mut found = names
+            .iter()
+            .enumerate()
+            .filter(|(_, name)| aliases.iter().any(|key| name.eq_ignore_ascii_case(key)));
+        let index = found.next().map(|(i, _)| i);
+        found.next().is_none().then_some(index)
+    };
+    let time = col(&["MsBetweenPresents", "FrameTime", "MsBetweenAppStart"])??;
+    let app = col(&["Application"])??;
+    let pid = col(&["ProcessID"])?;
+    let chain = col(&["SwapChainAddress"])?;
+    let frame_type = col(&["FrameType"])?;
+    let displayed = col(&["DisplayedTime", "MsDisplayedTime"])?;
+    let click = col(&["ClickToPhotonLatency", "MsClickToPhotonLatency"])?;
+    let columns = [
+        col(&["CPUBusy", "MsCPUBusy"])?,
+        col(&["CPUWait", "MsCPUWait"])?,
+        col(&["GPUBusy", "MsGPUBusy"])?,
+    ];
+    let mut samples = display::Samples::default();
     let mut sums = [Some(0.0f64); 3];
     let mut identity = None;
     let mut times = Vec::new();
@@ -63,6 +66,13 @@ fn parse(csv: &str) -> Option<Stats> {
         );
         if *identity.get_or_insert(key) != key {
             return None;
+        }
+        if samples.record(
+            frame_type.map(|i| fields[i]),
+            displayed.map(|i| fields[i]),
+            click.map(|i| fields[i]),
+        ) {
+            continue;
         }
         if times.is_empty() && matches!(fields[time], "NA" | "N/A" | "") {
             continue;
@@ -85,13 +95,14 @@ fn parse(csv: &str) -> Option<Stats> {
         }
     }
     let count = times.len();
-    if count < 100 {
+    if count < 100 || samples.mixed_unknown() {
         return None;
     }
     times.sort_unstable_by(f64::total_cmp);
     let slow = count.div_ceil(100);
     let fps = |v: &[f64]| (1000. * v.len() as f64 / v.iter().sum::<f64>()) as f32;
     let result = Stats {
+        samples,
         name: identity?.0.into(),
         metric: names[time].into(),
         count,
@@ -143,6 +154,22 @@ pub(super) struct Frames {
     error: bool,
 }
 impl Frames {
+    #[cfg(test)]
+    pub(super) fn demo(&mut self) {
+        let sample = |ms: f32, busy: f32| {
+            let mut csv = String::from(
+                "Application,FrameType,FrameTime,DisplayedTime,CPUBusy,CPUWait,GPUBusy\n",
+            );
+            for i in 0..500 {
+                let t = if i % 40 == 0 { ms + 4. } else { ms };
+                let half = t / 2.;
+                csv.push_str(&format!("Demo.exe,Application,{t},{half},5,{},{busy}\nDemo.exe,AMD FSR-FG,0,{half},NA,NA,NA\n",t-5.));
+            }
+            Some(parse(&csv).unwrap())
+        };
+        self.a = sample(15., 14.);
+        self.b = sample(14., 13.);
+    }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         let colors = crate::ui::palette(ui);
         if self.job.as_ref().is_some_and(|j| j.is_finished()) {
@@ -150,7 +177,9 @@ impl Frames {
             self.error = true;
             if let Some(s) = result {
                 if let Some(a) = &self.a {
-                    if a.name.eq_ignore_ascii_case(&s.name) && a.metric == s.metric {
+                    if a.name.eq_ignore_ascii_case(&s.name)
+                        && a.metric.eq_ignore_ascii_case(&s.metric)
+                    {
                         self.b = Some(s);
                         self.error = false;
                     }
@@ -166,7 +195,7 @@ impl Frames {
             |ui| {
                 ui.label(tr!("Importe dois CSVs do PresentMon, um por vez. Use a mesma cena, resolução, duração e jogo. Um processo e uma cadeia de apresentação por arquivo.","Import two PresentMon CSVs, one at a time. Use the same scene, resolution, duration and game. One process and swap chain per file.","Importa dos CSV de PresentMon, uno por vez. Usa la misma escena, resolución, duración y juego. Un proceso y una cadena de presentación por archivo."));
                 ui.weak(
-                    "Application   ·   MsBetweenPresents / FrameTime   ·   UTF-8   ·   ≤ 32 MiB",
+                    "Application   ·   MsBetweenPresents / FrameTime / MsBetweenAppStart   ·   UTF-8   ·   ≤ 32 MiB",
                 );
                 if self.job.is_some() {
                     ui.ctx().request_repaint_after(Duration::from_millis(100));
@@ -234,6 +263,11 @@ impl Frames {
                         a.count,
                         b.map_or("—".into(), |s| s.count.to_string())
                     ));
+                    a.samples.show(ui, "A");
+                    if let Some(b) = b {
+                        b.samples.show(ui, "B");
+                    }
+                    ui.weak(tr!("A tabela usa a métrica do CSV, sem linhas identificadas como geradas ou repetidas. FPS exibido usa apenas DisplayedTime válido.","The table uses the CSV time metric, excluding identified generated or repeated rows. Displayed FPS uses valid DisplayedTime only.","La tabla usa la métrica del CSV, sin filas identificadas como generadas o repetidas. FPS mostrados usa solo DisplayedTime válido."));
                     table(
                         ui,
                         &[
@@ -242,7 +276,7 @@ impl Frames {
                             ("p99 (ms)", a.p99, b.map(|s| s.p99)),
                         ],
                     );
-                    for (i, key) in ["MsCPUBusy", "MsCPUWait", "MsGPUBusy"].iter().enumerate() {
+                    for (i, key) in ["CPUBusy", "CPUWait", "GPUBusy"].iter().enumerate() {
                         let left = a.workload[i];
                         let right = b.and_then(|s| s.workload[i]);
                         if left.is_some() || right.is_some() {
@@ -257,7 +291,26 @@ impl Frames {
                     {
                         ui.weak(tr!("Médias por quadro. CPU e GPU podem trabalhar em paralelo. Evite somar estes tempos.","Per-frame means. CPU and GPU may work concurrently. Do not add these times.","Promedios por cuadro. CPU y GPU pueden trabajar en paralelo. Evita sumar estos tiempos."));
                     }
+                    let current = b.unwrap_or(a);
+                    if let Some(ms) = current.workload[2] {
+                        if ms * current.fps >= 900. {
+                            ui.weak(tr!("GPU ocupada por boa parte do intervalo médio. Compare nativo e upscaling em Qualidade na mesma cena.","GPU busy for much of the mean interval. Compare native and Quality upscaling in the same scene.","GPU ocupada gran parte del intervalo medio. Compara nativo y escalado en Calidad en la misma escena."));
+                        } else {
+                            ui.weak(tr!("Confira o limite de FPS, a sincronização e as esperas de CPU antes de reduzir a resolução.","Check FPS caps, sync and CPU waits before lowering resolution.","Revisa límites de FPS, sincronización y esperas de CPU antes de bajar la resolución."));
+                        }
+                    }
                     if let Some(b) = b
+                        && !a.samples.compatible(&b.samples)
+                    {
+                        tip(
+                            ui,
+                            tr!(
+                                "Tipos de quadro diferentes. Repita com a mesma configuração de geração antes de concluir.",
+                                "Frame types differ. Repeat with matching frame generation settings before drawing conclusions.",
+                                "Los tipos de fotogramas difieren. Repite con la misma configuración de generación antes de concluir."
+                            ),
+                        );
+                    } else if let Some(b) = b
                         && regression(a, b)
                     {
                         tip(
@@ -311,6 +364,7 @@ fn import_presentmon_file() {
     assert_eq!(stats.fps, 125.);
     assert!(!regression(&stats, &stats));
     let worse = Stats {
+        samples: Default::default(),
         p99: 20.,
         workload: [None; 3],
         name: String::new(),

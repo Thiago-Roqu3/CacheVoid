@@ -38,6 +38,51 @@ struct Inventory {
     refresh: Option<(u32, u32)>,
 }
 
+#[repr(C)]
+struct Query {
+    handle: u32,
+    kind: u32,
+    data: *mut std::ffi::c_void,
+    size: u32,
+}
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn D3DKMTQueryAdapterInfo(query: *const Query) -> i32;
+    fn D3DKMTCloseAdapter(handle: *const u32) -> i32;
+}
+
+// Match the version to the DXGI adapter by LUID even on hybrid machines.
+pub(super) fn display_driver(luid: [u32; 2]) -> Option<[u16; 4]> {
+    #[repr(C)]
+    struct Open {
+        luid: [u32; 2],
+        handle: u32,
+    }
+    #[link(name = "gdi32")]
+    unsafe extern "system" {
+        fn D3DKMTOpenAdapterFromLuid(adapter: *mut Open) -> i32;
+    }
+    let mut a = Open { luid, handle: 0 };
+    let mut version = 0u64;
+    // d3dkmthk.h KMTQAITYPE_KMD_DRIVER_VERSION returns a LARGE_INTEGER.
+    unsafe {
+        if D3DKMTOpenAdapterFromLuid(&mut a) != 0 {
+            return None;
+        }
+        let status = D3DKMTQueryAdapterInfo(&Query {
+            handle: a.handle,
+            kind: 49,
+            data: (&raw mut version).cast(),
+            size: 8,
+        });
+        D3DKMTCloseAdapter(&a.handle);
+        if status != 0 || version == 0 {
+            return None;
+        }
+    }
+    Some([48, 32, 16, 0].map(|shift| (version >> shift) as u16))
+}
+
 // Windows SDK d3dkmthk.h and d3dkmdt.h. Query the active display driver,
 // not the preferred policy in the registry (which can be pending a reboot).
 fn scheduling() -> Option<u32> {
@@ -52,18 +97,9 @@ fn scheduling() -> Option<u32> {
         luid: LUID,
         source: u32,
     }
-    #[repr(C)]
-    struct Query {
-        handle: u32,
-        kind: u32,
-        data: *mut u32,
-        size: u32,
-    }
     #[link(name = "gdi32")]
     unsafe extern "system" {
         fn D3DKMTOpenAdapterFromHdc(adapter: *mut Adapter) -> i32;
-        fn D3DKMTQueryAdapterInfo(query: *const Query) -> i32;
-        fn D3DKMTCloseAdapter(handle: *const u32) -> i32;
     }
     // Both native handles are released before leaving the scope. The driver
     // receives a single DWORD for KMTQAITYPE_WDDM_2_7_CAPS.
@@ -88,7 +124,7 @@ fn scheduling() -> Option<u32> {
         let status = D3DKMTQueryAdapterInfo(&Query {
             handle: a.handle,
             kind: 70,
-            data: &mut bits,
+            data: (&raw mut bits).cast(),
             size: 4,
         });
         D3DKMTCloseAdapter(&a.handle);

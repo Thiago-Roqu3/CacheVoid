@@ -636,6 +636,19 @@ impl Panel {
             {
                 self.choices = v.filters();
             }
+            if let Some(choices) = v.low_latency() {
+                if ui
+                    .button(tr!(
+                        "Selecionar só Anti-Lag",
+                        "Select Anti-Lag only",
+                        "Seleccionar solo Anti-Lag"
+                    ))
+                    .clicked()
+                {
+                    self.choices = choices;
+                }
+                ui.weak(tr!("Priorize Anti-Lag 2 no jogo quando disponível. Este botão seleciona o modo clássico global, sem Boost.","Prefer in-game Anti-Lag 2 when available. This selects classic global Anti-Lag without adding Boost.","Prioriza Anti-Lag 2 en el juego si está disponible. Selecciona el modo clásico global sin añadir Boost."));
+            }
         }
         for (i, name) in NAMES.iter().enumerate() {
             let state = v.current[i].map(|s| s.enabled);
@@ -712,6 +725,10 @@ impl View {
     fn filters(&self) -> Selection {
         std::array::from_fn(|i| i < 2 && self.current[i].is_some_and(|s| s.enabled))
     }
+    fn low_latency(&self) -> Option<Selection> {
+        let choices = std::array::from_fn(|i| i == LATENCY);
+        self.plan(Some(choices)).ok().map(|_| choices)
+    }
 }
 
 #[cfg(test)]
@@ -747,6 +764,20 @@ mod tests {
             chill: Some(false),
             frtc: Some(false),
             sync: None,
+        }
+    }
+    #[test]
+    fn selective_anti_lag_respects_chill_and_backups() {
+        for integrated in [false, true] {
+            let mut v = sample(integrated);
+            assert_eq!(v.low_latency(), Some([false, false, true, false]));
+            for chill in [None, Some(true)] {
+                v.chill = chill;
+                assert!(v.low_latency().is_none());
+            }
+            v.chill = Some(false);
+            v.backup = Some(v.plan(v.low_latency()).unwrap());
+            assert!(v.low_latency().is_none());
         }
     }
     struct Fake<'a>(&'a RefCell<[Option<State>; N]>, bool);

@@ -1,5 +1,18 @@
 use super::*;
 #[test]
+fn latency_only_never_adds_boost_or_overrides_conflicts() {
+    for integrated in [false, true] {
+        let mut v = view(integrated);
+        let choices = v.low_latency().unwrap();
+        assert_eq!(choices.iter().flatten().count(), 1);
+        assert_eq!(choices[5], Some(Setting::on(1)));
+        v.rows[5].as_mut().unwrap().cap.conflicts = 1 << 5;
+        assert!(v.low_latency().is_none());
+        v.rows[5] = None;
+        assert!(v.low_latency().is_none());
+    }
+}
+#[test]
 fn integrated_profile_filters_and_latency_are_capability_checked() -> Result<()> {
     assert!(view(false).automatic(Mode::Auto, true).is_err());
     let mut v = view(true);
@@ -24,6 +37,7 @@ use std::{cell::RefCell, collections::BTreeMap};
 
 pub(super) fn view(integrated: bool) -> View {
     View {
+        rebar: None,
         adapter: Adapter {
             name: if integrated {
                 "Intel integrated"

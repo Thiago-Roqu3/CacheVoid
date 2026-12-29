@@ -1,5 +1,24 @@
 # Histórico de versões
 
+## 2.7.3 · Otimizações de GPU e análise de quadros
+
+**[Baixar TR Tweaks 2.7.3 para Windows x64 (.exe)](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.3/TRTweaks-2.7.3-x64.exe)** · [SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.3/SHA512.txt)
+
+Agora você pode escolher a GPU de alto desempenho por jogo, conferir qual adaptador está em uso e comparar o tempo dos quadros antes e depois de cada ajuste.
+
+### O que mudou
+
+- **Windows com várias GPUs** — Salve a preferência anterior do executável e escolha alto desempenho. Use o mesmo caminho para restaurar. Reinicie o jogo após a mudança.
+- **NVIDIA** — Revise o cache de shaders. O atalho ativa o cache quando desativado e oferece a troca do limite global ilimitado pelo padrão do SDK, preservando limites finitos e arquivos existentes.
+- **AMD** — Selecione apenas o Anti-Lag clássico quando o driver confirmar que o Chill está desligado. Em jogos com Anti-Lag 2, prefira a opção do jogo.
+- **Intel** — Selecione baixa latência sem Boost em DX9 e DX11. Nas dedicadas, consulte o estado do Resizable BAR quando disponível.
+- **Diagnóstico** — Veja a versão do driver, os requisitos do Advanced Shader Delivery e uma amostra de memória dedicada e compartilhada por processo 3D. A entrega de shaders depende também do jogo e da loja.
+- **Quadros** — Compare CSVs do PresentMon com tempos de CPU e GPU, contagens por tipo de quadro, FPS exibido e latência de clique quando a captura informar essas métricas.
+
+Os atalhos dos drivers preparam a seleção para revisão antes de aplicar. Os ajustes de driver da AMD e da Intel têm alcance global na GPU selecionada. Os controles de Reflex, DLSS, FSR, XeSS e geração de quadros continuam no jogo ou no driver. O overclock permaneceu inalterado.
+
+**Windows x64 portátil** · Use o executável avulso. O ZIP com a documentação é opcional. Esta versão não tem assinatura Authenticode nem atualização automática. Confira o SHA-512 antes de abrir.
+
 ## 2.7.2 · Windows x64
 
 **[Baixar TR Tweaks 2.7.2 para Windows x64 (.exe)](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe)** · [SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/SHA512.txt)

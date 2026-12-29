@@ -122,10 +122,43 @@ impl Panel {
             self.message.clear();
         }
         let view = &self.views[self.selected];
+        if !view.adapter.integrated {
+            let status = match view.rebar {
+                Some(true) => tr!("Ativo", "Enabled", "Activo"),
+                Some(false) => tr!(
+                    "Inativo • confira as instruções do fabricante",
+                    "Disabled • check the manufacturer's instructions",
+                    "Inactivo • consulta las instrucciones del fabricante"
+                ),
+                None => tr!(
+                    "Desconhecido • confira no software Intel",
+                    "Unknown • check Intel software",
+                    "Desconocido • revisa el software Intel"
+                ),
+            };
+            ui.label(format!("Resizable BAR   ·   {status}"));
+        }
         let restore = view.backup.is_some();
         if !restore {
             if let Some(p) = super::super::presets::buttons(ui) {
                 self.choices = view.preset(p);
+            }
+            if let Some(choices) = view.low_latency() {
+                if ui
+                    .button(tr!(
+                        "Selecionar só baixa latência • DX9 e DX11",
+                        "Select low latency only • DX9 and DX11",
+                        "Seleccionar solo baja latencia • DX9 y DX11"
+                    ))
+                    .clicked()
+                {
+                    self.choices = choices;
+                }
+                ui.weak(tr!(
+                    "Ajuste global do driver, sem Boost. Em DX12, procure XeLL no jogo.",
+                    "Global driver setting, without Boost. In DX12, look for XeLL in the game.",
+                    "Ajuste global del controlador sin Boost. En DX12, busca XeLL en el juego."
+                ));
             }
             if view.adapter.integrated {
                 ui.weak(tr!("iGPU • Confira os canais de RAM e o modo Endurance Gaming se houver limite na bateria.","iGPU • Check RAM channels and Endurance Gaming when capped on battery.","iGPU • Revisa los canales de RAM y Endurance Gaming si hay un límite con batería."));

@@ -132,41 +132,7 @@ impl Report {
                 ui.label(&c.label);
             }
         }
-        ui.strong(tr!(
-            "Processos 3D • amostra",
-            "3D processes • sample",
-            "Procesos 3D • muestra"
-        ));
-        match &self.usage {
-            None => {
-                ui.weak(tr!(
-                    "Contadores indisponíveis.",
-                    "Counters unavailable.",
-                    "Contadores no disponibles."
-                ));
-            }
-            Some(rows) if rows.is_empty() => {
-                ui.weak(tr!(
-                    "Sem atividade 3D identificada.",
-                    "No 3D activity identified.",
-                    "Sin actividad 3D identificada."
-                ));
-            }
-            Some(rows) => {
-                for r in rows {
-                    let shared = r.shared.map_or_else(|| "—".into(), amount);
-                    ui.label(tr!(
-                        "PID {}   ·   {}   ·   {:.1}%   ·   compartilhada {shared}",
-                        "PID {}   ·   {}   ·   {:.1}%   ·   shared {shared}",
-                        "PID {}   ·   {}   ·   {:.1}%   ·   compartida {shared}",
-                        r.pid,
-                        r.gpu,
-                        r.busy
-                    ));
-                }
-            }
-        }
-        ui.weak(tr!("Atualize com o jogo aberto. Compare o PID com o Gerenciador de Tarefas e o p99 em Quadros.","Refresh with the game open. Match the PID in Task Manager and compare p99 in Frames.","Actualiza con el juego abierto. Comprueba el PID en el Administrador de tareas y el p99 en Cuadros."));
+        pressure::show(ui, self.usage.as_deref());
     }
 }
 

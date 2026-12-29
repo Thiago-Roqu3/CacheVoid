@@ -11,6 +11,11 @@ pub(super) struct Lab {
 }
 
 impl Lab {
+    #[cfg(test)]
+    pub(super) fn preview_frames(&mut self) {
+        self.page = 4;
+        self.frames.demo();
+    }
     pub(super) fn reset_mouse(&mut self) {
         self.mouse.start = None;
     }

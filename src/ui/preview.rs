@@ -174,7 +174,14 @@ fn capture_gallery() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(1200.);
-    let height = if width <= 920. { 640. } else { 800. };
+    let frames = std::env::var_os("TR_DEMO_FRAMES").is_some();
+    let height = if frames {
+        1000.
+    } else if width <= 920. {
+        640.
+    } else {
+        800.
+    };
     let limit = std::env::var("TR_COUNT")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -216,7 +223,12 @@ fn capture_gallery() {
                 _ => library::Appearance::System,
             };
             app.prefs.appearance.apply(&cc.egui_ctx);
-            app.start(vec![]);
+            if frames {
+                app.go_to_tab(0);
+                app.center.performance.preview_frames();
+            } else {
+                app.start(vec![]);
+            }
             Ok(Box::new(Gallery {
                 app,
                 dir,

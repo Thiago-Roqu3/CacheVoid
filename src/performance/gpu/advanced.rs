@@ -1,4 +1,6 @@
+use super::super::pressure;
 use super::{egui, tr};
+mod games;
 use std::{os::windows::ffi::OsStrExt, thread::JoinHandle, time::Duration};
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -15,8 +17,11 @@ unsafe extern "C" {
     fn tr_gpu_memory(out: *mut Memory, capacity: u32, ram: *mut u64, path: *const u16) -> u32;
 }
 struct Snapshot {
+    activity: Option<Vec<pressure::Usage>>,
     ram: [u64; 4],
     cards: Vec<Memory>,
+    drivers: Vec<Option<[u16; 4]>>,
+    build: Option<u32>,
 }
 fn gib(bytes: u64) -> f64 {
     bytes as f64 / 1073741824.
@@ -45,9 +50,23 @@ fn scan() -> Snapshot {
         )
     };
     Snapshot {
+        activity: None,
         ram,
         cards: cards[..n as usize].to_vec(),
+        drivers: Vec::new(),
+        build: None,
     }
+}
+fn diagnose() -> Snapshot {
+    let mut snapshot = scan();
+    snapshot.build = crate::preferences::windows_build();
+    snapshot.activity = pressure::processes(&devices(&snapshot.cards));
+    snapshot.drivers = snapshot
+        .cards
+        .iter()
+        .map(|c| super::super::hardware::display_driver(c.luid))
+        .collect();
+    snapshot
 }
 pub(in crate::performance) fn adapters() -> Vec<(String, u32, bool)> {
     inventory()
@@ -63,9 +82,11 @@ pub(in crate::performance) struct Device {
     pub shared: u64,
 }
 pub(in crate::performance) fn inventory() -> Vec<Device> {
-    scan()
-        .cards
-        .into_iter()
+    devices(&scan().cards)
+}
+fn devices(cards: &[Memory]) -> Vec<Device> {
+    cards
+        .iter()
         .map(|m| Device {
             label: m.label(),
             vendor: m.vendor,
@@ -107,13 +128,23 @@ impl Snapshot {
                 "DXGI no disponible."
             ));
         }
-        for gpu in &self.cards {
+        for (i, gpu) in self.cards.iter().enumerate() {
             let arch = match gpu.architecture {
                 1 => "UMA",
                 2 => "non-UMA",
                 _ => "—",
             };
             ui.strong(format!("{} • {arch}", gpu.label()));
+            ui.push_id(gpu.luid, |ui| {
+                games::show(
+                    ui,
+                    gpu,
+                    self.build,
+                    self.drivers.get(i).copied().flatten(),
+                    disk,
+                    ac,
+                )
+            });
             ui.label(tr!(
                 "Dedicada • {:.2} GiB   Compartilhada máx. • {:.2} GiB",
                 "Dedicated • {:.2} GiB   Max shared • {:.2} GiB",
@@ -127,31 +158,19 @@ impl Snapshot {
                     ui.weak(tr!("Na bateria. Compare também na tomada e verifique limites de FPS do driver.","On battery. Compare on AC power and check driver FPS limits.","Con batería. Compara conectado a la corriente y revisa los límites de FPS del controlador."));
                 }
             }
-            if gpu.vendor == 0x10de && gib(disk) < 10. {
-                ui.weak(tr!(
-                    "Pouco espaço para cache ilimitado. Evite limpar shaders entre testes.",
-                    "Limited space for unlimited cache. Avoid clearing shaders between tests.",
-                    "Poco espacio para caché ilimitada. Evita borrar shaders entre pruebas."
-                ));
-            }
-            if gpu.vendor == 0x8086 && gpu.architecture == 2 {
-                ui.weak(tr!(
-                    "Em Arc de desktop, confirme Resizable BAR no software Intel.",
-                    "For desktop Arc, check Resizable BAR in Intel software.",
-                    "En Arc de escritorio, confirma Resizable BAR en el software Intel."
-                ));
-            }
         }
         ui.weak(tr!("Valores do sistema. A memória compartilhada indica um limite, não o uso do jogo. Compare 1% low e p99 na mesma cena.","System values. Shared memory is a limit, not game usage. Compare 1% low and p99 in the same scene.","Valores del sistema. La memoria compartida es un límite, no el uso del juego. Compara 1% low y p99 en la misma escena."));
     }
 }
 #[derive(Default)]
 pub(super) struct Panel {
+    game: crate::preferences::game::Panel,
     worker: Option<JoinHandle<Snapshot>>,
     snapshot: Option<Snapshot>,
 }
 impl Panel {
     pub fn show(&mut self, ui: &mut egui::Ui) {
+        self.game.show(ui);
         if self.worker.as_ref().is_some_and(JoinHandle::is_finished) {
             self.snapshot = self.worker.take().unwrap().join().ok();
         }
@@ -166,18 +185,29 @@ impl Panel {
             ))
             .clicked()
         {
-            self.worker = Some(std::thread::spawn(scan));
+            self.worker = Some(std::thread::spawn(diagnose));
             ui.ctx().request_repaint();
         }
         if let Some(s) = &self.snapshot {
             s.render(ui);
+            pressure::show(ui, s.activity.as_deref());
         }
     }
 }
 #[test]
 #[ignore = "Read-only Windows memory and DXGI discovery"]
 fn local_gpu_memory() {
-    let s = scan();
+    let s = diagnose();
+    println!("Windows {:?} • drivers {:?}", s.build, s.drivers);
+    if let Some(rows) = &s.activity {
+        println!(
+            "3D rows {} • dedicated {} • shared {}",
+            rows.len(),
+            rows.iter().filter(|r| r.dedicated.is_some()).count(),
+            rows.iter().filter(|r| r.shared.is_some()).count()
+        );
+    }
+    assert_eq!(s.cards.len(), s.drivers.len());
     println!(
         "RAM {} available {} disk {}",
         gib(s.ram[0]),

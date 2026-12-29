@@ -13,6 +13,14 @@ fn local_nv_profiles() -> Result<()> {
         };
         let v = View::inspect(i as u8, &d)?;
         let supported = v.rows.iter().flatten().count();
+        if i == 0 {
+            let cache = v.rows[9].as_ref();
+            println!(
+                "Shader cache {:?}, choices {:?}",
+                cache.map(|r| r.current),
+                cache.map(|r| &r.options)
+            );
+        }
         println!("{} {name} {supported}/{COUNT}", v.gpu);
         assert!(supported > 0);
     }
@@ -116,6 +124,22 @@ fn sample() -> View {
         rows,
         backup: None,
     }
+}
+#[test]
+fn shader_selection_only_replaces_unlimited_in_base_profile() {
+    let mut v = sample();
+    v.rows[8].as_mut().unwrap().current = State::User(0);
+    v.rows[9].as_mut().unwrap().current = State::User(u32::MAX);
+    assert_eq!(v.shader_cache()[9], None);
+    v.index = 0;
+    let changes = v.shader_cache();
+    assert_eq!(&changes[8..10], &[Some(1), Some(catalog::CACHE_DEFAULT)]);
+    assert_eq!(v.plan(Some(changes)).unwrap().entries.len(), 2);
+    v.rows[9].as_mut().unwrap().current = State::User(4096);
+    v.rows[8] = None;
+    assert!(v.shader_cache().iter().all(Option::is_none));
+    assert!(!items()[9].supports(catalog::CACHE_DEFAULT, &[u32::MAX]));
+    assert!(items()[9].supports(catalog::CACHE_DEFAULT, &[0, u32::MAX]));
 }
 fn fixture() -> (Backup, Shared) {
     let view = sample();

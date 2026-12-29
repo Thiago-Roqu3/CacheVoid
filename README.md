@@ -8,12 +8,24 @@
     <img alt="Windows x64" src="https://img.shields.io/badge/Windows-x64-6479f4?style=flat-square">
     <img alt="Rust 2024" src="https://img.shields.io/badge/Rust-2024-bb9aff?style=flat-square">
   </p>
-  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe">Baixar TR Tweaks 2.7.2 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
+  <p><strong><a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.3/TRTweaks-2.7.3-x64.exe">Baixar TR Tweaks 2.7.3 (.exe)</a></strong> · <a href="https://github.com/Thiago-Roqu3/TR-Tweaks/releases/latest">Versões e checksums</a> · <a href="SECURITY.md">Segurança</a> · <a href="CONTRIBUTING.md">Contribuir</a></p>
 </div>
 
 O TR Tweaks é um aplicativo portátil para Windows x64 feito em Rust. Analise o espaço ocupado pelos caches, revise arquivos antes de excluir e ajuste o desempenho e a privacidade dos seus apps.
 
-**Novidades da [versão 2.7.2](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+**Novidades da [versão 2.7.3](CHANGELOG.md)** · [Central de atualizações](#central-de-atualizações) · [Comparar desempenho](#medições-por-hardware). [Como atualizar](#como-atualizar) · [Primeira limpeza](#primeira-limpeza) · [Otimização do PC](#otimização-do-pc) · [Dados e atualizações](#dados-locais-e-atualizações)
+
+## GPU · Ajustes por jogo e análise de quadros
+
+Em **Otimização do PC → GPU → Otimizações avançadas de GPU**, clique em **Diagnosticar memória e GPUs** com o jogo aberto. Veja qual adaptador aparece ao lado do PID, a atividade 3D e os contadores de memória. Em notebooks híbridos, use **GPU de alto desempenho por jogo** para revisar a preferência de um executável, salvar backup e restaurar depois.
+
+Os painéis de driver oferecem atalhos para o cache de shaders na NVIDIA, o Anti-Lag clássico na AMD e a baixa latência na Intel. A tela mostra o que será alterado antes de aplicar. Consulte o [guia de GPU](docs/gpu-jogos.md) para conferir o alcance de cada escolha, a compatibilidade e como desfazer.
+
+Em **Visão geral → Quadros**, compare duas capturas do mesmo jogo. A tela separa as linhas de quadros gerados identificadas pelo PresentMon do cálculo de tempo por quadro e mostra o FPS exibido quando houver dados suficientes.
+
+![Comparação de quadros com duas capturas simuladas, sem medições de desempenho real](images/gpu-quadros.png)
+
+*Exemplo com dados simulados para demonstrar a leitura dos CSVs. Os resultados variam com o jogo e o hardware.*
 
 ## Apps · Desempenho e privacidade
 
@@ -94,11 +106,11 @@ Referências técnicas para [Modo de Jogo e agendamento Intel](https://www.intel
 
 ## Como atualizar
 
-**TR Tweaks 2.7.2 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
+**TR Tweaks 2.7.3 para Windows x64** · Esta versão estável é portátil, sem assinatura Authenticode e sem atualização automática. O download é manual. O aplicativo usa os dados do perfil atual do Windows.
 
-1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/TRTweaks-2.7.2-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
-2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.2-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks-2.7.2-x64.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.2/SHA512.txt). Em caso de divergência, interrompa o uso.
-3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.2-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
+1. [Baixe o executável para Windows x64](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.3/TRTweaks-2.7.3-x64.exe) e salve-o na pasta em que deseja usar o aplicativo.
+2. Para conferir o download, execute `Get-FileHash .\TRTweaks-2.7.3-x64.exe -Algorithm SHA512` no PowerShell nessa pasta. Compare com a linha `TRTweaks-2.7.3-x64.exe` do [manifesto SHA-512](https://github.com/Thiago-Roqu3/TR-Tweaks/releases/download/v2.7.3/SHA512.txt). Em caso de divergência, interrompa o uso.
+3. Feche a versão anterior pela bandeja e abra `TRTweaks-2.7.3-x64.exe` diretamente, sem elevação. Recursos administrativos pedem autorização quando necessário. O atalho da instalação anterior continua abrindo a versão anterior.
 
 Consulte as [notas das 17 prévias](docs/historico-previas.md) para conhecer o histórico anterior à versão estável.
 
@@ -127,7 +139,7 @@ O executável funciona sozinho. Para removê-lo, feche o aplicativo pela bandeja
 
 ## Primeira limpeza
 
-1. Abra **TRTweaks-2.7.2-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
+1. Abra **TRTweaks-2.7.3-x64.exe**. O painel mostra a unidade em análise. Em **Armazenamento**, selecione a letra para mudar de unidade. Feche os aplicativos que pretende limpar.
 2. Abra **Ver itens do disco** ou clique na unidade na barra lateral. A bandeja também oferece atalhos para temporários, navegadores e desenvolvimento.
 3. Para uma seleção conservadora, use **Marcar reconhecidos**. **Marcar visíveis** preserva os shaders. A opção **Manuais** vale para uma seleção em lote. A revisão exige confirmação separada para itens ocultos pelo filtro.
 4. Clique em **Revisar seleção**. Confira os caminhos, desmarque tudo que deseja manter e confirme a exclusão permanente. Só então pressione **Excluir permanentemente**.
@@ -311,7 +323,7 @@ Abra **Otimização do PC → Visão geral**. As leituras ficam na sessão e nã
 
 **Comparar** usa duas leituras de CPU e uma amostra de memória por segundo. Os aplicativos acessíveis nas duas pontas são agrupados pelo nome do executável. A memória privada por aplicativo é a do fim de cada coleta. O total de memória privada não equivale ao consumo de RAM física. O aplicativo continua a medição se for minimizado. Encerrar o processo descarta os resultados não salvos.
 
-**Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e `MsBetweenPresents` ou `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O TR Tweaks não captura a tela nem instala o PresentMon.
+**Quadros** lê CSV local UTF-8 de até 32 MiB com separador vírgula, ponto decimal, pelo menos 100 intervalos positivos, coluna `Application` e uma única base de tempo entre `MsBetweenPresents`, `MsBetweenAppStart` e `FrameTime`. Use um processo e uma cadeia de apresentação por arquivo. Campos com vírgulas internas não são suportados. O FPS médio corresponde a 1000 dividido pelo intervalo médio em ms. O 1% low usa a média dos intervalos do 1% mais lento, arredondado para cima. O p99 é o percentil 99 por posto. Repita a mesma cena, duração e resolução para comparar. O TR Tweaks não captura a tela nem instala o PresentMon.
 
 As temperaturas são instantâneas e dependem do provedor do LibreHardwareMonitor ou do utilitário NVIDIA instalado no diretório do sistema. A indicação de HAGS consulta o driver da tela principal. A capacidade BAR1 sozinha não confirma Resizable BAR. Verifique o estado no painel do fabricante e teste Reflex dentro de cada jogo. Nenhuma dessas verificações altera o firmware ou instala drivers.
 
@@ -398,7 +410,7 @@ Preferências e dados de reversão ficam em `%LOCALAPPDATA%\TR Tweaks` e podem i
 
 ### Atualização manual
 
-O pacote portátil 2.7.2 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
+O pacote portátil 2.7.3 não faz consultas automáticas de atualização do próprio aplicativo. Para atualizar, confira os arquivos na [página de versões](https://github.com/Thiago-Roqu3/TR-Tweaks/releases) e siga as instruções da nova versão.
 
 ## Compilação no Windows
 

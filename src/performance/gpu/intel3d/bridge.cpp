@@ -106,6 +106,15 @@ extern "C" void* tr3d_open(uint32_t index, uint32_t* total, Identity* out) {
 }
 extern "C" void tr3d_close(Session* s) { delete s; }
 
+// Optional read-only telemetry. An unavailable PCI query must not block 3D profiles.
+extern "C" int tr3d_rebar(Session* s) {
+    auto read = s->proc<decltype(&ctlPciGetProperties)>("ctlPciGetProperties");
+    ctl_pci_properties_t pci{};
+    pci.Size = sizeof(pci);
+    if (!read || read(s->gpu, &pci) || !pci.resizable_bar_supported) return -1;
+    return pci.resizable_bar_enabled ? 1 : 0;
+}
+
 extern "C" int tr3d_cap(Session* s, uint32_t id, Cap* cap) {
     auto f = s->find(id);
     if (!f) return 0;

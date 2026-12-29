@@ -15,6 +15,7 @@ const _: () =
 unsafe extern "C" {
     fn tr3d_open(index: u32, total: *mut u32, out: *mut Identity) -> Handle;
     fn tr3d_close(h: Handle);
+    fn tr3d_rebar(h: Handle) -> i32;
     fn tr3d_cap(h: Handle, id: u32, out: *mut Cap) -> i32;
     fn tr3d_access(h: Handle, id: u32, write: i32, value: *mut Setting) -> i32;
 }
@@ -28,6 +29,13 @@ impl Drop for Session {
     }
 }
 impl Session {
+    pub fn rebar(&self) -> Option<bool> {
+        match unsafe { tr3d_rebar(self.h) } {
+            0 => Some(false),
+            1 => Some(true),
+            _ => None,
+        }
+    }
     pub fn enumerate() -> impl Iterator<Item = Self> {
         let mut count = 1;
         (0..16).filter_map(move |index| {
