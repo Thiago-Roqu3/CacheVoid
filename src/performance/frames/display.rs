@@ -82,7 +82,10 @@ impl Samples {
         fps.is_finite().then_some(fps)
     }
     fn click(&self) -> Option<f64> {
-        (self.clicks > 0 && !self.invalid_latency).then(|| self.latency / self.clicks as f64)
+        if self.clicks == 0 || self.invalid_latency {
+            return None;
+        }
+        Some(self.latency / self.clicks as f64)
     }
     pub fn show(&self, ui: &mut egui::Ui, slot: &str) {
         let types = if self.unknown {

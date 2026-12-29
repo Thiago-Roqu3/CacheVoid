@@ -35,7 +35,11 @@ fn parse(csv: &str) -> Option<Stats> {
         let index = found.next().map(|(i, _)| i);
         found.next().is_none().then_some(index)
     };
-    let time = col(&["MsBetweenPresents", "FrameTime", "MsBetweenAppStart"])??;
+    // Current PresentMon CSV files include both the Present and app clocks.
+    // Keep the original Present metric whenever available, without mixing rows.
+    let presents = col(&["MsBetweenPresents"])?;
+    let app_time = col(&["FrameTime", "MsBetweenAppStart"])?;
+    let time = presents.or(app_time)?;
     let app = col(&["Application"])??;
     let pid = col(&["ProcessID"])?;
     let chain = col(&["SwapChainAddress"])?;
@@ -327,6 +331,17 @@ impl Frames {
             },
         );
     }
+}
+#[test]
+fn presentmon_dual_clock_prefers_present_and_never_switches_mid_stream() {
+    let header = "Application,FrameType,MsBetweenPresents,MsBetweenAppStart,MsGPUBusy\n";
+    let data = format!("{header}{}", "game,Application,10,12,7\n".repeat(100));
+    let s = parse(&data).unwrap();
+    assert_eq!(s.metric, "MsBetweenPresents");
+    assert_eq!(s.fps, 100.);
+    assert_eq!(s.workload[2], Some(7.));
+    assert!(parse(&format!("{data}game,Application,NA,12,7")).is_none());
+    assert!(parse(&data.replace("MsGPUBusy", "MsBetweenPresents")).is_none());
 }
 #[test]
 fn frame_stats_and_validation() {

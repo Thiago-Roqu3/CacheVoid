@@ -35,7 +35,7 @@ A loja e o jogo precisam participar do Advanced Shader Delivery. O diagnóstico 
 
 Em **Visão geral → Quadros**, importe duas capturas do [PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-CaptureApplication.md) do mesmo jogo. Use uma cadeia de apresentação e um processo por arquivo. Compare primeiro com a geração desligada. Repita o percurso mais de uma vez, alternando a ordem dos testes e mantendo a mesma resolução, alimentação e duração. Separe o primeiro carregamento dos demais.
 
-- A tabela usa uma base de tempo por arquivo. `MsBetweenPresents` mede intervalos entre apresentações. `FrameTime` e `MsBetweenAppStart` são intervalos da aplicação. Use a mesma coluna nos dois arquivos.
+- A tabela usa uma base de tempo por arquivo. `MsBetweenPresents` mede intervalos entre apresentações e tem preferência quando o CSV inclui também o intervalo da aplicação. `FrameTime` e `MsBetweenAppStart` são intervalos da aplicação. Use a mesma coluna nos dois arquivos.
 - O app aceita CPU e GPU com e sem o prefixo `Ms`. As médias exigem amostras completas. Os trabalhos podem se sobrepor.
 - Com `FrameType`, o leitor reconhece `Application`, `AMD AFMF`, `AMD FSR-FG`, `Intel XeSS-FG` e `Repeated` conforme a [saída do PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/PresentMon/CsvOutput.cpp). As contagens consideram as linhas identificadas. A tabela exclui as geradas e repetidas. A ausência de identificação não comprova que a geração estava desligada.
 - O FPS exibido exige pelo menos 100 durações de exibição positivas. O indicador de clique usa apenas as amostras positivas de clique até a tela. Uma melhora no FPS exibido por si só não demonstra menor latência.
